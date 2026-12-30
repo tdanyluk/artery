@@ -1,6 +1,6 @@
 # To do
 
-- [ ] Compare times the way Blood Browser does (`test/times.mjs start|small|off|on`), with the charger plugged in and no other Artery open: their small pages and our big ones, photos on and off, a line for the engine alone. Then the ten tabs again with the engine-only column, and the results into the README.
+- [ ] Compare times the way Blood Browser does (`test/times.mjs start|small-on|small-off|big-on|big-off`), with the charger plugged in and no other Artery open: their small pages and our big ones, photos on and off, a line for the engine alone. Then the ten tabs again with the engine-only column, and the results into the README.
 - [ ] `test/telex.ps1` still ends with the cookie window open, though refusing works by hand after a few seconds.
 - [ ] GitHub's engine build fails: the compiler there refuses 24 definitions that the local build accepts.
 - [ ] Linux: the window needs wgpu-native v29 (15 MB), font headers (1.2 MB) and an engine for Linux, all downloads: ask first. WSL Ubuntu first, then a small Debian without a Vulkan driver.

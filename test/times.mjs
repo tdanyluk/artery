@@ -1,16 +1,23 @@
 // Times our engine against headless Chrome the way Blood Browser's own benchmark does (engine/docs/BENCHMARKS.md):
 // its small test pages, and real pages that are recorded once and replayed to both without the internet.
-// usage: node test/times.mjs record | node test/times.mjs start|small|off|on|check engine.exe [rounds]
-// off and on: real pages without and with their scripts. Everything runs without photos, as theirs did, and with them.
-import { spawn } from 'node:child_process'; import { writeFileSync, existsSync } from 'node:fs'; import path from 'node:path';
+// usage: node test/times.mjs record | node test/times.mjs start|small-on|small-off|big-on|big-off|check engine.exe [rounds]
+// -on and -off: with and without the pages' scripts. Everything runs without photos, as theirs did, and with them.
+// Every number is added to .work/times.csv.
+import { spawn } from 'node:child_process'; import { writeFileSync, appendFileSync, existsSync } from 'node:fs'; import path from 'node:path';
 import { sleep, now } from './cdp.mjs'; import { ours, chrome, cold } from './browsers.mjs';
 
 const HERE = import.meta.dirname, FILE = path.join(HERE, '../.work/pages.json'); // other people's pages: never committed
 const SITES = ['www.google.com', 'www.youtube.com', 'en.wikipedia.org/wiki/Main_Page', 'www.amazon.com', 'github.com', 'www.bbc.com', 'edition.cnn.com', 'telex.hu'];
 // Pages that don't give both browsers the same content (see "check"), so their times say nothing.
-const SKIP = { small: ['gen/script/fetch-json'], off: ['www.google.com'], on: ['www.amazon.com', 'www.bbc.com', 'telex.hu'] };
+const SKIP = { 'small-on': ['gen/script/fetch-json'], 'big-off': ['www.google.com'], 'big-on': ['www.amazon.com', 'www.bbc.com', 'telex.hu'] };
 const median = a => [...a].sort((x, y) => x - y)[a.length >> 1], NAMES = ['ours', 'Chrome'], MAKE = { ours, Chrome: chrome };
 const [what, engine, times] = [process.argv[2], process.argv[3], +(process.argv[4] ?? 3)];
+const CSV = path.join(HERE, '../.work/times.csv'), DAY = new Date().toISOString();
+const small = what.startsWith('small') || what === 'start';
+let photosNow = '';
+if (!existsSync(CSV)) writeFileSync(CSV, 'time,pages,photos,measure,browser,part,unit,median,rounds\n');
+// `part`: everything the browser runs, or only what draws the pages.
+const save = (measure, n, part, unit, a) => appendFileSync(CSV, [DAY, what, photosNow, `"${measure}"`, n, part, unit, median(a).toFixed(2), a.map(x => x.toFixed(2)).join(' ')].join() + '\n');
 
 // Opens a page over the internet and keeps every answer it got.
 async function record(b, site) {
@@ -50,7 +57,7 @@ async function watch(pid, work) {
   const top = i => Math.max(...rows.map(r => r[i])); return { all: top(0), pages: top(1), cpu: rows.at(-1)[2] - before[2], cpuPages: rows.at(-1)[3] - before[3] };
 }
 
-const line = (what, a, unit) => console.log(what.padEnd(46) + NAMES.map(n => `${n} ${median(a[n]).toFixed(1)} ${unit} (${a[n].map(x => x.toFixed(1)).join(', ')})`).join('   '));
+const line = (title, a, unit) => { for (const n of NAMES) save(title.trim(), n, 'everything', unit, a[n]); console.log(title.padEnd(46) + NAMES.map(n => `${n} ${median(a[n]).toFixed(1)} ${unit} (${a[n].map(x => x.toFixed(1)).join(', ')})`).join('   ')); };
 async function both(work) { const out = {}; for (let i = 0; i < times; i++) for (const n of i % 2 ? NAMES : [...NAMES].reverse()) (out[n] ??= []).push(await work(n)); return out; }
 
 async function speeds(pages, scripts, repeat, photos) {
@@ -63,13 +70,14 @@ async function speeds(pages, scripts, repeat, photos) {
 
 async function memory(pages, scripts, repeat, photos) {
   for (const n of NAMES) { const b = await MAKE[n](engine, photos), r = await watch(b.pid, () => many(b, pages, 'html', scripts, repeat)); await b.stop();
+    for (const [m, u, all, own] of [['Highest memory', 'MB', r.all, r.pages], ['Processor time', 's', r.cpu, r.cpuPages]]) { save(m, n, 'everything', u, [all]); save(m, n, 'only the engine', u, [own]); }
     console.log(`${n.padEnd(7)} everything: ${r.all} MB, ${r.cpu.toFixed(1)} s of processor   only the engine: ${r.pages} MB, ${r.cpuPages.toFixed(1)} s`); }
 }
 
 async function pictures(pages, scripts, photos) {
   const each = {}; await both(async n => { const b = await MAKE[n](engine, photos); await b.get(pages[0], 'screenshot', scripts); for (const p of pages) { const from = now(), ok = await b.get(p, 'screenshot', scripts).then(() => 1, () => 0); ((each[p.site] ??= {})[n] ??= []).push(ok ? now() - from : 30000); } await b.stop(); });
-  if (what !== 'small') for (const [site, r] of Object.entries(each)) line(`  picture of ${site}`, r, 'ms');
-  const mid = {}; for (const n of NAMES) mid[n] = Object.values(each).map(r => median(r[n])); console.log('Picture, one page at a time, median page:'.padEnd(46) + NAMES.map(n => `${n} ${median(mid[n]).toFixed(1)} ms`).join('   '));
+  if (!small) for (const [site, r] of Object.entries(each)) line(`  picture of ${site}`, r, 'ms');
+  const mid = {}; for (const n of NAMES) mid[n] = Object.values(each).map(r => median(r[n])); for (const n of NAMES) save('Picture, median page', n, 'everything', 'ms', mid[n]); console.log('Picture, one page at a time, median page:'.padEnd(46) + NAMES.map(n => `${n} ${median(mid[n]).toFixed(1)} ms`).join('   '));
 }
 
 // No timing: what each page gives in both browsers, so that a page that didn't arrive can't look fast.
@@ -81,10 +89,10 @@ async function check(set, scripts) {
   console.log(`${site.pages.length} pages checked`); site.stop();
 }
 
-if (what === 'check') { await check('small', true); await check('real', false); await check('real', true); process.exit(0); }
+if (what === 'check') { await check('small', true); await check('small', false); await check('real', false); await check('real', true); process.exit(0); }
 if (what === 'record') { const c = await chrome(), pages = await Promise.all(SITES.map(s => record(c.b, s))); await c.stop(); writeFileSync(FILE, JSON.stringify(pages)); process.exit(0); }
-if (what !== 'small' && what !== 'start' && !existsSync(FILE)) throw new Error('run it with "record" first');
-const small = what === 'small' || what === 'start', site = await serve(small ? 'small' : what), scripts = what !== 'off', repeat = small ? 4 : what === 'off' ? 6 : 2;
+if (!what.startsWith('small') && what !== 'start' && !existsSync(FILE)) throw new Error('run it with "record" first');
+const site = await serve(small ? 'small' : what), scripts = !what.endsWith('-off'), repeat = small ? 4 : scripts ? 2 : 6;
 if (what === 'start') line('From start to picture, small page', await both(n => cold(n, engine, site.pages[0])), 'ms');
-else for (const photos of [false, true]) { console.log(`\n${what}, photos ${photos ? 'on' : 'off'}`); await speeds(site.pages, scripts, repeat, photos); await pictures(site.pages, scripts, photos); await memory(site.pages, scripts, repeat, photos); }
+else for (const photos of [false, true]) { photosNow = photos ? 'on' : 'off'; console.log(`\n${what}, photos ${photos ? 'on' : 'off'}`); await speeds(site.pages, scripts, repeat, photos); await pictures(site.pages, scripts, photos); await memory(site.pages, scripts, repeat, photos); }
 site.stop(); process.exit(0);
