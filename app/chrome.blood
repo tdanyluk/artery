@@ -77,13 +77,23 @@ pub fn draw_settings(a: App, mut v: ui.View<Msg>, h: f32) {
             choice(mut v, "own", "Built-in", !a.settings.aws, .Encrypt { aws: false })
         }
         v.label_styled("AWS-LC is Amazon's widely used library. The built-in code has not been audited. A change applies the next time Artery starts.", dim)
+        v.row("space3", ui.Box { h: .Fixed(12.0) }) { mut _v => }
+        v.label("What pages may load")
+        v.row("allow", ui.Box { gap: 8.0 }) { mut v =>
+            switch_for(mut v, "photos", "Photos", a.settings.photos, .Photos)
+            switch_for(mut v, "audio", "Audio", a.settings.audio, .Audio)
+            switch_for(mut v, "video", "Video", a.settings.video, .Video)
+        }
+        v.label_styled("With audio off, videos play without sound. Reload an open page to apply a change.", dim)
         v.row("space2", ui.Box { h: .Fixed(12.0) }) { mut _v => }
         v.label("Bookmarks")
         v.label_styled(if a.settings.marks.is_empty() { "None yet. The star adds the page you are on." } else { "Click opens one, right-click removes it." }, dim)
-        let rows = (std.f32.max(0.0, h - 330.0) / 36.0).to_u64()
+        let rows = (std.f32.max(0.0, h - 450.0) / 36.0).to_u64()
         for i in 0..std.num.min(rows, a.settings.marks.len()) { draw_mark(a, mut v, i, 420.0, 56) }
     }
 }
+
+fn switch_for(mut v: ui.View<Msg>, key: str, name: str, on: bool, move kind: Kind) { choice(mut v, key, if on { "$name: on" } else { "$name: off" }, on, .Allow { kind, on: !on }) }
 
 fn choice(mut v: ui.View<Msg>, key: str, name: str, on: bool, move msg: Msg) {
     let style = v.style(ui.Style {

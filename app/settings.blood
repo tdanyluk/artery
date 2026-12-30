@@ -8,7 +8,13 @@ pub struct Settings {
     marks: Vec<Mark> = []
     /// Who encrypts connections: AWS-LC, or Blood's own code.
     aws: bool = true
+    /// What pages may load and play.
+    photos: bool = true
+    audio: bool = true
+    video: bool = true
 }
+
+pub enum Kind { Photos, Audio, Video }
 
 /// Changes wait for the main loop, which reads the file again first: another window may have changed it.
 pub enum Change {
@@ -16,6 +22,7 @@ pub enum Change {
     Add { url: str, title: str }
     Remove { url: str }
     Aws { on: bool }
+    Allow { kind: Kind, on: bool }
 }
 
 fn is_page(url: str) -> bool { url.starts_with("http://") || url.starts_with("https://") }
@@ -27,6 +34,7 @@ pub fn Settings.apply(mut s: Settings, change: Change) {
         .Home { url } => s.home = url.clone()
         .Add { url, title } => if !s.has(url) { s.marks.push(Mark { url: url.clone(), title: title.clone() }) }
         .Aws { on } => s.aws = on
+        .Allow { kind, on } => match kind { .Photos => s.photos = on, .Audio => s.audio = on, .Video => s.video = on }
         .Remove { url } => s.marks.retain { m => m.url != url }
     }
 }
@@ -35,8 +43,10 @@ pub fn Settings.text(s: Settings) -> str {
     let marks: Vec<str> = []
     for m in s.marks { marks.push("    {\"title\": ${std.json.encode(m.title)}, \"url\": ${std.json.encode(m.url)}}") }
     let list = if marks.is_empty() { "[]" } else { "[\n${std.text.join(marks, ",\n")}\n  ]" }
-    "{\n  \"home\": ${std.json.encode(s.home)},\n  \"encryption\": \"${if s.aws { "aws-lc" } else { "built-in" }}\",\n  \"bookmarks\": $list\n}\n"
+    "{\n  \"home\": ${std.json.encode(s.home)},\n  \"encryption\": \"${if s.aws { "aws-lc" } else { "built-in" }}\",\n  \"photos\": ${s.photos},\n  \"audio\": ${s.audio},\n  \"video\": ${s.video},\n  \"bookmarks\": $list\n}\n"
 }
+
+fn unless_off(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(x) { x.as_bool() ?? true } else { true } }
 
 /// The settings in a file's text. `None` when it is damaged; an empty text is a new file.
 pub fn settings_in(text: str) -> Option<Settings> {
@@ -46,6 +56,9 @@ pub fn settings_in(text: str) -> Option<Settings> {
     let home = field_str(v, "home")
     if is_page(home) { s.home = home }
     s.aws = field_str(v, "encryption") != "built-in"
+    s.photos = unless_off(v, "photos")
+    s.audio = unless_off(v, "audio")
+    s.video = unless_off(v, "video")
     if v.get_view("bookmarks") is .Some(list) {
         if list is .List { items } {
             for i in 0..items.len() {
@@ -55,6 +68,25 @@ pub fn settings_in(text: str) -> Option<Settings> {
         }
     }
     .Some(move s)
+}
+
+/// Has the engine ask before it loads a picture for the current tab, or not any more.
+pub fn App.limit_photos(mut a: App) {
+    if a.settings.photos { a.page_command("Fetch.disable", "{}") } else { a.page_command("Fetch.enable", "{\"patterns\":[{\"urlPattern\":\"*\",\"resourceType\":\"Image\"}]}") }
+}
+
+/// The switch for photos counts for every open tab, from the next picture on.
+pub fn App.limit_all(mut a: App) {
+    let at = a.at
+    for i in 0..a.tabs.len() { a.enter(i); a.limit_photos() }
+    a.enter(at)
+}
+
+/// The engine asks only about pictures, and only when they are switched off.
+pub fn App.refuse_photo(mut a: App, session: str, p: std.json.Value) {
+    a.next_id += 1
+    let id = a.next_id
+    a.command(id, session, "Fetch.failRequest", "{\"requestId\":${std.json.encode(field_str(p, "requestId"))},\"errorReason\":\"BlockedByClient\"}")
 }
 
 pub fn App.go_home(mut a: App) {

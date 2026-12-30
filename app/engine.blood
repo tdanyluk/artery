@@ -50,6 +50,7 @@ fn App.page_made(mut a: App, id: u64, v: std.json.Value) {
     a.p.status = "Ready"
     a.page_command("Page.enable", "{}")
     a.start_media()
+    if !a.settings.photos { a.limit_photos() }
     if a.at == a.front { a.start_pictures() } else { a.send_size(); a.rest(true) }
     if !a.p.first_url.is_empty() {
         let url = std.mem.replace(mut a.p.first_url, "")
@@ -136,6 +137,7 @@ fn App.event(mut a: App, method: str, session: str, p: std.json.Value) {
             }
         }
         "Runtime.bindingCalled" | "Runtime.executionContextDestroyed" | "Runtime.executionContextsCleared" => a.media_event(method, session, p)
+        "Fetch.requestPaused" => a.refuse_photo(session, p)
         "Page.navigatedWithinDocument" => {
             if session == a.p.session { a.show_url(field_str(p, "url")); a.ask_history() }
         }

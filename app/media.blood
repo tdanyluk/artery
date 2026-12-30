@@ -158,14 +158,15 @@ fn App.open_player(mut a: App, ask: MediaAsk, v: std.json.Value, cookies: str) n
     let element = field_num(v, "id").to_u64()
     let lines = std.bytes.Bytes.new()
     lines.push_str("${one_line(field_str(v, "url"))}\n${one_line(field_str(v, "agent"))}\n${one_line(field_str(v, "from"))}\n$cookies")
-    let id = Media.open(lines.view_of())
+    let allowed = if field_flag(v, "video") { a.settings.video } else { a.settings.audio }
+    let id = if allowed { Media.open(lines.view_of()) } else { 0u32 }
     if id == 0u32 {
         let none: Vec<f64> = [0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 4.0, 1.0]
         a.tell_element(ask.session, ask.ctx, element, E_ERROR, none.view_of())
         return
     }
     let _ = Media.action(id, M_VOLUME, field_num(v, "volume"))
-    let _ = Media.action(id, M_MUTED, if field_flag(v, "muted") { 1.0 } else { 0.0 })
+    let _ = Media.action(id, M_MUTED, if !a.settings.audio || field_flag(v, "muted") { 1.0 } else { 0.0 })
     let _ = Media.action(id, M_LOOP, if field_flag(v, "loop") { 1.0 } else { 0.0 })
     let _ = Media.action(id, M_RATE, field_num(v, "rate"))
     let start = field_num(v, "time")
@@ -198,6 +199,7 @@ fn App.media_ask(mut a: App, ask: MediaAsk) -> bool needs { Media, Feeds } {
     }
     let code = match what { "play" => M_PLAY, "pause" => M_PAUSE, "seek" => M_SEEK, "volume" => M_VOLUME, "muted" => M_MUTED, "rate" => M_RATE, "last" => M_LAST, "add" => M_ADD, "end" => M_END, _ => 0u32 }
     if code == M_PLAY || code == M_PAUSE { a.media[i].playing = code == M_PLAY }
+    if code == M_MUTED && !a.settings.audio { return false }
     let _ = Media.action(a.media[i].id, code, field_num(v, "value"))
     a.media[i].controls
 }

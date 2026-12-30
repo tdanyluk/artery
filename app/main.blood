@@ -14,6 +14,7 @@ pub enum Msg {
     SetHome
     NoHome
     Encrypt { aws: bool }
+    Allow { kind: Kind, on: bool }
     Settings
     ToggleMark
     OpenMark { i: u64 }
@@ -107,6 +108,7 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .SetHome => a.set_home()
         .NoHome => { a.p.status = "Homepage removed"; a.changes.push(.Home { url: "" }) }
         .Encrypt { aws } => a.changes.push(.Aws { on: aws })
+        .Allow { kind, on } => a.changes.push(.Allow { kind, on })
         .Settings => a.panel = !a.panel
         .ToggleMark => a.toggle_mark()
         .OpenMark { i } => if i < a.settings.marks.len() { let url = a.settings.marks[i].url.clone(); a.navigate(url) }
@@ -187,7 +189,9 @@ fn save_changes(mut a: App) needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
     let bytes = std.bytes.Bytes.new()
     bytes.push_str(s.text())
     std.sys.Fs.write(settings_path(), std.bytes.Bytes.into_vec(move bytes)) catch { _ => { a.p.status = "Not saved: settings.json can't be written."; return } }
+    let photos = a.settings.photos
     a.settings = move s
+    if photos != a.settings.photos { a.limit_all() }
 }
 
 fn show_title(a: App, sh: ui.Window) needs { ui.WindowHost } {
@@ -311,7 +315,7 @@ fn run(first: str) -> u8 needs { std.sys.Threads, Caption, Media, Feeds, ui.Wind
         }
         if std.mem.replace(mut a.copied, .None) is .Some(s) { let _ = sh.clipboard_write(s) }
 
-        let line = "${a.p.loading}|${a.p.status}|${a.p.url}|${a.address.rev}:${a.address.selection.anchor}:${a.address.selection.caret}|${a.p.history_at}/${a.p.history_len}|${a.front}/${a.tabs.len()}|${a.p.title}|${a.settings.home}|${a.settings.marks.len()}|${a.settings.aws}|${a.panel}"
+        let line = "${a.p.loading}|${a.p.status}|${a.p.url}|${a.address.rev}:${a.address.selection.anchor}:${a.address.selection.caret}|${a.p.history_at}/${a.p.history_len}|${a.front}/${a.tabs.len()}|${a.p.title}|${a.settings.home}|${a.settings.marks.len()}|${a.settings.aws}${a.settings.photos}${a.settings.audio}${a.settings.video}|${a.panel}"
         let came = take_pictures(mut a, mut work)
         let tick = std.sys.Clock.now()
         let slid = a.slide(std.f32.min(50.0, (tick - last).to_f32() / 1_000_000.0))

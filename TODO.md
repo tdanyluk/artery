@@ -1,5 +1,10 @@
 # To do
 
+- [ ] Compare times the way Blood Browser does (`test/times.mjs start|small|off|on`), with the charger plugged in and no other Artery open: their small pages and our big ones, photos on and off, a line for the engine alone. Then the ten tabs again with the engine-only column, and the results into the README.
+- [ ] `test/telex.ps1` still ends with the cookie window open, though refusing works by hand after a few seconds.
+- [ ] GitHub's engine build fails: the compiler there refuses 24 definitions that the local build accepts.
+- [ ] Linux: the window needs wgpu-native v29 (15 MB), font headers (1.2 MB) and an engine for Linux, all downloads: ask first. WSL Ubuntu first, then a small Debian without a Vulkan driver.
+- [x] Settings: switches for photos, audio and video. Test: `test/switches.ps1`.
 - [ ] Test in WSL (Linux), Ubuntu only. The user allowed WSL for this on 2026-12-30; other systems there stay untouched. The compiler on Windows can write Linux code (`--target x86_64-unknown-linux-gnu --emit ir`), a tiny program needs only the C library then. `app/media_linux.c` is written, not compiled yet.
 - [ ] **Next engine build**, collect first:
   - `hang.mjs`: endless calls (4.7 s) and heavy text work (6.5 s) still hold up leaving a page. The change for it (`LONG_NATIVE`) is built in, but has no effect.
