@@ -1,0 +1,8 @@
+.tools/
+.work/
+/dist/
+/test/shots/
+.blood/
+/engine/out/
+__pycache__/
+*.exe

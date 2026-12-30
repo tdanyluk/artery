@@ -1,0 +1,114 @@
+/// Tests of everything that needs no window, socket or engine.
+namespace artery
+
+fn ready() -> App {
+    let a = App {}
+    a.target = "T1"
+    a.session = "S1"
+    a
+}
+
+fn event(move kind: ui.InputKind, mods: ui.Mods) -> ui.InputEvent {
+    ui.InputEvent { kind, x: 10.0, y: 20.0, rect: ui.Rect { x: 0.0, y: 0.0, w: 100.0, h: 100.0 }, mods, time_ns: 0 }
+}
+
+test "typed text becomes an address or a search" {
+    assert to_url("") == ""
+    assert to_url(" example.com ") == "https://example.com"
+    assert to_url("http://example.com/a?b=c") == "http://example.com/a?b=c"
+    assert to_url("localhost:8080") == "http://localhost:8080"
+    assert to_url("blood language") == "https://duckduckgo.com/html/?q=blood+language"
+    assert to_url("caf\u{e9}") == "https://duckduckgo.com/html/?q=caf%C3%A9"
+    // Only web addresses reach the engine.
+    assert to_url("file:///C:/secret.txt").starts_with("https://duckduckgo.com/")
+    assert to_url("javascript:alert(1)").starts_with("https://duckduckgo.com/")
+}
+
+test "the engine's answers open the first page" {
+    let a = App {}
+    a.navigate("https://example.com")
+    assert a.outbox.is_empty()
+    a.receive("{\"id\":1,\"result\":{\"targetId\":\"T1\"}}")
+    assert a.outbox[0].contains("Target.attachToTarget")
+    a.receive("{\"id\":2,\"result\":{\"sessionId\":\"S1\"}}")
+    let all = std.text.join(a.outbox, "\n")
+    assert all.contains("Page.startScreencast")
+    assert all.contains("\"url\":\"https://example.com\"")
+}
+
+test "a navigation updates the address unless it is being edited" {
+    let a = ready()
+    a.receive("{\"method\":\"Page.frameNavigated\",\"sessionId\":\"S1\",\"params\":{\"frame\":{\"id\":\"F\",\"url\":\"https://a.test/\"}}}")
+    assert a.address.value == "https://a.test/"
+    a.editing = true
+    a.receive("{\"method\":\"Page.frameNavigated\",\"sessionId\":\"S1\",\"params\":{\"frame\":{\"id\":\"F\",\"url\":\"https://b.test/\"}}}")
+    assert a.address.value == "https://a.test/"
+    assert a.url == "https://b.test/"
+    // An inner frame is not the page.
+    a.receive("{\"method\":\"Page.frameNavigated\",\"sessionId\":\"S1\",\"params\":{\"frame\":{\"id\":\"G\",\"parentId\":\"F\",\"url\":\"https://ad.test/\"}}}")
+    assert a.url == "https://b.test/"
+}
+
+test "history decides what Back and Forward do" {
+    let a = ready()
+    a.receive("{\"id\":3,\"result\":{\"currentIndex\":1,\"entries\":[{\"id\":0},{\"id\":1}]}}")
+    assert a.can_back() && !a.can_forward()
+    a.go_history(1)
+    assert a.outbox.is_empty()
+    a.go_history(-1)
+    assert a.outbox[0].contains("\"entryId\":0")
+}
+
+test "every picture is acknowledged" {
+    let a = ready()
+    a.receive("{\"method\":\"Page.screencastFrame\",\"sessionId\":\"S1\",\"params\":{\"data\":\"QUJD\",\"sessionId\":7}}")
+    assert a.frame == "QUJD"
+    assert a.outbox[0].contains("Page.screencastFrameAck") && a.outbox[0].contains("\"sessionId\":7")
+}
+
+test "only the newest mouse move is sent" {
+    let a = ready()
+    a.page_input(event(.Move, ui.Mods {}))
+    a.page_input(event(.Move, ui.Mods {}))
+    assert a.outbox.len() == 1
+    a.page_input(event(.Down { button: .Left, clicks: 1 }, ui.Mods {}))
+    a.page_input(event(.Move, ui.Mods {}))
+    assert a.outbox.len() == 3
+    assert a.outbox[1].contains("mousePressed") && a.outbox[2].contains("\"buttons\":1")
+}
+
+test "typing, keys and shortcuts" {
+    let a = ready()
+    a.page_input(event(.Text { text: "h\u{e9}" }, ui.Mods {}))
+    assert a.outbox.len() == 4
+    a.outbox.clear()
+    a.page_input(event(.Key { key: .Enter, repeat: false }, ui.Mods {}))
+    assert a.outbox[0].contains("\"keyDown\"") && a.outbox[0].contains("\"windowsVirtualKeyCode\":13")
+    a.outbox.clear()
+    a.page_input(event(.Key { key: .Char { ch: 'v' }, repeat: false }, ui.Mods { cmd: true }))
+    assert a.want_paste && a.outbox.is_empty()
+    assert is_window_key(.Char { ch: 'l' }, ui.Mods { cmd: true })
+    assert !is_window_key(.Char { ch: 'l' }, ui.Mods {})
+}
+
+test "a link that wants a new window opens in this one" {
+    let a = ready()
+    a.receive("{\"method\":\"Target.targetInfoChanged\",\"params\":{\"targetInfo\":{\"targetId\":\"T2\",\"openerId\":\"T1\",\"type\":\"page\",\"url\":\"https://pop.test/\"}}}")
+    assert a.outbox[0].contains("Target.closeTarget")
+    assert a.url == "https://pop.test/"
+}
+
+test "the toolbar works without a real window" {
+    let a = ready()
+    let w = ui.Scene.open<Msg>(64, 1200.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    a.address.set("example.com")
+    w.input_with(mut a, .Activate { id: ui.key("root").child("bar").child("go") }, draw, on)
+    assert a.url == "https://example.com"
+}
+
+test "the engine is found next to the program, wherever it was started from" {
+    let p = engine_beside(.Windows, "C:\\Apps\\Artery.exe", "blood-browser.exe")
+    assert p == "C:\\Apps\\engine\\blood-browser.exe"
+}

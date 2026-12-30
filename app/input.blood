@@ -1,0 +1,112 @@
+/// Mouse and keyboard events on the page, translated to DevTools commands.
+namespace artery
+
+pub fn modifier_bits(m: ui.Mods) -> u32 {
+    // On Windows and Linux `cmd` is Ctrl and `ctrl` is the Windows key.
+    (if m.opt { 1u32 } else { 0u32 }) | (if m.cmd { 2u32 } else { 0u32 }) | (if m.ctrl { 4u32 } else { 0u32 }) | (if m.shift { 8u32 } else { 0u32 })
+}
+
+fn button_name(b: ui.Button) -> str { match b { .Left => "left", .Right => "right", .Middle => "middle" } }
+fn button_bit(b: ui.Button) -> u32 { match b { .Left => 1u32, .Right => 2u32, .Middle => 4u32 } }
+
+/// DevTools name, Windows key code and typed text of a key that isn't a plain character.
+pub fn named_key(k: ui.KeyIn) -> Option<(str, u32, str)> {
+    match k {
+        .Tab => .Some(("Tab", 9u32, ""))
+        .Enter => .Some(("Enter", 13u32, "\r"))
+        .Escape => .Some(("Escape", 27u32, ""))
+        .Backspace => .Some(("Backspace", 8u32, ""))
+        .Space => .Some((" ", 32u32, " "))
+        .Insert => .Some(("Insert", 45u32, ""))
+        .Delete => .Some(("Delete", 46u32, ""))
+        .Home => .Some(("Home", 36u32, ""))
+        .End => .Some(("End", 35u32, ""))
+        .PageUp => .Some(("PageUp", 33u32, ""))
+        .PageDown => .Some(("PageDown", 34u32, ""))
+        .Left => .Some(("ArrowLeft", 37u32, ""))
+        .Up => .Some(("ArrowUp", 38u32, ""))
+        .Right => .Some(("ArrowRight", 39u32, ""))
+        .Down => .Some(("ArrowDown", 40u32, ""))
+        _ => .None
+    }
+}
+
+fn App.mouse(mut a: App, kind: str, e: ui.InputEvent, more: str) {
+    let mods = modifier_bits(e.mods)
+    let buttons = a.buttons
+    let x = e.x
+    let y = e.y
+    a.page_command("Input.dispatchMouseEvent", "{\"type\":\"$kind\",\"x\":$x,\"y\":$y,\"modifiers\":$mods,\"buttons\":$buttons$more}")
+}
+
+fn App.key_event(mut a: App, kind: str, key: str, code: str, vk: u32, text: str, mods: u32) {
+    a.page_command("Input.dispatchKeyEvent", "{\"type\":\"$kind\",\"key\":${std.json.encode(key)},\"code\":${std.json.encode(code)},\"windowsVirtualKeyCode\":$vk,\"text\":${std.json.encode(text)},\"modifiers\":$mods}")
+}
+
+fn App.press(mut a: App, key: str, code: str, vk: u32, text: str, mods: u32) {
+    a.key_event(if text.is_empty() { "rawKeyDown" } else { "keyDown" }, key, code, vk, text, mods)
+    a.key_event("keyUp", key, code, vk, "", mods)
+}
+
+/// Keys the window keeps for itself even when the page has the keyboard.
+pub fn is_window_key(k: ui.KeyIn, m: ui.Mods) -> bool {
+    match k {
+        .Char { ch } => m.cmd && (ch == 'l' || ch == 'r')
+        .Left | .Right => m.opt
+        .F { n } => n == 5
+        _ => false
+    }
+}
+
+pub fn App.page_input(mut a: App, e: ui.InputEvent) {
+    match e.kind {
+        .Down { button, clicks } => {
+            a.buttons |= button_bit(button)
+            a.mouse("mousePressed", e, ",\"button\":\"${button_name(button)}\",\"clickCount\":$clicks")
+        }
+        .Up { button } => {
+            a.buttons &= 7u32 ^ button_bit(button)
+            a.mouse("mouseReleased", e, ",\"button\":\"${button_name(button)}\",\"clickCount\":1")
+        }
+        .Cancel => a.buttons = 0u32
+        .Move => {
+            // Only the newest position matters.
+            if a.last_is_move && !a.outbox.is_empty() { let _ = try a.outbox.pop() }
+            a.mouse("mouseMoved", e, "")
+            a.last_is_move = !a.outbox.is_empty()
+        }
+        .Wheel { dx, dy, .. } => a.mouse("mouseWheel", e, ",\"deltaX\":$dx,\"deltaY\":$dy")
+        .Text { text } => {
+            for c in text.chars() {
+                let one: str = ""
+                std.text.push_char(mut one, c)
+                a.press(one, "", 0u32, one, 0u32)
+            }
+        }
+        .Key { key, .. } => {
+            let mods = modifier_bits(e.mods)
+            if named_key(key) is .Some((name, vk, text)) {
+                let code = if name == " " { "Space" } else { name.clone() }
+                // With Ctrl or Alt held a key types nothing.
+                a.press(name, code, vk, if (mods & 7u32) == 0u32 { text } else { "" }, mods)
+            } else if key is .Char { ch } {
+                if e.mods.cmd && ch == 'v' { a.want_paste = true; return }
+                if e.mods.cmd && ch == 'c' {
+                    let session = a.session.clone()
+                    if !session.is_empty() {
+                        a.command(ID_COPY, session, "Runtime.evaluate", "{\"expression\":\"String(getSelection())\",\"returnByValue\":true}")
+                    }
+                    return
+                }
+                let c: u32 = ch
+                if c >= 97u32 && c <= 122u32 {
+                    let at = (c - 97u32).to_u64()
+                    let letter = "abcdefghijklmnopqrstuvwxyz"[at..at + 1]
+                    let upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[at..at + 1]
+                    a.press(letter, "Key$upper", c - 32u32, "", mods)
+                }
+            }
+        }
+        _ => {}
+    }
+}

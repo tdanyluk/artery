@@ -1,0 +1,176 @@
+/// Starts the Blood Browser engine and handles what it says.
+namespace artery
+
+fn field_str(v: std.json.Value, key: str) -> str {
+    if v.get_view(key) is .Some(x) { if x is .Str { value } { return value.clone() } }
+    ""
+}
+
+fn field_num(v: std.json.Value, key: str) -> f64 {
+    if v.get_view(key) is .Some(x) { x.as_f64() ?? 0.0 } else { 0.0 }
+}
+
+/// Everything the engine sends arrives here as one JSON text.
+pub fn App.receive(mut a: App, text: str) {
+    let v = std.json.Value.parse(text) catch { _ => return }
+    let id = field_num(v, "id").to_u64()
+    if id > 0 {
+        if v.get_view("error") is .Some(err) {
+            if id == ID_NAVIGATE { a.loading = false; a.status = field_str(err, "message") }
+            else if id < 3 { a.status = "The engine refused to open a page: ${field_str(err, "message")}" }
+            return
+        }
+        if v.get_view("result") is .Some(r) { a.answer(id, r) }
+        return
+    }
+    let method = field_str(v, "method")
+    if v.get_view("params") is .Some(p) { a.event(method, field_str(v, "sessionId"), p) }
+}
+
+fn App.answer(mut a: App, id: u64, r: std.json.Value) {
+    match id {
+        ID_CREATE => {
+            a.target = field_str(r, "targetId")
+            let target = a.target.clone()
+            a.command(ID_ATTACH, "", "Target.attachToTarget", "{\"targetId\":${std.json.encode(target)},\"flatten\":true}")
+        }
+        ID_ATTACH => {
+            a.session = field_str(r, "sessionId")
+            a.status = "Ready"
+            a.page_command("Page.enable", "{}")
+            a.send_size()
+            a.page_command("Page.startScreencast", "{\"format\":\"jpeg\",\"quality\":90,\"maxFramesInFlight\":2}")
+            if !a.first_url.is_empty() {
+                let url = a.first_url.clone()
+                a.first_url = ""
+                a.navigate(url)
+            }
+        }
+        ID_HISTORY => {
+            a.history_at = field_num(r, "currentIndex").to_i64()
+            if r.get_view("entries") is .Some(e) { if e is .List { items } { a.history_len = items.len().to_i64() } }
+        }
+        ID_NAVIGATE => {
+            let why = field_str(r, "errorText")
+            if !why.is_empty() { a.loading = false; a.status = "Could not open ${a.url}: $why" }
+        }
+        ID_COPY => {
+            if r.get_view("result") is .Some(x) {
+                let text = field_str(x, "value")
+                if !text.is_empty() { a.copied = .Some(text) }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn App.event(mut a: App, method: str, session: str, p: std.json.Value) {
+    match method {
+        "Page.screencastFrame" => {
+            if session != a.session { return }
+            a.frame = field_str(p, "data")
+            let n = field_num(p, "sessionId").to_u64()
+            a.page_command("Page.screencastFrameAck", "{\"sessionId\":$n}")
+        }
+        "Page.frameNavigated" => {
+            if p.get_view("frame") is .Some(f) {
+                if session == a.session && field_str(f, "parentId").is_empty() {
+                    a.show_url(field_str(f, "url"))
+                    a.ask_history()
+                }
+            }
+        }
+        "Page.navigatedWithinDocument" => {
+            if session == a.session { a.show_url(field_str(p, "url")); a.ask_history() }
+        }
+        "Page.frameStartedLoading" => if session == a.session { a.loading = true }
+        "Page.loadEventFired" | "Page.frameStoppedLoading" => {
+            if session == a.session && a.loading {
+                a.loading = false
+                a.status = "Done"
+                a.ask_history()
+            }
+        }
+        "Target.targetCreated" | "Target.targetInfoChanged" => {
+            if p.get_view("targetInfo") is .Some(t) { a.target_info(t) }
+        }
+        "Target.targetCrashed" | "Inspector.targetCrashed" => {
+            a.loading = false
+            a.status = "This page crashed. Press Reload or open another address."
+        }
+        _ => {}
+    }
+}
+
+fn App.show_url(mut a: App, url: str) {
+    a.url = if url == "about:blank" { "" } else { url.clone() }
+    if !a.editing {
+        let shown = a.url.clone()
+        a.address.set(shown)
+    }
+}
+
+fn App.target_info(mut a: App, t: std.json.Value) {
+    if a.target.is_empty() { return }
+    let id = field_str(t, "targetId")
+    if id == a.target { a.title = field_str(t, "title"); return }
+    // There are no tabs: a link that wants a new window opens in this one.
+    let url = field_str(t, "url")
+    let ours = field_str(t, "openerId") == a.target
+    if ours && field_str(t, "type") == "page" && (url.starts_with("http://") || url.starts_with("https://")) {
+        a.next_id += 1
+        let n = a.next_id
+        a.command(n, "", "Target.closeTarget", "{\"targetId\":${std.json.encode(id)}}")
+        a.navigate(url)
+    }
+}
+
+/// A port nobody is using right now.
+pub fn free_port() -> u16 needs { std.sys.Net } fails { std.sys.IoError } {
+    let addr = std.sys.SocketAddr.parse_ip("127.0.0.1", 0) ?? fail std.sys.IoError { kind: .Invalid, path: "127.0.0.1" }
+    let fd: std.os.Fd = std.sys.Net.listen(addr, std.sys.ListenOptions { backlog: 1 })?
+    let port = std.sys.Net.local_port(fd) catch { e => { std.sys.Net.close_quiet(move fd); fail e } }
+    std.sys.Net.close_quiet(move fd)
+    port
+}
+
+pub fn random_token() -> str needs { std.sys.Random } fails { std.os.Errno } {
+    std.enc.hex_str(std.sys.Random.bytes(16)?)
+}
+
+/// Where the engine lives: `ARTERY_ENGINE`, or `engine\blood-browser.exe` next to this program.
+pub fn engine_path() -> str needs { std.sys.Env, std.sys.Process } {
+    if std.sys.Env.var("ARTERY_ENGINE") is .Some(p) { return p }
+    let me = std.sys.Process.self_path() catch { _ => return "blood-browser" }
+    let name = if std.os.target() is .Windows { "blood-browser.exe" } else { "blood-browser" }
+    engine_beside(std.path.host_flavor(), me, name)
+}
+
+pub fn engine_beside(flavor: std.path.PathFlavor, me: str, name: str) -> str {
+    let dir = std.path.parent_in(flavor, me) ?? "."
+    std.path.join_in(flavor, std.path.join_in(flavor, dir, "engine"), name)
+}
+
+/// The only settings the engine inherits. Everything else in the environment stays private.
+const ENGINE_ENV: [str; 14] = [
+    "SystemRoot", "SystemDrive", "WINDIR", "PATH", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "HOME",
+    "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "LANG",
+]
+
+/// Start the engine on `port`. It ends with this program. The token keeps other
+/// programs and web pages on this computer from controlling it.
+pub fn start_engine(exe: str, port: u16, token: str) -> std.sys.IoChild needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+    let cmd = std.sys.command(exe)
+    for x in ["serve", "--cdp", "--port", "$port", "--allow-private-networks"] { cmd.args.push(x.clone()) }
+    let env: Vec<str> = []
+    for name in ENGINE_ENV {
+        if std.sys.Env.var(name) is .Some(value) { env.push("$name=$value") }
+    }
+    env.push("BLOOD_BROWSER_TOKEN=$token")
+    cmd.env = .Some(env)
+    let opts = std.sys.SpawnOptions.piped()
+    opts.stdin = std.sys.StdinMode.Null
+    opts.stdout = std.sys.Stream.Null
+    opts.stderr = std.sys.Stream.Null
+    std.sys.spawn_io(cmd, opts)?
+}

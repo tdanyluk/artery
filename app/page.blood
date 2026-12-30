@@ -1,0 +1,144 @@
+/// What the window knows about the page, and the DevTools commands it wants sent.
+/// Nothing here touches a socket or a window, so all of it can be tested alone.
+namespace artery
+
+pub const TOOLBAR_H: f32 = 48.0
+pub const STATUS_H: f32 = 26.0
+
+/// Answers to these commands matter. Everything else is sent with a higher id and forgotten.
+pub const ID_CREATE: u64 = 1
+pub const ID_ATTACH: u64 = 2
+pub const ID_HISTORY: u64 = 3
+pub const ID_NAVIGATE: u64 = 4
+pub const ID_COPY: u64 = 5
+const ID_REST: u64 = 100
+
+pub struct App {
+    address: ui.TextField = ui.TextField {}
+    /// The user is editing the address, so a navigation must not overwrite it.
+    editing: bool = false
+    url: str = ""
+    title: str = ""
+    status: str = "Starting the engine..."
+    loading: bool = false
+    image: ui.ImageId = ui.ImageId.none()
+
+    target: str = ""
+    session: str = ""
+    history_at: i64 = 0
+    history_len: i64 = 0
+
+    /// Size of the page area in points, and pixels per point.
+    page_w: f32 = 0.0
+    page_h: f32 = 0.0
+    scale: f32 = 1.0
+    /// Mouse buttons held down over the page, as a DevTools bit mask.
+    buttons: u32 = 0
+
+    next_id: u64 = 100
+    outbox: Vec<str> = []
+    /// The last command in `outbox` is a mouse move a newer one may replace.
+    last_is_move: bool = false
+    /// The newest picture of the page, as base64 JPEG.
+    frame: str = ""
+    want_paste: bool = false
+    copied: Option<str> = .None
+    first_url: str = ""
+}
+
+/// Queue a command with a chosen id. An empty `session` addresses the browser itself.
+pub fn App.command(mut a: App, id: u64, session: str, method: str, params: str) {
+    let to = if session.is_empty() { "" } else { ",\"sessionId\":${std.json.encode(session)}" }
+    a.outbox.push("{\"id\":$id,\"method\":\"$method\",\"params\":$params$to}")
+    a.last_is_move = false
+}
+
+/// Queue a command for the page. Does nothing before the page exists.
+pub fn App.page_command(mut a: App, method: str, params: str) {
+    if a.session.is_empty() { return }
+    a.next_id += 1
+    let id = a.next_id
+    let session = a.session.clone()
+    a.command(id, session, method, params)
+}
+
+pub fn App.navigate(mut a: App, url: str) {
+    a.url = url.clone()
+    a.address.set(url)
+    a.editing = false
+    a.loading = true
+    a.status = "Loading $url"
+    if a.session.is_empty() { a.first_url = url.clone(); return }
+    let session = a.session.clone()
+    a.command(ID_NAVIGATE, session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")
+}
+
+/// Turn what was typed into an address: a URL, a host name, or a search.
+pub fn to_url(typed: str) -> str {
+    let s = typed.trim()
+    if s.is_empty() { return "" }
+    let low = std.text.ascii_lower_str(s)
+    if low.starts_with("http://") || low.starts_with("https://") || low == "about:blank" { return s }
+    let word = !s.contains(" ")
+    if word && (low == "localhost" || low.starts_with("localhost:") || low.starts_with("localhost/") || low.starts_with("127.0.0.1")) {
+        return "http://$s"
+    }
+    if word && s.contains(".") && !s.starts_with(".") && !s.ends_with(".") && !s.contains("://") { return "https://$s" }
+    "https://duckduckgo.com/html/?q=${query_escape(s)}"
+}
+
+fn query_escape(s: str) -> str {
+    let hex = "0123456789ABCDEF"
+    let out: str = ""
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let plain = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 45 || b == 46 || b == 95 || b == 126
+        if plain { out.push(s[i..i + 1]) } else if b == 32 { out.push("+") } else {
+            let hi = (b >> 4).to_u64()
+            let lo = (b & 15).to_u64()
+            out.push("%")
+            out.push(hex[hi..hi + 1])
+            out.push(hex[lo..lo + 1])
+        }
+    }
+    out
+}
+
+pub fn App.resize(mut a: App, w: f32, h: f32, scale: f32) {
+    if w < 1.0 || h < 1.0 { return }
+    if w == a.page_w && h == a.page_h && scale == a.scale { return }
+    a.page_w = w
+    a.page_h = h
+    a.scale = scale
+    a.send_size()
+}
+
+pub fn App.send_size(mut a: App) {
+    let w = a.page_w.to_i64()
+    let h = a.page_h.to_i64()
+    if w < 1 || h < 1 { return }
+    let scale = a.scale
+    a.page_command("Emulation.setDeviceMetricsOverride", "{\"width\":$w,\"height\":$h,\"deviceScaleFactor\":$scale,\"mobile\":false}")
+}
+
+pub fn App.can_back(a: App) -> bool { a.history_at > 0 }
+pub fn App.can_forward(a: App) -> bool { a.history_at + 1 < a.history_len }
+
+pub fn App.go_history(mut a: App, step: i64) {
+    let to = a.history_at + step
+    if to < 0 || to >= a.history_len { return }
+    a.loading = true
+    a.page_command("Page.navigateToHistoryEntry", "{\"entryId\":$to}")
+}
+
+pub fn App.reload(mut a: App) {
+    if a.url.is_empty() { return }
+    a.loading = true
+    a.page_command("Page.reload", "{}")
+}
+
+pub fn App.ask_history(mut a: App) {
+    if a.session.is_empty() { return }
+    let session = a.session.clone()
+    a.command(ID_HISTORY, session, "Page.getNavigationHistory", "{}")
+}

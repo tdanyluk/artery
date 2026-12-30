@@ -1,0 +1,91 @@
+# Builds the Windows engine from engine/ on Linux, then tests it on Windows.
+name: Engine
+on:
+  workflow_dispatch:
+  push:
+    paths: ['engine/**', 'test/serve.mjs', '.github/workflows/engine.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Memory for the compiler
+        # A build peaks at about 17 GB. A private repository's machine has 8 GB, so the rest is swap.
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
+            /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium /opt/microsoft /opt/google \
+            /usr/lib/jvm /usr/local/julia* /opt/az /usr/local/aws-cli
+          sudo docker image prune -af >/dev/null
+          df -h /
+          bash packaging/ci/provision-compiler-memory.sh
+          free -h; nproc
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld gcc-mingw-w64-x86-64 >/dev/null
+          version=$(sed -n 's/.*toolchain: "\([^"]*\)".*/\1/p' workspace.blood)
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood-install.sh" "https://raw.githubusercontent.com/anomalyco/blood/v$version/tools/install/install.sh"
+          echo "56f2d69efbca86a911f67daf073b426152a68a7cae29757f5aa83f20b8008a10  $RUNNER_TEMP/blood-install.sh" | sha256sum -c -
+          sh "$RUNNER_TEMP/blood-install.sh" --version "$version"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Compile
+        run: |
+          blood pkg fetch
+          mkdir -p "$RUNNER_TEMP/ir"
+          (while sleep 60; do echo "$(date +%T) $(free -m | awk '/Mem/{m=$3} /Swap/{print "RAM " m " MB, swap " $3 " MB"}')"; done) &
+          watch=$!
+          BLOOD_QUERY_V2_COLD=1 blood build app.main --emit-ir --target x86_64-pc-windows-msvc -o "$RUNNER_TEMP/ir"
+          kill $watch
+      - name: Link the Windows program
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          JOBS=$(nproc) bash packaging/windows/build-x64.sh "$RUNNER_TEMP/ir" "$RUNNER_TEMP/out/blood-browser.exe"
+          file "$RUNNER_TEMP/out/blood-browser.exe"; sha256sum "$RUNNER_TEMP/out/blood-browser.exe"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: blood-browser-windows
+          path: ${{ runner.temp }}/out/blood-browser.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  test:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: blood-browser-windows
+          path: in
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.19.0
+      - name: The engine's own smoke tests
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $exe = (Resolve-Path in/blood-browser.exe).Path
+          & $exe doctor
+          node engine/tests/smoke/smoke.mjs $exe --js
+      - name: What Artery needs from serve
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: node test/serve.mjs in/blood-browser.exe

@@ -1,0 +1,212 @@
+/// The Artery window: a toolbar, the page, and a status line.
+namespace artery
+
+const MS: u64 = 1_000_000
+
+pub enum Msg {
+    Edit { change: ui.FieldChange }
+    Go
+    Back
+    Forward
+    Reload
+    FocusAddress
+    Page { event: ui.InputEvent }
+}
+
+pub fn draw(a: App, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let size = v.vp()
+    let root = v.style(ui.Style { bg: .Some(t.bg) })
+    let bar = v.style(ui.Style { bg: .Some(t.surface), pad: ui.Insets.xy(10.0, 8.0) })
+    let foot = v.style(ui.Style { bg: .Some(t.surface), pad: ui.Insets.xy(10.0, 3.0) })
+    let pad = ui.Insets.xy(8.0, 4.0)
+    let live = v.style(ui.Style { color: .Some(t.text), pad })
+    let off = v.style(ui.Style { color: .Some(t.subtle), pad })
+    let page_h = std.f32.max(0.0, size.h - TOOLBAR_H - STATUS_H)
+    v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
+        v.row("bar", ui.Box { h: .Fixed(TOOLBAR_H), gap: 6.0, align: .Center, style: bar }) { mut v =>
+            v.button_styled("back", "Back", if a.can_back() { live } else { off }, .Back)
+            v.button_styled("forward", "Forward", if a.can_forward() { live } else { off }, .Forward)
+            v.button("reload", "Reload", .Reload)
+            v.text_field("address", "Search or enter an address", a.address, ui.FieldSpec { w: .Fill, h: .Fixed(32.0) }, { move change => .Edit { change } })
+            v.button("go", "Go", .Go)
+        }
+        if a.image.is_none() {
+            v.col("empty", ui.Box { h: .Fixed(page_h), align: .Center, justify: .Center }) { mut v =>
+                v.label("Artery")
+                v.label("Type an address above and press Enter.")
+            }
+        } else {
+            v.image("page", ui.Size { w: size.w, h: page_h }, a.image)
+            v.on_input { move e =>
+                if e.kind is .Key { key, .. } { if is_window_key(key, e.mods) { return .Pass } }
+                match e.kind {
+                    .Down { .. } | .Up { .. } | .Move | .Wheel { .. } | .Key { .. } | .Text { .. } | .Cancel => .Send(.Page { event: e })
+                    _ => .Pass
+                }
+            }
+        }
+        v.row("foot", ui.Box { h: .Fixed(STATUS_H), align: .Center, style: foot }) { mut v =>
+            v.label(if a.loading { "Loading ${a.url}" } else { a.status.clone() })
+        }
+    }
+    v.key(.Enter, ui.Mods {}, .Go)
+    v.key(.Char { ch: 'l' }, ui.Mods { cmd: true }, .FocusAddress)
+    v.key(.Char { ch: 'r' }, ui.Mods { cmd: true }, .Reload)
+    v.key(.F { n: 5 }, ui.Mods {}, .Reload)
+    v.key(.Left, ui.Mods { opt: true }, .Back)
+    v.key(.Right, ui.Mods { opt: true }, .Forward)
+}
+
+pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Edit { change } => { a.editing = true; let _ = a.address.apply_change(change) }
+        .Go => {
+            let url = to_url(a.address.value)
+            if !url.is_empty() { a.navigate(url); cmds.focus(ui.key("root").child("page")) }
+        }
+        .Back => a.go_history(-1)
+        .Forward => a.go_history(1)
+        .Reload => a.reload()
+        .FocusAddress => { a.address.select_all(); cmds.focus(ui.key("root").child("bar").child("address")) }
+        .Page { event } => { if event.kind is .Down { .. } { a.editing = false }; a.page_input(event) }
+    }
+    move cmds
+}
+
+/// Decode the newest picture and hand it to the window. False if there was none.
+fn show_frame(mut a: App, mut sh: ui.Window) -> bool needs { ui.WindowHost } {
+    if a.frame.is_empty() { return false }
+    let data = std.mem.replace(mut a.frame, "")
+    let bytes: buf<u8> = std.buf.new<u8>()
+    let _ = std.enc.base64_decode(data, .Standard, mut bytes) catch { _ => return false }
+    let pic = image.decode(bytes.view_of(), image.Caps.default()) catch { _ => return false }
+    let id = sh.replace_image(a.image, pic.pixels.view_of(), pic.w.to_u64(), pic.h.to_u64())
+    if id.is_none() { return false }
+    a.image = id
+    true
+}
+
+fn show_title(a: App, sh: ui.Window) needs { ui.WindowHost } {
+    let _ = sh.set_title(if a.title.is_empty() { "Artery" } else { "${a.title} - Artery" })
+}
+
+fn connect(port: u16, token: str) -> http.WsConn
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } fails { http.WsConnError } {
+    let config = http.WsDialConfig {
+        allow_insecure: true, allow_private_ips: true, connect_timeout_ms: 1_000
+        client: http.WsClientConfig { max_frame_bytes: 67_108_864, max_message_bytes: 67_108_864 }
+    }
+    http.WsConn.connect("ws://127.0.0.1:$port/?token=$token", [], .None, config)?
+}
+
+/// Send what is queued and take in what arrived. False when the engine is gone.
+fn exchange(mut a: App, mut conn: http.WsConn, wait_ns: u64) -> bool
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } {
+    for text in std.mem.replace(mut a.outbox, []) {
+        conn.send_text(text, std.sys.Clock.now() + 2_000 * MS) catch { _ => return false }
+    }
+    a.last_is_move = false
+    let until = std.sys.Clock.now() + wait_ns
+    loop {
+        let got = conn.next_event(until) catch {
+            http.WsConnError.Transport(http.FetchError.Timeout {}) => return true
+            _ => return false
+        }
+        match move got {
+            .Some(http.WsEvent.Message(http.WsMessage.Text(text))) => a.receive(text)
+            .Some(http.WsEvent.Closed(_)) | .None => return false
+            _ => {}
+        }
+        if std.sys.Clock.now() >= until { return true }
+    }
+}
+
+struct Link {
+    port: u16
+    token: str
+    /// The engine is gone or never came. Don't try again.
+    lost: bool
+    give_up: u64
+}
+
+/// One turn of the engine connection: connect if there is none yet, otherwise exchange messages.
+fn tend(mut a: App, mut link: Link, move conn: Option<http.WsConn>) -> Option<http.WsConn>
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
+    if move conn is .Some(c) {
+        let live = move c
+        if exchange(mut a, mut live, 4 * MS) { return .Some(move live) }
+        http.WsConn.abort(move live)
+        link.lost = true
+        a.loading = false
+        a.status = "The engine stopped. Close and reopen Artery."
+        return .None
+    }
+    if link.lost { return .None }
+    let fresh = connect(link.port, link.token) catch {
+        _ => {
+            if std.sys.Clock.now() > link.give_up { link.lost = true; a.status = "The engine did not answer." }
+            return .None
+        }
+    }
+    a.command(100, "", "Target.setDiscoverTargets", "{\"discover\":true}")
+    a.command(ID_CREATE, "", "Target.createTarget", "{\"url\":\"about:blank\"}")
+    .Some(move fresh)
+}
+
+fn run(first: str) -> u8 needs { ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
+    let sh = ui.Window.open(1200.0, 800.0, "Artery", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
+    if !sh.is_open() { std.sys.Stdio.eprintln("artery: could not open a window"); return 2 }
+    defer sh.close()
+    let a = App {}
+    if !first.is_empty() { a.navigate(to_url(first)) }
+
+    let exe = engine_path()
+    // Without a secret token the engine must not run at all.
+    let token = random_token() catch { _ => "" }
+    let port = free_port() catch { _ => 0u16 }
+    let child: Option<std.sys.IoChild> = if token.is_empty() || port == 0 { .None } else { try { .Some(start_engine(exe, port, token)?) } catch { _ => .None } }
+    defer { if move child is .Some(c) { std.sys.IoChild.abort(move c) } }
+    if child.is_none() { a.status = "Could not start the engine at $exe" }
+    let conn: Option<http.WsConn> = .None
+    let link = Link { port, token, lost: child.is_none(), give_up: std.sys.Clock.now() + 20_000 * MS }
+
+    let w = ui.Scene.open<Msg>(64, 1200.0, 800.0)
+    let ev = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
+    let text = ui.OutlineText {}
+    let title = ""
+    let status = ""
+    let open = true
+    while open {
+        open = {
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 32u64)
+            sh.poll_inputs_with(4u64, mut into, mut w, mut a, text, draw, on)
+        }
+        if !open { break }
+
+        let vp = w.vp()
+        let scale = (sh.window_display() ?? ui.DisplayMetrics.zero()).scale * sh.ui_scale()
+        a.resize(vp.w, vp.h - TOOLBAR_H - STATUS_H, if scale > 0.0 { scale } else { 1.0 })
+
+        conn = tend(mut a, mut link, move conn)
+
+        if a.want_paste {
+            a.want_paste = false
+            if sh.clipboard_read() is .Some(s) { a.page_command("Input.insertText", "{\"text\":${std.json.encode(s)}}") }
+        }
+        if std.mem.replace(mut a.copied, .None) is .Some(s) { let _ = sh.clipboard_write(s) }
+
+        let line = "${a.loading}|${a.status}|${a.url}|${a.address.rev}|${a.history_at}/${a.history_len}"
+        if show_frame(mut a, mut sh) || line != status { status = line; w.invalidate() }
+        if a.title != title { title = a.title.clone(); show_title(a, sh) }
+
+        let kind = w.step_host_with(a, mut sh, draw)
+        if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut w, kind, w.wants_frame()) }
+    }
+    if move conn is .Some(c) { http.WsConn.abort(move c) }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, http.DnsLookup, tls.Disabled } { run(std.sys.Env.arg(1) ?? "") }
+}
