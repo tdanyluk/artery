@@ -1,0 +1,151 @@
+/// The task manager: what each tab, the window and the engine use, and how long each page took to load.
+namespace artery
+
+shareable extern service Processes {
+    @target(os: "windows")
+    fn cores() -> i32 = "artery_cores";
+    @target(os: "windows")
+    fn list(mut out: [f64]) -> i32 = "artery_processes";
+}
+
+const LOOK_MS: u64 = 1_500
+const NUMBER_W: f32 = 120.0
+
+/// One process: the MB it reserved, its processor seconds, and its share of the whole processor since the last look.
+pub struct Use { pid: u64, mb: f64, seconds: f64, percent: f64 = 0.0 }
+
+pub struct Tasks { open: bool = false, looked_ms: u64 = 0, cores: f64 = 1.0, uses: Vec<Use> = [] }
+
+/// What is known about a tab. `pid` is 0 while the engine doesn't tell which process is the tab's; then `mb` is only
+/// what its scripts keep, and `seconds` how long the page itself was busy.
+pub struct Work { pid: u64 = 0, mb: f64 = 0.0, seconds: f64 = 0.0, percent: f64 = 0.0, told_ms: u64 = 0, began_ms: u64 = 0, took_ms: u64 = 0 }
+
+pub fn App.load_begins(mut a: App) { a.p.work.began_ms = a.now_ms; a.p.work.took_ms = 0 }
+pub fn App.load_ended(mut a: App) { if a.p.work.began_ms > 0 { a.p.work.took_ms = std.num.max(1, a.now_ms - a.p.work.began_ms) } }
+
+/// The share of the whole processor that `seconds` more in `ms` are.
+fn share(more: f64, ms: u64, cores: f64) -> f64 { if ms == 0 || more < 0.0 { 0.0 } else { more * 100_000.0 / ms.to_f64() / cores } }
+
+/// Look again if the task manager is open and it is time.
+pub fn App.tend_tasks(mut a: App) needs { Processes } {
+    if !a.tasks.open || a.now_ms < a.tasks.looked_ms + LOOK_MS { return }
+    if std.os.target() is .Windows { a.look_at_processes() }
+    a.tasks.looked_ms = a.now_ms
+    a.command(ID_PAGES, "", "Blood.processes", "{}")
+    let at = a.at
+    for i in 0..a.tabs.len() {
+        a.enter(i)
+        let session = a.p.session.clone()
+        if !session.is_empty() { a.command(ID_USE, session, "Performance.getMetrics", "{}") }
+    }
+    a.enter(at)
+    a.turned += 1
+}
+
+fn App.look_at_processes(mut a: App) needs { Processes } {
+    a.tasks.cores = Processes.cores().to_f64()
+    let raw = std.buf.filled<f64>(768, 0.0)
+    let n = Processes.list(mut raw.slice_mut(0, 768)).to_u64()
+    let passed = a.now_ms - a.tasks.looked_ms
+    let uses: Vec<Use> = []
+    for i in 0..n {
+        let (pid, seconds) = (raw[i * 3].to_u64(), raw[i * 3 + 2])
+        let percent = 0.0
+        if a.tasks.uses.find_index({ u => u.pid == pid }) is .Some(k) { percent = share(seconds - a.tasks.uses[k].seconds, passed, a.tasks.cores) }
+        uses.push(Use { pid, mb: raw[i * 3 + 1], seconds, percent })
+    }
+    a.tasks.uses = move uses
+}
+
+/// The current tab's page told what it uses.
+pub fn App.use_came(mut a: App, r: std.json.Value) {
+    let .Some(list) = r.get_view("metrics") else { return }
+    if list is .List { items } {
+        for i in 0..items.len() {
+            let value = field_num(items[i], "value")
+            match field_str(items[i], "name") {
+                "JSHeapUsedSize" => a.p.work.mb = value / 1_048_576.0
+                "TaskDuration" => {
+                    let w = a.p.work.clone()
+                    a.p.work.percent = if w.told_ms == 0 { 0.0 } else { share(value - w.seconds, a.now_ms - w.told_ms, a.tasks.cores) }
+                    a.p.work.seconds = value
+                    a.p.work.told_ms = a.now_ms
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// The engine told which process shows which page.
+pub fn App.pages_came(mut a: App, r: std.json.Value) {
+    let .Some(list) = r.get_view("pages") else { return }
+    if list is .List { items } {
+        for i in 0..items.len() {
+            let target = field_str(items[i], "targetId")
+            let pid = field_num(items[i], "pid").to_u64()
+            let k = a.find_tab({ t => t.target == target }) ?? continue
+            if k == a.at { a.p.work.pid = pid } else { a.tabs[k].work.pid = pid }
+        }
+    }
+}
+
+fn App.work_of(a: App, i: u64) -> Work { if i == a.at { a.p.work.clone() } else { a.tabs[i].work.clone() } }
+fn App.is_loading(a: App, i: u64) -> bool { if i == a.at { a.p.loading } else { a.tabs[i].loading } }
+
+/// One line of the list.
+pub struct Line { name: str, mb: f64, percent: f64, load: str = "", pid: u64 = 0, tab: Option<u64> = .None }
+
+pub fn App.task_lines(a: App) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let known: Vec<u64> = []
+    for i in 0..a.tabs.len() {
+        let w = a.work_of(i)
+        let load = if a.is_loading(i) { "loading" } else if w.took_ms == 0 { "" } else { "${tenths(w.took_ms.to_f64() / 1000.0)} s" }
+        let (mb, percent) = if a.tasks.uses.find_index({ u => u.pid == w.pid }) is .Some(k) { known.push(w.pid); (a.tasks.uses[k].mb, a.tasks.uses[k].percent) } else { (w.mb, w.percent) }
+        out.push(Line { name: "Tab: ${short(a.tab_name(i), 52)}", mb, percent, load, pid: w.pid, tab: .Some(i) })
+    }
+    if a.tasks.uses.is_empty() { return out }
+    out.push(Line { name: "Artery: window, video, sound", mb: a.tasks.uses[0].mb, percent: a.tasks.uses[0].percent, pid: a.tasks.uses[0].pid })
+    let rest = Line { name: if known.is_empty() { "Engine: all pages together" } else { "Engine: shared, and pages in reserve" }, mb: 0.0, percent: 0.0 }
+    for k in 1..a.tasks.uses.len() { if !known.contains(a.tasks.uses[k].pid) { rest.mb += a.tasks.uses[k].mb; rest.percent += a.tasks.uses[k].percent } }
+    out.push(rest)
+    out
+}
+
+pub fn tenths(x: f64) -> str { let t = (x * 10.0 + 0.5).to_u64(); "${t / 10}.${t % 10}" }
+
+/// Small amounts with one decimal, so that they don't look like nothing.
+fn megabytes(mb: f64) -> str { if mb < 10.0 { "${tenths(mb)} MB" } else { "${mb.to_u64()} MB" } }
+
+pub fn draw_tasks(a: App, mut v: ui.View<Msg>, h: f32) {
+    let page = v.style(ui.Style { bg: .Some(rgb(C_FIELD)), pad: ui.Insets.xy(28.0, 20.0), clip_children: true })
+    let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+    let (mb, percent) = (0.0f64, 0.0f64)
+    for u in a.tasks.uses { mb += u.mb; percent += u.percent }
+    let lines = a.task_lines()
+    v.col("tasks", ui.Box { h: .Fixed(h), gap: 4.0, style: page }) { mut v =>
+        v.label("All together: ${mb.to_u64()} MB, ${tenths(percent)} % of the processor, ${a.tasks.uses.len()} processes")
+        v.row("space", ui.Box { h: .Fixed(8.0) }) { mut _v => }
+        task_row(mut v, "head", "What", ["Memory", "Processor", "Load time", "Process"], true)
+        for i in 0..lines.len() {
+            let l = lines[i]
+            task_row(mut v, "line$i", l.name, [megabytes(l.mb), "${tenths(l.percent)} %", l.load.clone(), if l.pid == 0 { "" } else { "${l.pid}" }], false)
+            if l.tab is .Some(t) { v.on_click(.ShowTab { i: t }) }
+        }
+        if !lines.any({ l => l.tab.is_some() && l.pid > 0 }) {
+            v.row("space2", ui.Box { h: .Fixed(8.0) }) { mut _v => }
+            v.label_styled("This engine doesn't say which process is whose: a tab shows only what its scripts keep, the rest is in the engine's line.", dim)
+        }
+    }
+}
+
+fn task_row(mut v: ui.View<Msg>, key: str, name: str, numbers: [str; 4], head: bool) {
+    let row = v.style(ui.Style { hover_bg: if head { .None } else { .Some(rgb(C_BAR)) }, radius: 6.0, pad: ui.Insets.xy(10.0, 4.0) })
+    let ink = v.style(ui.Style { color: .Some(rgb(if head { C_DIM } else { C_TEXT })) })
+    let cut = v.style(ui.Style { clip_children: true })
+    v.row(key, ui.Box { h: .Fixed(32.0), align: .Center, style: row }) { mut v =>
+        v.row("name", ui.Box { w: .Fill, style: cut }) { mut v => v.label_styled(name, ink) }
+        for i in 0..4 { v.row("n$i", ui.Box { w: .Fixed(NUMBER_W), justify: .End }) { mut v => v.label_styled(numbers[i], ink) } }
+    }
+}

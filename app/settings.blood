@@ -1,4 +1,4 @@
-/// The homepage and the bookmarks, and the file they are kept in.
+/// The homepage, the favorites and the switches, and the file they are kept in.
 namespace artery
 
 pub struct Mark { url: str, title: str }
@@ -21,6 +21,7 @@ pub enum Change {
     Home { url: str }
     Add { url: str, title: str }
     Remove { url: str }
+    Rename { url: str, title: str }
     Aws { on: bool }
     Allow { kind: Kind, on: bool }
 }
@@ -35,6 +36,7 @@ pub fn Settings.apply(mut s: Settings, change: Change) {
         .Add { url, title } => if !s.has(url) { s.marks.push(Mark { url: url.clone(), title: title.clone() }) }
         .Aws { on } => s.aws = on
         .Allow { kind, on } => match kind { .Photos => s.photos = on, .Audio => s.audio = on, .Video => s.video = on }
+        .Rename { url, title } => for i in 0..s.marks.len() { if s.marks[i].url == url { s.marks[i].title = title.clone() } }
         .Remove { url } => s.marks.retain { m => m.url != url }
     }
 }
@@ -102,20 +104,20 @@ pub fn App.set_home(mut a: App) {
     a.changes.push(.Home { url })
 }
 
-/// Bookmark the page on screen, or remove its bookmark.
+/// Add the page on screen to the favorites, or remove it.
 pub fn App.toggle_mark(mut a: App) {
     let url = a.p.url.clone()
-    if !is_page(url) { a.p.status = "Open a page first to bookmark it."; return }
+    if !is_page(url) { a.p.status = "Open a page first to add it to the favorites."; return }
     if a.settings.has(url) { a.remove_mark(url); return }
     let title = if a.p.title.is_empty() { url.clone() } else { a.p.title.clone() }
-    a.p.status = "Bookmarked $title"
+    a.p.status = "Added to the favorites: $title"
     a.changes.push(.Add { url, title })
 }
 
 pub fn App.remove_mark(mut a: App, url: str) {
-    a.p.status = "Bookmark removed: $url"
+    a.p.status = "Removed from the favorites: $url"
     a.changes.push(.Remove { url: url.clone() })
 }
 
 /// The height of everything above the page.
-pub fn App.top_h(a: App) -> f32 { TABS_H + TOOLBAR_H + if a.settings.marks.is_empty() { 0.0 } else { MARKS_H } }
+pub fn App.top_h(a: App) -> f32 { TABS_H + TOOLBAR_H }

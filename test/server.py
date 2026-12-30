@@ -16,6 +16,8 @@ TWO = f"<!doctype html><title>Page two</title>{STYLE}{REPORT}<h1>Page two</h1><s
 
 LINKS = f"<!doctype html><title>Links</title>{STYLE}{REPORT}<a style='top:60px;background:#cfc' target=_blank href='/two'>Page two in a new tab</a><button style='top:140px' onclick=\"window.open('/two?script')\">Open from a script</button><script>say('links')</script>"
 
+OWN = f"<!doctype html><title>Mine</title>{STYLE}{REPORT}<script>addEventListener('contextmenu', e => {{ e.preventDefault(); document.title = 'Own menu' }})</script>"
+
 ANIM = f"""<!doctype html><title>Animation</title>{REPORT}<body style="margin:0"><div id=b style="width:300px;height:200px"></div>
 <p style="font:16px sans-serif">{'Some ordinary text to draw. ' * 150}</p>
 <script>let n=0,t0=performance.now();function f(){{n++;b.style.background=`rgb(${{(n*40)%256}},${{(n*8)%256}},90)`;
@@ -35,6 +37,7 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/": body = ONE
         elif self.path in ("/two", "/two?script"): body = TWO
         elif self.path == "/links": body = LINKS
+        elif self.path == "/own": body = OWN
         elif self.path == "/anim": body = ANIM
         elif self.path.startswith("/say?"): LOG.append(unquote(self.path[5:]))
         elif self.path.startswith("/slow.css"): time.sleep(0.25); kind = "text/css"

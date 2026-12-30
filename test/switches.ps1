@@ -14,18 +14,18 @@ function Test-Page($what, $photo, $audio, $video) {
   $asked = @(@{ '/photo.png' = $photo; '/audio.mp4' = $audio; '/video.mp4' = $video }.GetEnumerator() | Where-Object { $_.Value -eq 'error' -and $log -contains $_.Key } | ForEach-Object Key)
   if (!$missing -and !$asked) { "PASS $what" } else { $script:fails++; "FAIL ${what}: missing $missing; asked for $asked; saw $($log -join ' ')" }
 }
-function Switch-At($x) { [W]::Click($h, 1177, 61); Start-Sleep -Milliseconds 300; [W]::Shot($h, "$Shots\switches.png"); [W]::Click($h, $x, $row); Start-Sleep -Milliseconds 300; [W]::Click($h, 1177, 61); Start-Sleep -Milliseconds 300 }
+function Switch-At($y) { [W]::Click($h, 1177, 61); Start-Sleep -Milliseconds 300; [W]::Shot($h, "$Shots\switches.png"); [W]::Click($h, 227, $y); Start-Sleep -Milliseconds 300; [W]::Click($h, 1177, 61); Start-Sleep -Milliseconds 300 }
 
-$row = 400
+$photos, $audio, $video = 182, 227, 267
 try {
   Start-Sleep -Milliseconds 700; Start-App "$base/"; Wait-Title 'the page opens' 'Switches*' 20; Start-Sleep -Milliseconds 500
   Test-Page 'everything on' load playing playing
-  Switch-At 200; Test-Page 'photos off' error playing playing
-  Switch-At 600; Test-Page 'audio off too' error error playing
-  Switch-At 980; Test-Page 'video off too' error error error
+  Switch-At $photos; Test-Page 'photos off' error playing playing
+  Switch-At $audio; Test-Page 'audio off too' error error playing
+  Switch-At $video; Test-Page 'video off too' error error error
   $s = Get-Content $settings -Raw | ConvertFrom-Json
   if (!$s.photos -and !$s.audio -and !$s.video) { 'PASS the choices are saved' } else { $script:fails++; 'FAIL the choices are not saved' }
-  Switch-At 200; Test-Page 'photos on again' load error error
+  [W]::TitleMenu($h, 1); Start-Sleep -Milliseconds 300; Test-Page 'photos on again from the title bar' load error error
 } finally {
   if ($app -and !$app.HasExited) { Stop-Process -Id $app.Id -Force }
   Stop-Process -Id $site.Id -Force -ErrorAction SilentlyContinue; Remove-Item $settings -ErrorAction SilentlyContinue

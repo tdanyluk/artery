@@ -2,6 +2,8 @@
 #include <windows.h>
 #include <dwmapi.h>
 
+void title_menu_add(HWND w);
+
 static COLORREF turned(unsigned int c) { return RGB((c >> 16) & 255, (c >> 8) & 255, c & 255); }
 
 // The tests name another icon here, so their windows can be told from the user's own.
@@ -22,6 +24,7 @@ static BOOL CALLBACK tint(HWND w, LPARAM p) {
     DwmSetWindowAttribute(w, 36 /* DWMWA_TEXT_COLOR */, &c[1], sizeof c[1]);
     DwmSetWindowAttribute(w, 34 /* DWMWA_BORDER_COLOR */, &c[2], sizeof c[2]);
     other_icon(w);
+    title_menu_add(w);
     return TRUE;
 }
 

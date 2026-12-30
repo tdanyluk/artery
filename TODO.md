@@ -1,5 +1,9 @@
 # To do
 
+- [x] Task manager (from the title bar's right-click menu and the settings): memory, processor use and load time of every tab. The same menu switches photos, audio and video. Test: `test/menus.ps1`.
+- [x] Settings and favorites laid out anew: labels on the left, checkboxes; the star inside the address bar, a favorites button with a list to open, rename and remove. Tests: `test/marks.ps1`, `switches.ps1`.
+- [x] A right-click menu on pages and tabs, without Inspect. Test: `test/menus.ps1`.
+- [ ] Next engine build: the engine names the process of each tab (`Blood.processes`), so the task manager can show its full memory.
 - [ ] Compare times the way Blood Browser does (`test/times.mjs start|small-on|small-off|big-on|big-off`), with the charger plugged in and no other Artery open: their small pages and our big ones, photos on and off, a line for the engine alone. Then the ten tabs again with the engine-only column, and the results into the README.
 - [ ] `test/telex.ps1` still ends with the cookie window open, though refusing works by hand after a few seconds.
 - [ ] GitHub's engine build fails: the compiler there refuses 24 definitions that the local build accepts.

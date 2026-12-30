@@ -7,7 +7,7 @@ Start `dist\Artery.exe`, or pass an address: `dist\Artery.exe example.com`.
 | Key | Does |
 |---|---|
 | Ctrl+L | Edit the address |
-| Ctrl+D | Bookmark the page, or remove its bookmark |
+| Ctrl+D | Add the page to the favorites, or remove it |
 | Ctrl+T, Ctrl+W, Ctrl+Tab | New tab, close tab, next tab |
 | Ctrl+R, F5 | Reload |
 | Alt+Left, Alt+Right | Back, forward |
@@ -17,7 +17,9 @@ Start `dist\Artery.exe`, or pass an address: `dist\Artery.exe example.com`.
 
 Video and sound play, also on YouTube.
 
-The red icon opens your homepage. Right-click it to make the page you are on the homepage; the star bookmarks it. Right-click a bookmark to remove it. Both are kept in `settings.json` next to the program.
+The red icon opens your homepage. Right-click it to make the page you are on the homepage; the star in the address bar adds it to the favorites. The ribbon button lists the favorites, to open, rename or remove them. All of it is kept in `settings.json` next to the program.
+
+Right-click the title bar for the task manager, which shows memory, processor use and load time, and to switch photos, audio and video off or on. The settings have the same. Right-click a page, a link or a tab for its own menu.
 
 ## How it works
 
@@ -51,4 +53,4 @@ Pages that hand a video over in pieces, as YouTube does, use the window's own `M
 
 `.github/workflows/engine.yml` builds and tests the engine on GitHub instead.
 
-Tests: `test.cmd` for the window's logic, `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `quick.ps1`, `media.ps1`, `pieces.ps1` and `telex.ps1` for the real window (their windows have a red D as their icon), `node test\serve.mjs dist\engine\blood-browser.exe` for the engine.
+Tests: `test.cmd` for the window's logic, `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `quick.ps1`, `media.ps1`, `pieces.ps1` and `telex.ps1` for the real window (their windows have a red D as their icon), `node test\serve.mjs dist\engine\blood-browser.exe` for the engine.

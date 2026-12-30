@@ -21,6 +21,8 @@ public static class W {
   public static void Type(IntPtr h, string s) { foreach (char c in s) { PostMessageW(h,0x102,(IntPtr)c,(IntPtr)1); System.Threading.Thread.Sleep(15); } }
   // Clicks, types and presses Enter in one go, as a busy window gets it.
   public static void Burst(IntPtr h, double x, double y, string s) { IntPtr at=L((int)(x*S(h)),(int)(y*S(h))); PostMessageW(h,0x200,IntPtr.Zero,at); PostMessageW(h,0x201,(IntPtr)1,at); PostMessageW(h,0x202,IntPtr.Zero,at); foreach (char c in s) PostMessageW(h,0x102,(IntPtr)c,(IntPtr)1); Key(h, 13); }
+  // Chooses entry `i` of ours in the title bar's menu, counted from 0.
+  public static void TitleMenu(IntPtr h, int i) { PostMessageW(h, 0x112, (IntPtr)(0x1000 + i * 0x10), IntPtr.Zero); }
   public static void Key(IntPtr h, int vk) { PostMessageW(h,0x100,(IntPtr)vk,(IntPtr)1); PostMessageW(h,0x101,(IntPtr)vk,(IntPtr)unchecked((int)0xC0000001)); }
   // How many different pictures per second the window shows at one point, and how often we looked.
   public static string Rate(IntPtr h, double x, double y, int ms) { int a=(int)(x*S(h)), b=(int)(y*S(h)), looks=0, changes=0, last=0; var sw=System.Diagnostics.Stopwatch.StartNew();

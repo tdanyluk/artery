@@ -32,6 +32,7 @@ pub struct Tab {
     packed_y: f32 = 0.0
     scroll: Scroll = Scroll {}
     pace: Pace = Pace {}
+    work: Work = Work {}
 }
 
 /// Make `a.p` the page of tab `i`.

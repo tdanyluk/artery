@@ -1,0 +1,111 @@
+/// Tests of the menus, the favorites and the task manager. They need no window and no engine.
+namespace artery
+
+fn menu_answer(a: App, told: str) -> str { "{\"id\":8,\"sessionId\":${std.json.encode(a.p.session)},\"result\":{\"result\":{\"value\":${std.json.encode(told)}}}}" }
+
+fn names(a: App) -> str {
+    let out: Vec<str> = []
+    if a.menu is .Some(m) { for x in m.items { out.push(if x.on { x.name.clone() } else { "(${x.name})" }) } }
+    std.text.join(out, ",")
+}
+
+test "the page's menu offers what fits what was clicked" {
+    let a = ready()
+    a.page_h = 500.0
+    a.ask_menu(50.0, 60.0)
+    let asked = a.outbox[a.outbox.len() - 1].clone()
+    assert asked.contains("elementFromPoint(50") && asked.contains(", 60") && !asked.contains("(X, Y)")
+    let link = menu_answer(a, "{\"link\":\"https://b.test/\",\"image\":\"\",\"text\":\"\",\"edit\":false,\"own\":false}")
+    a.receive(link)
+    assert names(a) == "Open link in new tab,Copy link address,(),(Back),(Forward),Reload" || names(a) == "Open link in new tab,Copy link address,,(Back),(Forward),Reload"
+    a.pick(.CopyLink)
+    assert a.menu.is_none() && (a.copied ?? "") == "https://b.test/"
+    a.receive(link)
+    a.pick(.OpenLink)
+    assert a.tabs.len() == 2 && a.front == 1 && a.p.first_url == "https://b.test/"
+}
+
+test "a box to type in offers cut and paste, and a page's own menu stays alone" {
+    let a = ready()
+    let field = menu_answer(a, "{\"text\":\"abc\",\"edit\":true,\"own\":false}")
+    a.receive(field)
+    assert names(a).starts_with("Cut,Copy,Paste,Select all")
+    a.pick(.Cut)
+    assert (a.copied ?? "") == "abc" && a.outbox[a.outbox.len() - 2].contains("\"Delete\"")
+    let own = menu_answer(a, "{\"link\":\"https://b.test/\",\"own\":true}")
+    a.receive(own)
+    assert a.menu.is_none()
+    // A script address is never opened from the menu.
+    let script = menu_answer(a, "{\"link\":\"javascript:alert(1)\"}")
+    a.receive(script)
+    assert names(a).starts_with("Copy link address")
+}
+
+test "a tab's menu closes the right tabs" {
+    let a = ready()
+    for _ in 0..3 { a.new_tab() }
+    a.tab_menu(1)
+    a.pick(.CloseRight)
+    assert a.tabs.len() == 2 && a.front == 1
+    a.tab_menu(0)
+    a.pick(.CloseOthers)
+    assert a.tabs.len() == 1 && a.front == 0 && a.p.session == "S1"
+}
+
+test "a favorite gets another name" {
+    let a = ready()
+    a.settings.apply(.Add { url: "https://a.test/", title: "A" })
+    a.rename(0)
+    a.name.set("  Better ")
+    a.save_name()
+    assert a.renaming.is_none() && a.changes.len() == 1
+    a.settings.apply(a.changes[0])
+    assert a.settings.marks[0].title == "Better" && a.settings.marks[0].url == "https://a.test/"
+}
+
+test "load time runs from the click to the end of loading" {
+    let a = ready()
+    a.now_ms = 1_000
+    a.navigate("https://a.test/")
+    a.now_ms = 2_460
+    a.receive("{\"method\":\"Page.loadEventFired\",\"sessionId\":\"S1\",\"params\":{}}")
+    assert a.p.work.took_ms == 1_460
+    assert a.task_lines()[0].load == "1.5 s"
+}
+
+test "the task manager shows a tab's own process once the engine names it" {
+    let a = ready()
+    a.tasks = Tasks { open: true, cores: 4.0, uses: [Use { pid: 1, mb: 100.0, seconds: 1.0 }, Use { pid: 2, mb: 300.0, seconds: 1.0 }, Use { pid: 3, mb: 50.0, seconds: 1.0 }] }
+    a.now_ms = 1_000
+    a.receive("{\"id\":9,\"sessionId\":\"S1\",\"result\":{\"metrics\":[{\"name\":\"JSHeapUsedSize\",\"value\":10485760},{\"name\":\"TaskDuration\",\"value\":1.0}]}}")
+    a.now_ms = 2_000
+    a.receive("{\"id\":9,\"sessionId\":\"S1\",\"result\":{\"metrics\":[{\"name\":\"TaskDuration\",\"value\":1.4}]}}")
+    let l = a.task_lines()
+    assert l[0].mb == 10.0 && tenths(l[0].percent) == "10.0" && l[2].mb == 350.0
+    let target = a.p.target.clone()
+    a.receive("{\"id\":10,\"result\":{\"pages\":[{\"targetId\":${std.json.encode(target)},\"pid\":2}]}}")
+    let known = a.task_lines()
+    assert known[0].mb == 300.0 && known[0].pid == 2 && known[2].mb == 50.0
+}
+
+test "menus, favorites, settings and the task manager are drawn" {
+    let a = ready()
+    let w = ui.Scene.open<Msg>(64, 1200.0, 800.0)
+    let sh = ui.FakeShell {}
+    a.settings.apply(.Add { url: "https://a.test/", title: "A" })
+    a.page_w = 1200.0
+    a.tab_menu(0)
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    let item = ui.key("root").child("menu").child("frame").child("panel").child("item0")
+    w.input_with(mut a, .Activate { id: item }, draw, on)
+    assert a.menu.is_none() && a.quit
+    let _ = on(mut a, .Favorites, ui.Cmds.new<Msg>())
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    let _ = on(mut a, .Rename { i: 0 }, ui.Cmds.new<Msg>())
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    let _ = on(mut a, .Settings, ui.Cmds.new<Msg>())
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    let _ = on(mut a, .Tasks, ui.Cmds.new<Msg>())
+    let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert a.tasks.open && !a.panel
+}

@@ -87,6 +87,7 @@ pub fn App.page_input(mut a: App, e: ui.InputEvent) {
             a.move_y = e.y
             a.flush_wheel()
             a.flush_move()
+            if button is .Right { a.ask_menu(e.x, e.y) }
             a.buttons |= button_bit(button)
             a.mouse("mousePressed", e, ",\"button\":\"${button_name(button)}\",\"clickCount\":$clicks")
         }

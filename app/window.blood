@@ -1,0 +1,192 @@
+/// What the window shows and what each button, key and menu does.
+namespace artery
+
+pub enum Msg {
+    Edit { change: ui.FieldChange }
+    Go
+    Back
+    Forward
+    Reload
+    Stop
+    Home
+    SetHome
+    NoHome
+    Encrypt { aws: bool }
+    Allow { kind: Kind, on: bool }
+    Settings
+    Tasks
+    Favorites
+    ToggleMark
+    OpenMark { i: u64 }
+    RemoveMark { i: u64 }
+    Rename { i: u64 }
+    EditName { change: ui.FieldChange }
+    SaveName
+    NewTab
+    NextTab
+    PrevTab
+    ShowTab { i: u64 }
+    CloseTab { i: u64 }
+    CloseThis
+    TabMenu { i: u64 }
+    Pick { act: Act }
+    CloseMenu
+    FocusAddress
+    Page { event: ui.InputEvent }
+}
+
+fn in_main(name: str) -> ui.Id { ui.key("root").child("main").child(name) }
+pub fn address_id() -> ui.Id { in_main("bar").child("field").child("address") }
+
+pub fn draw(a: App, mut v: ui.View<Msg>) {
+    let root = v.style(ui.Style { bg: .Some(rgb(C_FIELD)), color: .Some(rgb(C_TEXT)) })
+    let line = v.style(ui.Style { bg: .Some(rgb(if a.p.loading { C_RED } else { C_LINE })) })
+    let foot = v.style(ui.Style { bg: .Some(rgb(C_TITLE)), pad: ui.Insets.xy(12.0, 3.0) })
+    let small = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+    let page_h = std.f32.max(0.0, v.vp().h - a.top_h() - STATUS_H)
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: root }) { mut v =>
+        v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            draw_tabs(a, mut v)
+            draw_bar(a, mut v)
+            // Red while a page loads.
+            v.row("line", ui.Box { h: .Fixed(2.0), style: line }) { mut _v => }
+            draw_middle(a, mut v, page_h)
+            v.row("foot", ui.Box { h: .Fixed(STATUS_H), align: .Center, style: foot }) { mut v =>
+                v.label_styled(if a.p.loading { "Loading ${a.p.url}" } else { a.p.status.clone() }, small)
+            }
+        }
+        if a.favorites { draw_favorites(a, mut v) }
+        if a.menu is .Some(m) { draw_menu(m, mut v) }
+    }
+    bind_keys(mut v)
+}
+
+/// The buttons and the address bar. The star is inside the address bar.
+fn draw_bar(a: App, mut v: ui.View<Msg>) {
+    let bar = v.style(ui.Style { bg: .Some(rgb(C_BAR)), pad: ui.Insets.xy(8.0, 7.0) })
+    let field = field_style(mut v, a.editing, 38.0)
+    let inside = v.style(ui.Style { pad: ui.Insets.xy(4.0, 0.0) })
+    let marked = a.settings.has(a.p.url)
+    v.row("bar", ui.Box { h: .Fixed(TOOLBAR_H - 2.0), gap: 4.0, align: .Center, style: bar }) { mut v =>
+        icon_button(mut v, "back", "Back", .Back, a.can_back(), .Back)
+        icon_button(mut v, "forward", "Forward", .Forward, a.can_forward(), .Forward)
+        if a.p.loading { icon_button(mut v, "reload", "Stop", .Stop, true, .Stop) } else { icon_button(mut v, "reload", "Reload", .Reload, !a.p.url.is_empty(), .Reload) }
+        icon_button(mut v, "home", "Home", .Home, true, .Home)
+        v.on_right_click(.SetHome)
+        v.stack("field", ui.Box { w: .Fill, h: .Fixed(32.0) }) { mut v =>
+            v.text_field("address", "Search or enter an address", a.address, ui.FieldSpec { w: .Fill, h: .Fixed(32.0), style: field }, { move change => .Edit { change } })
+            v.row("inside", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: inside }) { mut v =>
+                icon_button(mut v, "star", if marked { "Remove from the favorites" } else { "Add to the favorites" }, .Star { full: marked }, true, .ToggleMark, 28.0, 18.0)
+            }
+        }
+        icon_button(mut v, "favorites", "Favorites", .Favorites, true, .Favorites)
+        icon_button(mut v, "settings", "Settings", .Settings, true, .Settings)
+    }
+}
+
+/// The page, or what stands in its place.
+fn draw_middle(a: App, mut v: ui.View<Msg>, h: f32) {
+    if a.tasks.open { draw_tasks(a, mut v, h); return }
+    if a.panel { draw_settings(a, mut v, h); return }
+    if a.image.is_none() || a.p.scroll.pieces.is_empty() || a.p.url.is_empty() { draw_start(a, mut v, h); return }
+    let w = v.vp().w
+    v.image("page", ui.Size { w, h }, a.image)
+    v.on_input { move e =>
+        if e.kind is .Key { key, .. } { if is_window_key(key, e.mods) { return .Pass } }
+        match e.kind {
+            .Down { .. } | .Up { .. } | .Move | .Wheel { .. } | .Key { .. } | .Text { .. } | .Cancel => .Send(.Page { event: e })
+            _ => .Pass
+        }
+    }
+}
+
+/// An empty tab lists the favorites.
+fn draw_start(a: App, mut v: ui.View<Msg>, h: f32) {
+    let small = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+    v.col("empty", ui.Box { h: .Fixed(h), gap: 6.0, align: .Center, justify: .Center }) { mut v =>
+        v.label("Artery")
+        if !a.p.url.is_empty() { return }
+        v.label_styled("Type an address above and press Enter.", small)
+        v.label_styled(if a.settings.home.is_empty() { "To choose a homepage, open it and right-click the icon." } else { "Your homepage: ${a.settings.home}" }, small)
+        if a.settings.marks.is_empty() { v.label_styled("The star in the address bar adds a page to the favorites.", small) }
+        let rows = (std.f32.max(0.0, h - 120.0) / 32.0).to_u64()
+        for i in 0..std.num.min(rows, a.settings.marks.len()) { draw_mark(a, mut v, i, 420.0, 56) }
+    }
+}
+
+fn bind_keys(mut v: ui.View<Msg>) {
+    v.key(.Enter, ui.Mods {}, .Go)
+    v.key(.Char { ch: 'l' }, ui.Mods { cmd: true }, .FocusAddress)
+    v.key(.Char { ch: 'r' }, ui.Mods { cmd: true }, .Reload)
+    v.key(.F { n: 5 }, ui.Mods {}, .Reload)
+    v.key(.Char { ch: 'd' }, ui.Mods { cmd: true }, .ToggleMark)
+    v.key(.Char { ch: 't' }, ui.Mods { cmd: true }, .NewTab)
+    v.key(.Char { ch: 'w' }, ui.Mods { cmd: true }, .CloseThis)
+    v.key(.Tab, ui.Mods { cmd: true }, .NextTab)
+    v.key(.Tab, ui.Mods { cmd: true, shift: true }, .PrevTab)
+    v.key(.Left, ui.Mods { opt: true }, .Back)
+    v.key(.Right, ui.Mods { opt: true }, .Forward)
+}
+
+/// Whatever leads to a page closes the settings and the task manager.
+fn leads_to_page(msg: Msg) -> bool {
+    msg is .Go | .Back | .Forward | .Reload | .Home | .NewTab | .NextTab | .PrevTab | .ShowTab { .. } | .CloseTab { .. } | .CloseThis | .OpenMark { .. }
+}
+
+pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    if leads_to_page(msg) { a.panel = false; a.tasks.open = false; a.favorites = false }
+    match move msg {
+        .Edit { change } => a.edit_address(change)
+        .Go => {
+            let url = to_url(a.address.value)
+            if !url.is_empty() { a.navigate(url); cmds.focus(in_main("page")) }
+        }
+        .Back => a.go_history(-1)
+        .Forward => a.go_history(1)
+        .Reload => a.reload()
+        .Stop => a.stop()
+        .Home => a.go_home()
+        .NewTab => { a.new_tab(); cmds.focus(address_id()) }
+        .NextTab => a.step_tab(2)
+        .PrevTab => a.step_tab(0)
+        .ShowTab { i } => a.show_tab(i)
+        .CloseTab { i } => a.close_tab(i, true)
+        .CloseThis => { let i = a.front; a.close_tab(i, true) }
+        .FocusAddress => { cmds.focus(address_id()) }
+        .Page { event } => a.page_input(event)
+        .Rename { i } => { a.rename(i); cmds.focus(name_field(i)) }
+        other => a.on_choice(move other)
+    }
+    move cmds
+}
+
+/// Settings, favorites and menus.
+fn App.on_choice(mut a: App, move msg: Msg) {
+    match move msg {
+        .SetHome => a.set_home()
+        .NoHome => { a.p.status = "Homepage removed"; a.changes.push(.Home { url: "" }) }
+        .Encrypt { aws } => a.changes.push(.Aws { on: aws })
+        .Allow { kind, on } => a.changes.push(.Allow { kind, on })
+        .Settings => { a.panel = !a.panel; a.tasks.open = false }
+        .Tasks => { a.tasks = Tasks { open: !a.tasks.open }; a.panel = false }
+        .Favorites => a.favorites = !a.favorites
+        .ToggleMark => a.toggle_mark()
+        .OpenMark { i } => if i < a.settings.marks.len() { let url = a.settings.marks[i].url.clone(); a.navigate(url) }
+        .RemoveMark { i } => if i < a.settings.marks.len() { let url = a.settings.marks[i].url.clone(); a.remove_mark(url) }
+        .EditName { change } => { let _ = a.name.apply_change(change) }
+        .SaveName => a.save_name()
+        .TabMenu { i } => a.tab_menu(i)
+        .Pick { act } => a.pick(act)
+        .CloseMenu => { a.menu = .None; a.favorites = false; a.renaming = .None }
+        _ => {}
+    }
+}
+
+/// Changes whenever something in the window has to be drawn again, apart from the page itself.
+pub fn App.looks(a: App) -> str {
+    let s = a.settings
+    let page = "${a.p.loading}|${a.p.status}|${a.p.url}|${a.p.title}|${a.p.history_at}/${a.p.history_len}|${a.front}/${a.tabs.len()}"
+    let typed = "${a.address.rev}:${a.address.selection.anchor}:${a.address.selection.caret}|${a.name.rev}:${a.name.selection.anchor}:${a.name.selection.caret}"
+    let open = "${a.panel}${a.tasks.open}${a.favorites}${a.menu.is_some()}${a.renaming.is_some()}|${a.turned}"
+    "$page|$typed|$open|${s.home}|${s.marks.len()}|${s.aws}${s.photos}${s.audio}${s.video}"
+}

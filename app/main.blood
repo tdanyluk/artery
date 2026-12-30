@@ -1,129 +1,7 @@
-/// The Artery window: a toolbar, the page, and a status line.
+/// The program: opens the window, starts the engine, and carries messages between them.
 namespace artery
 
 const MS: u64 = 1_000_000
-
-pub enum Msg {
-    Edit { change: ui.FieldChange }
-    Go
-    Back
-    Forward
-    Reload
-    Stop
-    Home
-    SetHome
-    NoHome
-    Encrypt { aws: bool }
-    Allow { kind: Kind, on: bool }
-    Settings
-    ToggleMark
-    OpenMark { i: u64 }
-    RemoveMark { i: u64 }
-    NewTab
-    NextTab
-    PrevTab
-    ShowTab { i: u64 }
-    CloseTab { i: u64 }
-    CloseThis
-    FocusAddress
-    Page { event: ui.InputEvent }
-}
-
-pub fn draw(a: App, mut v: ui.View<Msg>) {
-    let size = v.vp()
-    let root = v.style(ui.Style { bg: .Some(rgb(C_FIELD)), color: .Some(rgb(C_TEXT)) })
-    let bar = v.style(ui.Style { bg: .Some(rgb(C_BAR)), pad: ui.Insets.xy(8.0, 7.0) })
-    let line = v.style(ui.Style { bg: .Some(rgb(if a.p.loading { C_RED } else { C_LINE })) })
-    let foot = v.style(ui.Style { bg: .Some(rgb(C_TITLE)), pad: ui.Insets.xy(12.0, 3.0) })
-    let small = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
-    let field = field_style(mut v, a.editing)
-    let page_h = std.f32.max(0.0, size.h - a.top_h() - STATUS_H)
-    v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
-        draw_tabs(a, mut v)
-        v.row("bar", ui.Box { h: .Fixed(TOOLBAR_H - 2.0), gap: 4.0, align: .Center, style: bar }) { mut v =>
-            icon_button(mut v, "back", "Back", .Back, a.can_back(), .Back)
-            icon_button(mut v, "forward", "Forward", .Forward, a.can_forward(), .Forward)
-            if a.p.loading { icon_button(mut v, "reload", "Stop", .Stop, true, .Stop) } else { icon_button(mut v, "reload", "Reload", .Reload, !a.p.url.is_empty(), .Reload) }
-            icon_button(mut v, "home", "Home", .Home, true, .Home)
-            v.on_right_click(.SetHome)
-            v.text_field("address", "Search or enter an address", a.address, ui.FieldSpec { w: .Fill, h: .Fixed(32.0), style: field }, { move change => .Edit { change } })
-            icon_button(mut v, "star", "Bookmark this page", .Star { full: a.settings.has(a.p.url) }, true, .ToggleMark)
-            icon_button(mut v, "settings", "Settings", .Settings, true, .Settings)
-        }
-        if !a.settings.marks.is_empty() { draw_marks(a, mut v, size.w) }
-        // Red while a page loads.
-        v.row("line", ui.Box { h: .Fixed(2.0), style: line }) { mut _v => }
-        if a.panel { draw_settings(a, mut v, page_h) } else if a.image.is_none() || a.p.scroll.pieces.is_empty() || a.p.url.is_empty() {
-            v.col("empty", ui.Box { h: .Fixed(page_h), gap: 6.0, align: .Center, justify: .Center }) { mut v =>
-                v.label("Artery")
-                if a.p.url.is_empty() {
-                    v.label_styled("Type an address above and press Enter.", small)
-                    v.label_styled(if a.settings.home.is_empty() { "To choose a homepage, open it and right-click the icon." } else { "Your homepage: ${a.settings.home}" }, small)
-                    if a.settings.marks.is_empty() { v.label_styled("The star bookmarks a page. Right-click a bookmark to remove it.", small) }
-                    let rows = ((page_h - 120.0) / 32.0).to_u64()
-                    for i in 0..std.num.min(rows, a.settings.marks.len()) { draw_mark(a, mut v, i, 420.0, 56) }
-                }
-            }
-        } else {
-            v.image("page", ui.Size { w: size.w, h: page_h }, a.image)
-            v.on_input { move e =>
-                if e.kind is .Key { key, .. } { if is_window_key(key, e.mods) { return .Pass } }
-                match e.kind {
-                    .Down { .. } | .Up { .. } | .Move | .Wheel { .. } | .Key { .. } | .Text { .. } | .Cancel => .Send(.Page { event: e })
-                    _ => .Pass
-                }
-            }
-        }
-        v.row("foot", ui.Box { h: .Fixed(STATUS_H), align: .Center, style: foot }) { mut v =>
-            v.label_styled(if a.p.loading { "Loading ${a.p.url}" } else { a.p.status.clone() }, small)
-        }
-    }
-    v.key(.Enter, ui.Mods {}, .Go)
-    v.key(.Char { ch: 'l' }, ui.Mods { cmd: true }, .FocusAddress)
-    v.key(.Char { ch: 'r' }, ui.Mods { cmd: true }, .Reload)
-    v.key(.F { n: 5 }, ui.Mods {}, .Reload)
-    v.key(.Char { ch: 'd' }, ui.Mods { cmd: true }, .ToggleMark)
-    v.key(.Char { ch: 't' }, ui.Mods { cmd: true }, .NewTab)
-    v.key(.Char { ch: 'w' }, ui.Mods { cmd: true }, .CloseThis)
-    v.key(.Tab, ui.Mods { cmd: true }, .NextTab)
-    v.key(.Tab, ui.Mods { cmd: true, shift: true }, .PrevTab)
-    v.key(.Left, ui.Mods { opt: true }, .Back)
-    v.key(.Right, ui.Mods { opt: true }, .Forward)
-}
-
-pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    // Whatever leads to a page closes the settings.
-    if msg is .Go | .Back | .Forward | .Reload | .Home | .NewTab | .NextTab | .PrevTab | .ShowTab { .. } | .CloseTab { .. } | .CloseThis | .OpenMark { .. } { a.panel = false }
-    match move msg {
-        .Edit { change } => a.edit_address(change)
-        .Go => {
-            let url = to_url(a.address.value)
-            if !url.is_empty() { a.navigate(url); cmds.focus(ui.key("root").child("page")) }
-        }
-        .Back => a.go_history(-1)
-        .Forward => a.go_history(1)
-        .Reload => a.reload()
-        .Stop => a.stop()
-        .Home => a.go_home()
-        .SetHome => a.set_home()
-        .NoHome => { a.p.status = "Homepage removed"; a.changes.push(.Home { url: "" }) }
-        .Encrypt { aws } => a.changes.push(.Aws { on: aws })
-        .Allow { kind, on } => a.changes.push(.Allow { kind, on })
-        .Settings => a.panel = !a.panel
-        .ToggleMark => a.toggle_mark()
-        .OpenMark { i } => if i < a.settings.marks.len() { let url = a.settings.marks[i].url.clone(); a.navigate(url) }
-        .RemoveMark { i } => if i < a.settings.marks.len() { let url = a.settings.marks[i].url.clone(); a.remove_mark(url) }
-        .NewTab => { a.new_tab(); cmds.focus(ui.key("root").child("bar").child("address")) }
-        .NextTab => a.step_tab(2)
-        .PrevTab => a.step_tab(0)
-        .ShowTab { i } => a.show_tab(i)
-        .CloseTab { i } => a.close_tab(i, true)
-        .CloseThis => { let i = a.front; a.close_tab(i, true) }
-        .FocusAddress => { cmds.focus(ui.key("root").child("bar").child("address")) }
-        .Page { event } => a.page_input(event)
-    }
-    move cmds
-}
 
 /// Take in the pictures that came. False if there were none. Strips are decoded by a thread of their own,
 /// so that sliding never waits for them.
@@ -194,6 +72,25 @@ fn save_changes(mut a: App) needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
     if photos != a.settings.photos { a.limit_all() }
 }
 
+/// Entries chosen in the menu of the title bar.
+fn tend_title_menu(mut a: App) needs { Caption } {
+    if !(std.os.target() is .Windows) { return }
+    let s = a.settings.clone()
+    match Caption.chosen() {
+        1 => a.on_choice(.Tasks)
+        2 => a.on_choice(.Allow { kind: .Photos, on: !s.photos })
+        3 => a.on_choice(.Allow { kind: .Audio, on: !s.audio })
+        4 => a.on_choice(.Allow { kind: .Video, on: !s.video })
+        _ => {}
+    }
+}
+
+fn tick_title_menu(s: Settings) needs { Caption } {
+    if !(std.os.target() is .Windows) { return }
+    let on = [s.photos, s.audio, s.video]
+    for i in 0..3 { Caption.tick(i.to_i32() + 2, if on[i] { 1 } else { 0 }) }
+}
+
 fn show_title(a: App, sh: ui.Window) needs { ui.WindowHost } {
     let _ = sh.set_title(if a.p.title.is_empty() { "Artery" } else { "${a.p.title} - Artery" })
 }
@@ -260,13 +157,14 @@ fn tend(mut a: App, mut link: Link, move conn: Option<http.WsConn>) -> Option<ht
     .Some(move fresh)
 }
 
-fn run(first: str) -> u8 needs { std.sys.Threads, Caption, Media, Feeds, ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
+fn run(first: str) -> u8 needs { std.sys.Threads, Caption, Processes, Media, Feeds, ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
     let sh = ui.Window.open(1200.0, 800.0, "Artery", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
     if !sh.is_open() { std.sys.Stdio.eprintln("artery: could not open a window"); return 2 }
     defer sh.close()
     tint_title_bar()
     let a = App {}
     a.settings = read_settings() ?? Settings {}
+    tick_title_menu(a.settings)
     // Pages must not guess the name their players listen to. Without one there is no sound or video.
     a.media_name = random_token() catch { _ => "" }
     defer end_media()
@@ -298,7 +196,7 @@ fn run(first: str) -> u8 needs { std.sys.Threads, Caption, Media, Feeds, ui.Wind
         }
         if !open || a.quit { break }
 
-        let box = ui.key("root").child("bar").child("address")
+        let box = address_id()
         a.address_focus(w.focused() == box, w.pressed() == box)
 
         let vp = w.vp()
@@ -308,6 +206,8 @@ fn run(first: str) -> u8 needs { std.sys.Threads, Caption, Media, Feeds, ui.Wind
         a.pump(std.sys.Clock.now() / MS)
         conn = tend(mut a, mut link, move conn)
         let played = a.tend_media()
+        tend_title_menu(mut a)
+        a.tend_tasks()
 
         if a.want_paste {
             a.want_paste = false
@@ -315,14 +215,14 @@ fn run(first: str) -> u8 needs { std.sys.Threads, Caption, Media, Feeds, ui.Wind
         }
         if std.mem.replace(mut a.copied, .None) is .Some(s) { let _ = sh.clipboard_write(s) }
 
-        let line = "${a.p.loading}|${a.p.status}|${a.p.url}|${a.address.rev}:${a.address.selection.anchor}:${a.address.selection.caret}|${a.p.history_at}/${a.p.history_len}|${a.front}/${a.tabs.len()}|${a.p.title}|${a.settings.home}|${a.settings.marks.len()}|${a.settings.aws}${a.settings.photos}${a.settings.audio}${a.settings.video}|${a.panel}"
+        let line = a.looks()
         let came = take_pictures(mut a, mut work)
         let tick = std.sys.Clock.now()
         let slid = a.slide(std.f32.min(50.0, (tick - last).to_f32() / 1_000_000.0))
         last = tick
         let again = std.mem.replace(mut a.redraw, false)
         if came || slid || again || played { show_page(mut a, mut sh) }
-        if !a.changes.is_empty() { save_changes(mut a) }
+        if !a.changes.is_empty() { save_changes(mut a); tick_title_menu(a.settings) }
         if came || slid || again || played || line != status { status = line; w.invalidate() }
         if a.p.title != title { title = a.p.title.clone(); show_title(a, sh) }
 
@@ -335,5 +235,5 @@ fn run(first: str) -> u8 needs { std.sys.Threads, Caption, Media, Feeds, ui.Wind
 }
 
 pub fn main() -> u8 {
-    provide { Caption, Media, Feeds, std.sys.Host, std.sys.Threads.Live, ui.WindowHost, http.DnsLookup, tls.Disabled } { run(std.sys.Env.arg(0) ?? "") }
+    provide { Caption, Processes, Media, Feeds, std.sys.Host, std.sys.Threads.Live, ui.WindowHost, http.DnsLookup, tls.Disabled } { run(std.sys.Env.arg(0) ?? "") }
 }

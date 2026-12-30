@@ -364,7 +364,7 @@ test "the toolbar works without a real window" {
     let sh = ui.FakeShell {}
     a.p.url = "https://example.com"
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
-    w.input_with(mut a, .Activate { id: ui.key("root").child("bar").child("reload") }, draw, on)
+    w.input_with(mut a, .Activate { id: in_main("bar").child("reload") }, draw, on)
     assert a.p.loading && a.outbox[0].contains("Page.reload")
 }
 

@@ -1,0 +1,62 @@
+/// The favorites: a star in the address bar marks the page, and a button beside it opens the list.
+namespace artery
+
+const LIST_W: f32 = 360.0
+const FAVORITE_H: f32 = 34.0
+
+/// Start to give favorite `i` another name.
+pub fn App.rename(mut a: App, i: u64) {
+    if i >= a.settings.marks.len() { return }
+    let title = a.settings.marks[i].title.clone()
+    a.renaming = .Some(a.settings.marks[i].url.clone())
+    a.name = ui.TextField {}
+    a.name.set(title)
+    let end = a.name.value.len
+    a.name.select(0, end)
+}
+
+pub fn App.save_name(mut a: App) {
+    let url = std.mem.replace(mut a.renaming, .None) ?? return
+    let title = a.name.value.trim()
+    if !title.is_empty() { a.changes.push(.Rename { url, title }) }
+}
+
+pub fn name_field(i: u64) -> ui.Id { ui.key("root").child("favorites").child("frame").child("panel").child("list").child("favorite$i").child("name") }
+
+/// The list below its button at the right end of the toolbar.
+pub fn draw_favorites(a: App, mut v: ui.View<Msg>) {
+    let n = a.settings.marks.len()
+    let size = v.vp()
+    let h = std.f32.min(size.h - a.top_h() - 30.0, 12.0 + FAVORITE_H * std.num.max(1, n).to_f32())
+    draw_drop(mut v, "favorites", size.w - LIST_W - 12.0, a.top_h() - 4.0, LIST_W, h) { mut v =>
+        // The window's own keys rest while the list is open.
+        if a.renaming.is_some() { v.key(.Enter, ui.Mods {}, .SaveName) }
+        if n == 0 {
+            let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+            let pad = v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0) })
+            v.row("none", ui.Box { h: .Fixed(FAVORITE_H), align: .Center, style: pad }) { mut v => v.label_styled("No favorites yet. The star in the address bar adds the page.", dim) }
+        }
+        v.scroll("list", ui.Box { w: .Fill, h: .Fill }) { mut v => for i in 0..n { draw_favorite(a, mut v, i) } }
+    }
+}
+
+/// The title, which opens it, what renames it and what removes it. The list stays open for more.
+fn draw_favorite(a: App, mut v: ui.View<Msg>, i: u64) {
+    let mark = a.settings.marks[i]
+    let row = v.style(ui.Style { radius: 6.0 })
+    v.row("favorite$i", ui.Box { h: .Fixed(FAVORITE_H), gap: 2.0, align: .Center, style: row }) { mut v =>
+        if a.renaming is .Some(url) {
+            if url == mark.url {
+                let field = field_style(mut v, true)
+                v.text_field("name", "Name of this favorite", a.name, ui.FieldSpec { w: .Fill, h: .Fixed(30.0), style: field }, { move change => .EditName { change } })
+                icon_button(mut v, "save", "Save the name", .Tick, true, .SaveName, 30.0, 18.0)
+                return
+            }
+        }
+        let open = v.style(ui.Style { hover_bg: .Some(rgb(0x333947)), color: .Some(rgb(C_TEXT)), radius: 6.0, pad: ui.Insets.xy(10.0, 4.0), clip_children: true })
+        v.row("open", ui.Box { w: .Fill, h: .Fixed(30.0), align: .Center, style: open }) { mut v => label_line(mut v, short(mark.title, 36)) }
+        v.on_click(.OpenMark { i })
+        icon_button(mut v, "rename", "Rename", .Edit, true, .Rename { i }, 30.0, 18.0)
+        icon_button(mut v, "remove", "Remove", .Trash, true, .RemoveMark { i }, 30.0, 18.0)
+    }
+}

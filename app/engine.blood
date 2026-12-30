@@ -94,6 +94,9 @@ fn App.answer(mut a: App, id: u64, r: std.json.Value) {
                 if !text.is_empty() { a.copied = .Some(text) }
             }
         }
+        ID_MENU => a.menu_came(r)
+        ID_USE => a.use_came(r)
+        ID_PAGES => a.pages_came(r)
         ID_SCROLL => {
             let y: f32 = 0.0
             let length: f32 = 0.0
@@ -141,10 +144,11 @@ fn App.event(mut a: App, method: str, session: str, p: std.json.Value) {
         "Page.navigatedWithinDocument" => {
             if session == a.p.session { a.show_url(field_str(p, "url")); a.ask_history() }
         }
-        "Page.frameStartedLoading" => if session == a.p.session { a.p.loading = true }
+        "Page.frameStartedLoading" => if session == a.p.session { if !a.p.loading { a.load_begins() }; a.p.loading = true }
         "Page.loadEventFired" | "Page.frameStoppedLoading" => {
             if session == a.p.session && a.p.loading {
                 a.p.loading = false
+                a.load_ended()
                 a.p.status = "Done"
                 if a.at != a.front { a.page_command("HeapProfiler.collectGarbage", "{}") }
                 a.p.scroll.stale_ms = a.now_ms
