@@ -28,16 +28,23 @@ Right-click the title bar for the task manager, which shows memory, processor us
 - The window starts `engine\blood-browser.exe serve --cdp` on a free local port with a random token, shows the pictures it streams, and sends mouse and keyboard input back.
 - Scrolling doesn't wait for the engine: the window keeps the page as tiles, nearest first, and a small picture of the whole page fills in where a tile isn't ready.
 
-## Memory
+## Speed and memory against Chrome
 
-| At rest, all processes together | Artery | Chrome |
+All results with charts: [docs/artery-vs-chrome.pdf](docs/artery-vs-chrome.pdf), measured on 2026-12-30 and 31 on one laptop.
+
+| | Artery | Chrome |
 |---|---|---|
-| 10 popular sites in 10 tabs | 2,563 MB | 2,175 MB |
-| The 6 of them that give both browsers the same page ([chart](docs/memory-6-tabs.png)) | 2,007 MB | 1,542 MB |
+| Start to the picture of a small page, engine only | 113 ms | 777 ms |
+| Small pages, scripts and photos on, 8 at once | 580 a second | 16 a second |
+| Big pages, scripts off, photos on, 8 at once | 118 a second | 6.2 a second |
+| Big pages, scripts and photos on, 8 at once | 3.3 a second | 3.3 a second |
+| GitHub's homepage in the real window | 2.2 s | 1.0 s |
+| CNN's homepage in the real window | 7.4 s | 1.9 s |
+| 10 popular sites in 10 tabs, at rest | 3,634 MB (3,045 without the FFmpeg files) | 1,719 MB |
 
-Measured on 2026-12-30 with `test\tenpages.ps1`, once each. Artery ran without its FFmpeg files, so it played no videos, and Chrome did. Among the ten sites, Reddit asked Chrome to prove it's human and eBay gave Artery an error page, so the six sites are the fairer comparison.
+So the engine is far ahead on small pages and with scripts off, and level on big pages with scripts when many load at once. In daily use with large sites, Chrome is quicker and takes less memory. Of 900 loads of big pages with scripts 43 failed; in two smaller checks all failures were ours. The ten tabs were measured once each; Reddit asked Chrome to prove it's human and eBay gave Artery an error page.
 
-Blood Browser itself is known for using less memory than Chrome. That holds for small pages, for many pages one after the other, and with scripts off. Large sites with megabytes of scripts, kept open, still take more here.
+To repeat it: `test\times.mjs` (engine only), `test\windows.mjs` (real windows), `test\tenpages.ps1` (ten tabs), then `python test\report.py out.pdf`.
 
 A tab that isn't on screen rests: its timers run once a second, its animation stops, and it gives memory back, unless it plays something.
 

@@ -19,7 +19,7 @@ export async function ours(exe, photos = true) {
   const get = async (p, what, scripts) => {
     const r = await fetch(`${at}/v1/${what}`, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(30000),
       body: JSON.stringify({ url: p.url, width: p.width, height: p.height, scale: 1, wait_until: 'load', javascript: scripts, images: photos }) });
-    if (!r.ok) throw new Error(`${what} ${r.status}`);
+    if (!r.ok) throw new Error(`${what} ${r.status} ${(await r.text()).slice(0, 200)}`);
     return Buffer.from(await r.arrayBuffer());
   };
   return { pid: e.pid, get, stop: async () => { e.kill(); await sleep(300); } };
@@ -47,9 +47,9 @@ export async function chrome(exe, photos = true) {
 // From starting the program until its picture of the page is complete.
 export async function cold(name, exe, p) {
   const dir = temp(), out = path.join(dir, 'shot.png'), size = `${p.width},${p.height}`;
-  const args = name === 'ours' ? ['screenshot', '--width', `${p.width}`, '--height', `${p.height}`, '--scale', '1', '--allow-private-networks', '-o', out, p.url] : [...FLAGS, '--incognito', `--user-data-dir=${dir}\\p`, `--window-size=${size}`, `--screenshot=${out}`, p.url];
+  const args = name === 'ours' ? ['screenshot', '--width', `${p.width}`, '--height', `${p.height}`, '--scale', '1', '-o', out, p.url] : [...FLAGS, '--incognito', `--user-data-dir=${dir}\\p`, `--window-size=${size}`, `--screenshot=${out}`, p.url];
   const whole = () => { try { return readFileSync(out).subarray(-8, -4).toString('latin1') === 'IEND'; } catch { return false; } };
   const from = performance.now(), e = spawn(name === 'ours' ? path.resolve(exe) : CHROME, args, { stdio: 'ignore' }), ended = new Promise(ok => e.once('exit', ok));
-  while (!whole()) { if (performance.now() - from > 20000) throw new Error(`${name}: no picture`); await sleep(1); }
+  while (!whole()) { if (performance.now() - from > 20000 || e.exitCode > 0) throw new Error(`${name}: no picture`); await sleep(1); }
   const ms = performance.now() - from; await ended; await sleep(name === 'ours' ? 30 : 400); drop(dir); return ms;
 }

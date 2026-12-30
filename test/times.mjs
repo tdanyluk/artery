@@ -92,7 +92,7 @@ async function check(set, scripts) {
 if (what === 'check') { await check('small', true); await check('small', false); await check('real', false); await check('real', true); process.exit(0); }
 if (what === 'record') { const c = await chrome(), pages = await Promise.all(SITES.map(s => record(c.b, s))); await c.stop(); writeFileSync(FILE, JSON.stringify(pages)); process.exit(0); }
 if (!what.startsWith('small') && what !== 'start' && !existsSync(FILE)) throw new Error('run it with "record" first');
-const site = await serve(small ? 'small' : what), scripts = !what.endsWith('-off'), repeat = small ? 4 : scripts ? 2 : 6;
+const site = await serve(small ? 'small' : what), scripts = !what.endsWith('-off'), repeat = small ? 4 : scripts ? 10 : 6; // with fewer, the slowest page alone decides pages a second
 if (what === 'start') line('From start to picture, small page', await both(n => cold(n, engine, site.pages[0])), 'ms');
 else for (const photos of [false, true]) { photosNow = photos ? 'on' : 'off'; console.log(`\n${what}, photos ${photos ? 'on' : 'off'}`); await speeds(site.pages, scripts, repeat, photos); await pictures(site.pages, scripts, photos); await memory(site.pages, scripts, repeat, photos); }
 site.stop(); process.exit(0);

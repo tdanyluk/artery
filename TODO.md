@@ -1,9 +1,14 @@
 # To do
 
+- [ ] **Urgent:** going from one heavy site to the next in the same tab can leave the page white and loading: YouTube to Wikipedia, GitHub to CNN, live on 2026-12-31. The engine gets the whole page and then does nothing with it; the time after that page works again. A new tab always works. Repeat with `test/next_site.ps1`.
 - [x] Task manager (from the title bar's right-click menu and the settings): memory, processor use and load time of every tab. The same menu switches photos, audio and video. Test: `test/menus.ps1`.
 - [x] Settings and favorites laid out anew: labels on the left, checkboxes; the star inside the address bar, a favorites button with a list to open, rename and remove. Tests: `test/marks.ps1`, `switches.ps1`.
 - [x] A right-click menu on pages and tabs, without Inspect. Test: `test/menus.ps1`.
 - [ ] Next engine build: the engine names the process of each tab (`Blood.processes`), so the task manager can show its full memory.
+- [x] A PDF with all results of the comparison and charts, when the measuring is finished (asked on 2026-12-31).
+- [ ] Engine: with eight big pages at once some fail with "network worker could not initialize page": the network part does not answer `BeginPage` within 2 s (`engine/pkg/netio/worker_io.blood`, `next_page`). 4 of 50 pages on 2026-12-31, none in Chrome.
+- [ ] Engine: CNN takes 5.2 s of one core, Chrome's window 1.6 s. 3.8 of 6.5 s are styles computed again while scripts run, over 2 s of that because of changed attributes ("why attr | beside").
+- [ ] Window: it kept 796 MB with ten tabs when FFmpeg was there, 208 MB in an earlier run without it. Suspect: a video on GitHub's homepage.
 - [ ] Compare times the way Blood Browser does (`test/times.mjs start|small-on|small-off|big-on|big-off`), with the charger plugged in and no other Artery open: their small pages and our big ones, photos on and off, a line for the engine alone. Then the ten tabs again with the engine-only column, and the results into the README.
 - [ ] `test/telex.ps1` still ends with the cookie window open, though refusing works by hand after a few seconds.
 - [ ] GitHub's engine build fails: the compiler there refuses 24 definitions that the local build accepts.
@@ -29,3 +34,6 @@
 - [x] Bookmarks (star, bar, Ctrl+D) and the settings panel: built, tested and installed on 2026-12-30.
 - [ ] Bring the window's code within the guidelines in CLAUDE.md (functions up to 30 lines, files up to 400).
 - [ ] Find out why one test window stopped responding to the scroll test on 2026-12-30 (seen once, not reproduced in 153 bursts of scrolling).
+- [ ] Later: a setting for the browser identifier (user agent) that pages see. Default: the engine's own, as now. The other choice: the one the Chrome installed on this PC sends. Asked on 2026-12-31.
+- [ ] The homepage setting: a field to type the address in, with "Use this page" beside it. Asked on 2026-12-31.
+- [ ] YouTube in the real window took 1.6 s in one round and 12.5 s in the two others (`test/windows.mjs`, recorded pages, new tab). Find out why.
