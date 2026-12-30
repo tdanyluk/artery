@@ -21,10 +21,10 @@ function Wait-Page { for ($i = 0; $i -lt 100; $i++) { if ([W]::Color($h, 300, 20
 # Opens the cookie window's options, scrolls down in them and refuses everything. Never accepts anything.
 function Deny-Cookies {
   $sw = [Diagnostics.Stopwatch]::StartNew()
-  while ([W]::Color($h, 230, 260) -ne '0,44,83' -or [W]::Color($h, 960, 300) -ne '0,44,83') { if ($sw.Elapsed.TotalSeconds -gt 25) { 'NOTE no cookie window came'; return }; Start-Sleep -Milliseconds 100 }
-  Start-Sleep -Milliseconds 700; [W]::Click($h, 421, 86 + 492); Start-Sleep -Milliseconds 1800
+  while ([W]::Color($h, 230, 260) -ne '0,44,83' -or [W]::Color($h, 960, 300) -ne '0,44,83') { if ($sw.Elapsed.TotalSeconds -gt 45) { 'NOTE no cookie window came'; return }; Start-Sleep -Milliseconds 100 }
+  Start-Sleep -Milliseconds 700; [W]::Click($h, 421, 86 + 492); Start-Sleep 5 # refusing does nothing until the list has loaded
   1..6 | ForEach-Object { [W]::Wheel($h, 600, 86 + 350, -120); Start-Sleep -Milliseconds 60 }
-  Start-Sleep -Milliseconds 900; [W]::Shot($h, "$Shots\telex-cookies.png"); [W]::Click($h, 418, 86 + 337); Start-Sleep -Milliseconds 600
+  Start-Sleep -Milliseconds 900; [W]::Shot($h, "$Shots\telex-cookies.png"); Start-Sleep 5
   # What the options window doesn't scroll any further, the page does.
   1..6 | ForEach-Object { [W]::Wheel($h, 600, 86 + 350, 120); Start-Sleep -Milliseconds 60 }
   if (Wait-Page) { "PASS cookies refused after scrolling in their window ($([int]$sw.Elapsed.TotalSeconds) s)" } else { $script:fails++; 'FAIL the cookie window is still open' }

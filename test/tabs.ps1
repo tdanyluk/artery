@@ -19,6 +19,7 @@ try {
   [W]::Shot($h, "$Shots\tabs-4.png")
   1..3 | ForEach-Object { [W]::Click($h, 201, 22); Start-Sleep -Milliseconds 500 }; $app.Refresh()
   if (!$app.HasExited) { 'PASS closing three tabs leaves one' } else { $script:fails++; 'FAIL the window closed too early' }
+  [W]::Burst($h, 235, 22, "$base/two"); Wait-Title 'an address typed at once in a new tab opens' 'Page two*'; [W]::Click($h, 201, 22); Start-Sleep -Milliseconds 500
   [W]::Click($h, 201, 22); if ($app.WaitForExit(4000)) { 'PASS closing the last tab closes the window' } else { $script:fails++; 'FAIL the window is still open' }
   Start-App; Wait-Title 'next start opens the homepage' 'Page one*' 20
 } finally {

@@ -369,6 +369,16 @@ test "clicking the address selects it, and leaving puts it back" {
     assert !a.editing && a.address.value == "https://example.com/"
 }
 
+test "letters typed right after opening a tab are kept" {
+    let a = ready()
+    a.new_tab()
+    a.address.set("en.wiki")
+    a.editing = true
+    a.address_focus(true, false)
+    a.address_focus(true, false)
+    assert a.editing && a.address.value == "en.wiki" && a.address.selection.start() == a.address.selection.end()
+}
+
 test "the engine is found next to the program, wherever it was started from" {
     let p = engine_beside(.Windows, "C:\\Apps\\Artery.exe", "blood-browser.exe")
     assert p == "C:\\Apps\\engine\\blood-browser.exe"

@@ -195,8 +195,9 @@ pub fn App.address_focus(mut a: App, now: bool, held: bool) {
     }
     if now == a.in_address { return }
     a.in_address = now
+    // Letters typed before this was noticed must stay.
+    a.select_due = now && !a.editing
     a.editing = now
-    a.select_due = now
     if !now {
         let url = a.p.url.clone()
         a.address.set(url)

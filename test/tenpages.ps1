@@ -16,11 +16,13 @@ function Get-Family($id) {
 }
 function Add-Row($tabs, $site) {
   $ids = Get-Family $app.Id
+  # Only what draws the pages: our engine without the window, Chrome's renderers without its window and helpers.
+  $engine = @(Get-CimInstance Win32_Process -Property ProcessId, Name, CommandLine | Where-Object { $ids -contains $_.ProcessId -and ($_.Name -eq 'blood-browser.exe' -or $_.CommandLine -match '--type=renderer') } | ForEach-Object ProcessId)
   $rows = @(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $ids -contains $_.IDProcess })
   $sum = { param($p) [int](($rows | Measure-Object $p -Sum).Sum / 1MB) }; $app.Refresh()
-  $row = [pscustomobject]@{ browser = $Browser; tabs = $tabs; site = $site; seconds = [int]$clock.Elapsed.TotalSeconds; processes = $rows.Count; reserved_mb = & $sum PrivateBytes; ram_mb = & $sum WorkingSetPrivate; window_mb = [int]($app.PrivateMemorySize64 / 1MB); title = $app.MainWindowTitle }
+  $row = [pscustomobject]@{ browser = $Browser; tabs = $tabs; site = $site; seconds = [int]$clock.Elapsed.TotalSeconds; processes = $rows.Count; reserved_mb = & $sum PrivateBytes; ram_mb = & $sum WorkingSetPrivate; engine_mb = [int](($rows | Where-Object { $engine -contains $_.IDProcess } | Measure-Object PrivateBytes -Sum).Sum / 1MB); window_mb = [int]($app.PrivateMemorySize64 / 1MB); title = $app.MainWindowTitle }
   $row | Export-Csv $Out -Append -NoTypeInformation -Encoding UTF8
-  "{0,2} tabs {1,-34} {2,3} s {3,3} processes  reserved {4,5} MB  in RAM {5,5} MB   {6}" -f $tabs, $site, $row.seconds, $row.processes, $row.reserved_mb, $row.ram_mb, $row.title
+  "{0,2} tabs {1,-34} {2,3} s {3,3} processes  reserved {4,5} MB  in RAM {5,5} MB  engine only {7,5} MB   {6}" -f $tabs, $site, $row.seconds, $row.processes, $row.reserved_mb, $row.ram_mb, $row.title, $row.engine_mb
 }
 # The plus follows the tabs until they fill the window.
 function Open-Tab($n) {

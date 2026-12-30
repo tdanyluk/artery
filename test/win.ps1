@@ -19,6 +19,8 @@ public static class W {
     PostMessageW(h,0x200,IntPtr.Zero,L(a,b)); PostMessageW(h,0x204,(IntPtr)2,L(a,b)); System.Threading.Thread.Sleep(60); PostMessageW(h,0x205,IntPtr.Zero,L(a,b)); }
   public static void Wheel(IntPtr h, double x, double y, int d) { P p; p.X=(int)(x*S(h)); p.Y=(int)(y*S(h)); ClientToScreen(h, ref p); PostMessageW(h,0x20A,(IntPtr)(d<<16),L(p.X,p.Y)); }
   public static void Type(IntPtr h, string s) { foreach (char c in s) { PostMessageW(h,0x102,(IntPtr)c,(IntPtr)1); System.Threading.Thread.Sleep(15); } }
+  // Clicks, types and presses Enter in one go, as a busy window gets it.
+  public static void Burst(IntPtr h, double x, double y, string s) { IntPtr at=L((int)(x*S(h)),(int)(y*S(h))); PostMessageW(h,0x200,IntPtr.Zero,at); PostMessageW(h,0x201,(IntPtr)1,at); PostMessageW(h,0x202,IntPtr.Zero,at); foreach (char c in s) PostMessageW(h,0x102,(IntPtr)c,(IntPtr)1); Key(h, 13); }
   public static void Key(IntPtr h, int vk) { PostMessageW(h,0x100,(IntPtr)vk,(IntPtr)1); PostMessageW(h,0x101,(IntPtr)vk,(IntPtr)unchecked((int)0xC0000001)); }
   // How many different pictures per second the window shows at one point, and how often we looked.
   public static string Rate(IntPtr h, double x, double y, int ms) { int a=(int)(x*S(h)), b=(int)(y*S(h)), looks=0, changes=0, last=0; var sw=System.Diagnostics.Stopwatch.StartNew();
