@@ -203,9 +203,15 @@ pub fn Runtime.poll(mut rt: Runtime, force_clock: bool = false) fails { Throw } 
     let heavy = rt.unweighed == 0 || made.wrapping_sub(rt.weighed) >= WEIGH_STEP
     // The time limit is seconds and a poll covers microseconds; reading the clock at each was 1% of a page's CPU. Weighing
     // starts the count again, so it has to look at the clock too, or a script that allocates fast enough would never end.
-    if rt.terminated || (rt.deadline_ns != 0 && (force_clock || heavy || rt.unweighed & 15 == 0) && std.perf.now_ns() >= rt.deadline_ns) {
+    let t = if (rt.deadline_ns != 0 || rt.host.tools.on) && (force_clock || heavy || rt.unweighed & 15 == 0) { std.perf.now_ns() } else { 0 }
+    if rt.terminated || (rt.deadline_ns != 0 && t >= rt.deadline_ns) {
         rt.terminated = true
         fail rt.range_error("Script execution timed out")
+    }
+    // A client may want the page to go elsewhere.
+    if t != 0 && t >= rt.host.tools.look_at && web.script_away(mut rt.host, t) {
+        rt.terminated = true
+        fail rt.range_error("Script execution ended with its page")
     }
     if heavy {
         rt.weighed = made

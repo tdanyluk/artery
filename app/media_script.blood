@@ -1,0 +1,279 @@
+/// Makes <video>, <audio> and new Audio() work: the window plays the media, and this script is the page's
+/// remote control for it. The window puts this into every page before the page's own scripts run, with a
+/// random name in place of NAME. Under that name the engine offers a function that calls the window; this
+/// script takes it and leaves its own function there, which the window calls with what the player reports.
+namespace artery
+
+pub const MEDIA_SCRIPT: str = r#"
+(() => {
+  const name = 'NAME', tell = window[name];
+  if (typeof tell !== 'function') return;
+  // The window's event numbers.
+  const EVENTS = ['', 'loadstart', 'progress', 'suspend', 'abort', 'error', 'emptied', 'stalled', 'play', 'pause', 'loadedmetadata', 'loadeddata', 'waiting', 'playing', 'canplay', 'canplaythrough', 'seeking', 'seeked', 'timeupdate', 'ended', 'ratechange', 'durationchange', 'volumechange'];
+  // Fired here already, the moment the page asks for them.
+  const MINE = new Set([1, 4, 6, 8, 9, 16, 20, 22]);
+  const proto = HTMLMediaElement.prototype, of = new WeakMap(), live = new Map();
+  const own = {};
+  for (const k of ['volume', 'muted', 'src']) own[k] = Object.getOwnPropertyDescriptor(proto, k);
+  const now = performance.now.bind(performance), stringify = JSON.stringify;
+  let last = 0, timer = 0, stirred = true, covered = 0;
+
+  const say = (s, what, more) => { if (s.open) tell(stringify({ id: s.id, do: what, ...more })); };
+  const fire = (el, type) => el.dispatchEvent(new Event(type));
+  const oops = (why, text) => new DOMException(text, why);
+  function state(el) {
+    let s = of.get(el);
+    if (!s) of.set(el, s = { el, id: 0, url: '', rest: [], open: false, paused: true, ended: false, seeking: false, ready: 0, net: 0, time: 0, at: 0, dur: NaN, w: 0, h: 0, buf: 0, err: 0, rate: 1, first: 0, waiting: [], place: '', covers: [], inside: false });
+    return s;
+  }
+  function time(s) {
+    if (s.paused || s.seeking || s.ready < 3 || !s.moving) return s.time;
+    const t = s.time + (now() - s.at) / 1000 * s.rate;
+    return s.dur >= 0 ? Math.min(t, s.dur) : t;
+  }
+
+  // What the element should play: its src, or its <source>s in order.
+  function choices(el) {
+    const raw = el.hasAttribute('src') ? [el.getAttribute('src')]
+      : [...el.children].filter(c => c.localName === 'source' && c.getAttribute('src') && (!c.type || el.canPlayType(c.type))).map(c => c.getAttribute('src'));
+    const out = [];
+    for (const r of raw) try {
+      const u = new URL(r, document.baseURI);
+      if (location.protocol === 'https:' && u.protocol === 'http:') u.protocol = 'https:';
+      out.push(u.href);
+    } catch {}
+    return out;
+  }
+
+  function close(s) { say(s, 'close'); s.open = false; live.delete(s.id); if (s.ms) detach(s); }
+  function settle(s, error) { for (const w of s.waiting.splice(0)) error ? w.no(error) : w.ok(); }
+  function reset(s) {
+    if (s.open) { close(s); fire(s.el, 'abort'); fire(s.el, 'emptied'); }
+    Object.assign(s, { url: '', rest: [], ended: false, seeking: false, moving: false, ready: 0, net: 0, time: 0, dur: NaN, w: 0, h: 0, buf: 0, err: 0, place: '' });
+  }
+  function failed(s) {
+    if (s.open) close(s);
+    if (s.rest.length) return next(s);
+    s.net = 3; s.err = 4; s.paused = true;
+    settle(s, oops('NotSupportedError', 'The element has no supported sources.'));
+    fire(s.el, 'error');
+  }
+  // The address to name as the page's own: all of it for its own site, else only where it is, and none from https to http.
+  function from(url) {
+    const to = new URL(url), here = location;
+    if (here.protocol === 'https:' && to.protocol === 'http:' || !/^https?:/.test(here.protocol)) return '';
+    return to.origin === here.origin ? here.href.split('#')[0] : here.origin + '/';
+  }
+  function next(s) {
+    s.url = s.rest.shift();
+    const ms = homes.get(s.url);
+    if (!ms && !/^https?:/.test(s.url)) return void queueMicrotask(() => failed(s));
+    s.id = ++last; s.open = true; s.net = 2;
+    live.set(s.id, s);
+    const el = s.el;
+    say(s, 'open', { url: ms ? 'feed:' : s.url, agent: navigator.userAgent, page: location.href, from: ms ? '' : from(s.url), video: el.localName === 'video', volume: el.volume, muted: el.muted, loop: el.loop, rate: s.rate, time: s.first, play: !s.paused });
+    fire(el, 'loadstart');
+    if (ms) attach(s, ms);
+    if (!timer) timer = setInterval(look, 200);
+  }
+  // Load what the element names now, unless that is under way.
+  function load(s, anew) {
+    const list = choices(s.el), key = list.join('\n');
+    if (!anew && s.key === key) return;
+    s.key = key;
+    reset(s);
+    if (!list.length) return;
+    s.rest = list;
+    next(s);
+  }
+  // Pages may hold dozens of players. Load ahead of time only what a page would notice.
+  function consider(el) {
+    const s = state(el);
+    if (s.key !== undefined && s.key === choices(el).join('\n')) return;
+    if (el.autoplay || el.getAttribute('preload') !== 'none' && live.size < 4) load(s);
+    else if (s.key !== undefined) { reset(s); s.key = undefined; }
+  }
+
+  const loud = el => !el.muted && el.volume > 0;
+  // Like Chrome: no sound before the user has touched the page.
+  const allowed = el => !loud(el) || !navigator.userActivation || navigator.userActivation.hasBeenActive;
+  function play(s) {
+    load(s);
+    if (s.ended) { s.ended = false; if (s.dur > 0) seek(s, 0); }
+    if (!s.paused) return;
+    s.paused = false;
+    say(s, 'play');
+    fire(s.el, 'play');
+    s.at = now();
+  }
+  function pause(s) {
+    if (s.paused) return;
+    s.time = time(s); s.paused = true; s.moving = false;
+    say(s, 'pause');
+    settle(s, oops('AbortError', 'The play() request was interrupted by a call to pause().'));
+    fire(s.el, 'timeupdate'); fire(s.el, 'pause');
+  }
+  function seek(s, t) {
+    if (!s.ready) { s.first = t; s.time = t; say(s, 'seek', { value: t }); return; }
+    s.time = Math.max(0, s.dur >= 0 ? Math.min(t, s.dur) : t); s.at = now(); s.seeking = true; s.ended = false;
+    say(s, 'seek', { value: s.time });
+    fire(s.el, 'seeking');
+  }
+
+  // The player reports: event number, time, duration, picture size, ready state, end of what's loaded, error.
+  function hear(id, event, t, dur, w, h, ready, buf, err) {
+    const s = live.get(id);
+    if (!s) return;
+    if (event >= FED) return fed(s, event - FED, t, dur, w, h);
+    const el = s.el;
+    const grown = s.w && (w !== s.w || h !== s.h);
+    Object.assign(s, { dur: dur === -1 ? NaN : dur === -2 ? Infinity : dur, w, h, ready, buf });
+    if (!(s.seeking && event !== 17)) { s.time = t; s.at = now(); }
+    if (ready > 2) s.net = 1;
+    if (event === 5) { if (!Number.isNaN(s.dur)) { s.err = err; s.rest = []; } return failed(s); }
+    if (event === 13) { s.moving = true; settle(s); }
+    if (event === 12) s.moving = false;
+    if (event === 17) s.seeking = false;
+    if (event === 19) { s.ended = true; s.moving = false; s.paused = true; s.time = s.dur; fire(el, 'timeupdate'); fire(el, 'pause'); }
+    if (EVENTS[event] && !MINE.has(event)) fire(el, EVENTS[event]);
+    if (grown || event === 10) fire(el, 'resize');
+    if (event === 15 && el.autoplay && s.paused && !s.ended && !s.touched && allowed(el)) play(s);
+    look();
+  }
+
+  // Where the picture goes, in the whole page's coordinates across, and what lies over it.
+  const cut = (c, r) => { const x = Math.max(c.x, r.x), y = Math.max(c.y, r.y); return { x, y, w: Math.min(c.x + c.w, r.x + r.w) - x, h: Math.min(c.y + c.h, r.y + r.h) - y }; };
+  const box = r => ({ x: r.left, y: r.top, w: r.width, h: r.height });
+  const alpha = c => { const m = /^rgba?\(([^)]*)\)/.exec(c); if (!m) return c === 'transparent' ? 0 : 1; const p = m[1].split(/[\s,/]+/); return p.length > 3 ? parseFloat(p[3]) : 1; };
+  function paints(e) {
+    const c = getComputedStyle(e);
+    if (c.visibility !== 'visible') return false;
+    let o = 1;
+    for (let p = e; p; p = p.parentElement) o *= parseFloat(getComputedStyle(p).opacity || 1);
+    if (o < 0.5) return false;
+    // A see-through logo can't be blended with the video, and would be a white square: YouTube's channel sign.
+    if (e.localName === 'img' && (!e.naturalWidth || e.closest('.iv-branding, .ytp-watermark, .annotation'))) return false;
+    return /^(img|svg|path|canvas|input|iframe|video)$/i.test(e.localName) || alpha(c.backgroundColor) * o > 0.5 || c.backgroundImage.includes('url(')
+      || [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim());
+  }
+  function over(el, seen) {
+    const d = el.ownerDocument;
+    const found = new Set();
+    for (let i = 0; i < 9; i++) for (let j = 0; j < 7; j++) {
+      const x = seen.x + seen.w * (i + 0.5) / 9, y = seen.y + seen.h * (j + 0.5) / 7;
+      for (const e of d.elementsFromPoint(x, y)) { if (e === el) break; found.add(e); }
+    }
+    return [...found].filter(e => !e.contains(el) && paints(e)).slice(0, 20).map(e => box(e.getBoundingClientRect()));
+  }
+  function look() {
+    if (!live.size) { clearInterval(timer); timer = 0; return; }
+    const fresh = stirred || now() > covered + 1000;
+    if (fresh) { covered = now(); stirred = false; }
+    for (const s of live.values()) {
+      const el = s.el;
+      if (el.isConnected) s.inside = true; else if (s.inside) { s.inside = false; pause(s); }
+      if (!s.w && !(el.localName === 'audio' && el.controls)) continue;
+      let to = null;
+      const r = el.getBoundingClientRect(), c = getComputedStyle(el), px = k => parseFloat(c[k]) || 0;
+      if (el.isConnected && r.width > 1 && r.height > 1 && c.visibility === 'visible') {
+        const inner = { x: r.left + px('borderLeftWidth') + px('paddingLeft'), y: r.top + px('borderTopWidth') + px('paddingTop') };
+        inner.w = r.right - px('borderRightWidth') - px('paddingRight') - inner.x;
+        inner.h = r.bottom - px('borderBottomWidth') - px('paddingBottom') - inner.y;
+        let clip = inner, all = inner;
+        if (s.w && c.objectFit === 'cover') {
+          const k = Math.max(inner.w / s.w, inner.h / s.h);
+          all = { x: inner.x + (inner.w - s.w * k) / 2, y: inner.y + (inner.h - s.h * k) / 2, w: s.w * k, h: s.h * k };
+        }
+        for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement)
+          if (getComputedStyle(p).overflow !== 'visible') clip = cut(clip, box(p.getBoundingClientRect()));
+        const again = fresh || !s.placed, covers = again ? [] : s.covers;
+        const note = (e, view, x, y) => {
+          const seen = cut({ ...clip, x: clip.x + x, y: clip.y + y }, { x: 0, y: 0, w: view.innerWidth, h: view.innerHeight });
+          if (again && seen.w > 4 && seen.h > 4) for (const q of over(e, seen)) covers.push({ ...q, x: q.x - x, y: q.y - y });
+        };
+        note(el, window, 0, 0);
+        // Through the frames around this one, up to the page itself.
+        let w = window, dx = 0, dy = 0;
+        try {
+          while (w !== w.top) {
+            const f = w.frameElement, b = f.getBoundingClientRect();
+            clip = cut(clip, { x: -dx, y: -dy, w: f.clientWidth, h: f.clientHeight });
+            dx += b.left + f.clientLeft; dy += b.top + f.clientTop;
+            w = w.parent;
+            note(f, w, dx, dy);
+          }
+          dy += w.scrollY;
+          const n = q => [q.x + dx, q.y + dy, q.w, q.h].map(v => Math.round(v * 10) / 10);
+          if (clip.w > 0 && clip.h > 0) to = [n(all), n(clip), ...covers.slice(0, 24).map(n)].flat();
+          s.covers = covers;
+        } catch {}   // Another site's frame can't know where it is: sound only.
+      }
+      s.placed = !!to;
+      const text = stringify([to, el.controls]);
+      if (text !== s.place) { s.place = text; say(s, 'place', { at: to || [], controls: el.controls }); }
+    }
+  }
+  const stir = () => { if (live.size) stirred = true; };
+  for (const k of ['mousemove', 'mousedown', 'mouseup', 'keydown']) addEventListener(k, stir, { capture: true, passive: true });
+  for (const k of ['scroll', 'resize']) addEventListener(k, () => { if (live.size) look(); }, { capture: true, passive: true });
+
+  // The window draws the controls: a click on them, or anywhere on a picture that has them, plays or pauses,
+  // and a click on the line goes to that moment.
+  addEventListener('click', e => {
+    const el = e.target;
+    if (e.defaultPrevented || !(el instanceof HTMLMediaElement) || !el.controls) return;
+    const s = state(el), r = el.getBoundingClientRect(), sound = el.localName === 'audio';
+    const from = sound ? r.height : 0, part = (e.clientX - r.left - from) / (r.width - from - (sound ? r.height / 3 : 0));
+    if (s.dur > 0 && (sound ? part >= 0 : e.clientY > r.bottom - 24)) seek(s, Math.min(1, part) * s.dur);
+    else if (s.paused) el.play().catch(() => {}); else pause(s);
+  });
+
+  const get = (k, f, p = proto) => Object.defineProperty(p, k, { get() { return f(state(this)); }, enumerable: true, configurable: true });
+  const both = (k, f, set) => Object.defineProperty(proto, k, { get() { return f(state(this)); }, set(v) { set(state(this), v); }, enumerable: true, configurable: true });
+  const call = (k, f) => Object.defineProperty(proto, k, { value: { [k](...a) { return f(state(this), ...a); } }[k], writable: true, enumerable: true, configurable: true });
+  const spans = list => {
+    const at = k => ({ value: i => { if (!list[i]) throw oops('IndexSizeError', 'No such range'); return list[i][k]; } });
+    return Object.create(TimeRanges.prototype, { length: { value: list.length }, start: at(0), end: at(1) });
+  };
+  const ranges = end => spans(end > 0 ? [[0, end]] : []);
+STREAMS
+  call('play', s => new Promise((ok, no) => {
+    s.touched = true;
+    if (!allowed(s.el)) return no(oops('NotAllowedError', "play() failed because the user didn't interact with the document first."));
+    if (s.err && s.key === choices(s.el).join('\n')) return no(oops('NotSupportedError', 'The element has no supported sources.'));
+    if (!s.paused && s.moving) return ok();
+    s.waiting.push({ ok, no });
+    play(s);
+  }));
+  call('pause', s => { s.touched = true; pause(s); });
+  call('load', s => { s.paused = true; settle(s, oops('AbortError', 'The play() request was interrupted by a new load request.')); load(s, true); });
+  call('fastSeek', (s, t) => seek(s, +t));
+  get('paused', s => s.paused); get('ended', s => s.ended); get('seeking', s => s.seeking);
+  get('readyState', s => s.ready); get('networkState', s => s.net); get('duration', s => s.dur);
+  get('currentSrc', s => s.url);
+  get('error', s => s.err ? Object.create(MediaError.prototype, { code: { value: s.err }, message: { value: '' } }) : null);
+  get('buffered', s => s.ms ? spans(shared(s.ms)) : ranges(s.buf)); get('seekable', s => ranges(s.dur)); get('played', s => ranges(s.time));
+  get('videoWidth', s => s.w, HTMLVideoElement.prototype); get('videoHeight', s => s.h, HTMLVideoElement.prototype);
+  both('currentTime', time, (s, t) => { t = +t; if (!Number.isFinite(t)) throw new TypeError('The value is not finite.'); seek(s, t); });
+  both('playbackRate', s => s.rate, (s, r) => { r = +r; if (r === s.rate) return; if (!(r > 0 && r <= 16)) throw oops('NotSupportedError', 'Unsupported playback rate'); s.time = time(s); s.at = now(); s.rate = r; say(s, 'rate', { value: r }); fire(s.el, 'ratechange'); });
+  Object.defineProperty(proto, 'src', { get: own.src.get, set(v) { own.src.set.call(this, v); const el = this; queueMicrotask(() => consider(el)); }, enumerable: true, configurable: true });
+  addEventListener('volumechange', e => {
+    const s = of.get(e.target);
+    if (s && s.open) { say(s, 'volume', { value: e.target.volume }); say(s, 'muted', { value: e.target.muted ? 1 : 0 }); }
+  }, true);
+  // An element outside the page doesn't reach the listener above.
+  for (const k of ['volume', 'muted']) Object.defineProperty(proto, k, { get: own[k].get, set(v) { own[k].set.call(this, v); const s = of.get(this); if (s) say(s, k, { value: +own[k].get.call(this) }); }, enumerable: true, configurable: true });
+
+  const Native = window.Audio;
+  window.Audio = function Audio(src) { const a = src === undefined ? new Native() : new Native(src); if (src !== undefined) queueMicrotask(() => consider(a)); return a; };
+  window.Audio.prototype = HTMLAudioElement.prototype;
+
+  const lists = [document.getElementsByTagName('video'), document.getElementsByTagName('audio')];
+  const scan = () => { for (const l of lists) for (let i = 0; i < l.length; i++) consider(l[i]); };
+  new MutationObserver(scan).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] });
+  addEventListener('DOMContentLoaded', scan);
+  // The window closes a page's players when the page goes; this is for pages that are kept for "Back".
+  addEventListener('pagehide', () => { for (const s of [...live.values()]) pause(s); });
+  Object.defineProperty(window, name, { value: hear, enumerable: false, configurable: false, writable: false });
+})();
+"#

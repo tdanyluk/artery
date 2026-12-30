@@ -1,3 +1,4 @@
+$env:ARTERY_ICON = "$PSScriptRoot\test.ico" # a red D, so test windows can be told from your own
 # Sends mouse and key messages to one window and takes pictures of it.
 Add-Type -ReferencedAssemblies System.Drawing @'
 using System; using System.Drawing; using System.Runtime.InteropServices;
@@ -8,11 +9,14 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref P p);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out R r);
+  [DllImport("user32.dll", EntryPoint="IsIconic")] public static extern bool Hidden(IntPtr h);
   public struct P { public int X, Y; } public struct R { public int L, T, Ri, B; }
   static IntPtr L(int x, int y) { return (IntPtr)(((y & 0xffff) << 16) | (x & 0xffff)); }
   static double S(IntPtr h) { return GetDpiForWindow(h) / 96.0; }
   public static void Click(IntPtr h, double x, double y) { int a=(int)(x*S(h)), b=(int)(y*S(h));
     PostMessageW(h,0x200,IntPtr.Zero,L(a,b)); PostMessageW(h,0x201,(IntPtr)1,L(a,b)); System.Threading.Thread.Sleep(60); PostMessageW(h,0x202,IntPtr.Zero,L(a,b)); }
+  public static void RightClick(IntPtr h, double x, double y) { int a=(int)(x*S(h)), b=(int)(y*S(h));
+    PostMessageW(h,0x200,IntPtr.Zero,L(a,b)); PostMessageW(h,0x204,(IntPtr)2,L(a,b)); System.Threading.Thread.Sleep(60); PostMessageW(h,0x205,IntPtr.Zero,L(a,b)); }
   public static void Wheel(IntPtr h, double x, double y, int d) { P p; p.X=(int)(x*S(h)); p.Y=(int)(y*S(h)); ClientToScreen(h, ref p); PostMessageW(h,0x20A,(IntPtr)(d<<16),L(p.X,p.Y)); }
   public static void Type(IntPtr h, string s) { foreach (char c in s) { PostMessageW(h,0x102,(IntPtr)c,(IntPtr)1); System.Threading.Thread.Sleep(15); } }
   public static void Key(IntPtr h, int vk) { PostMessageW(h,0x100,(IntPtr)vk,(IntPtr)1); PostMessageW(h,0x101,(IntPtr)vk,(IntPtr)unchecked((int)0xC0000001)); }
@@ -21,7 +25,29 @@ public static class W {
     using (var bmp = new Bitmap(a+1, b+1)) while (sw.ElapsedMilliseconds < ms) { using (var g = Graphics.FromImage(bmp)) { var dc = g.GetHdc(); PrintWindow(h, dc, 3); g.ReleaseHdc(dc); }
       int c = bmp.GetPixel(a, b).ToArgb(); looks++; if (c != last) changes++; last = c; }
     double s = sw.Elapsed.TotalSeconds; return (changes/s).ToString("0") + " pictures/s (looked " + (looks/s).ToString("0") + " times/s)"; }
+  static volatile bool watching; static System.Threading.Thread watcher; static long looks, empty, longest; static string saveTo;
+  // Looks at the page area again and again on a thread of its own, and counts how long it is all white or all black.
+  public static void Watch(IntPtr h, string save) { watching = true; looks = empty = longest = 0; saveTo = save; watcher = new System.Threading.Thread(() => { SetThreadDpiAwarenessContext((IntPtr)(-4));
+    var sw = System.Diagnostics.Stopwatch.StartNew(); long last = 0, since = -1;
+    while (watching) { bool e = Empty(h); long now = sw.ElapsedMilliseconds; looks++;
+      if (e) { if (since < 0) since = last; empty += now - last; if (now - since > longest) longest = now - since; } else since = -1;
+      last = now; } }); watcher.Start(); }
+  public static string Watched() { watching = false; watcher.Join(); return "empty for " + empty + " ms in all, at most " + longest + " ms at a time (" + looks + " looks)"; }
+  public static long Empties { get { return empty; } }
+  static bool Empty(IntPtr h) { R r; GetClientRect(h, out r); if (r.Ri < 50 || r.B < 200) return false; int top = (int)(100*S(h)), foot = (int)(34*S(h)), white = 0, black = 0, n = 0;
+    using (var b = new Bitmap(r.Ri, r.B)) { using (var g = Graphics.FromImage(b)) { var dc = g.GetHdc(); PrintWindow(h, dc, 3); g.ReleaseHdc(dc); }
+      for (int y = top; y < r.B - foot; y += 23) for (int x = 20; x < r.Ri - 20; x += 41) { var c = b.GetPixel(x, y); n++; if (c.R > 250 && c.G > 250 && c.B > 250) white++; if (c.R < 48 && c.G < 48 && c.B < 48) black++; }
+      bool e = white > n * 0.98 || black > n * 0.9; if (e && saveTo != "") { b.Save(saveTo); saveTo = ""; } return e; } }
+  // The colour at one point of the window, as "r,g,b".
+  public static string Color(IntPtr h, double x, double y) { int a=(int)(x*S(h)), b=(int)(y*S(h)); using (var bmp = new Bitmap(a+1, b+1)) { using (var g = Graphics.FromImage(bmp)) { var dc = g.GetHdc(); PrintWindow(h, dc, 3); g.ReleaseHdc(dc); }
+    var c = bmp.GetPixel(a, b); return c.R + "," + c.G + "," + c.B; } }
   public static void Shot(IntPtr h, string path) { R r; GetClientRect(h, out r); using (var b = new Bitmap(r.Ri, r.B)) { using (var g = Graphics.FromImage(b)) { var dc = g.GetHdc(); PrintWindow(h, dc, 3); g.ReleaseHdc(dc); } b.Save(path); } }
 }
 '@
 [void][W]::SetThreadDpiAwarenessContext([IntPtr]-4)
+# For the tests: start `$Exe`, wait for a window title. They count failures in `$script:fails`.
+function Start-App($page) { $script:app = if ($page) { Start-Process $Exe -ArgumentList $page -PassThru } else { Start-Process $Exe -PassThru }
+  for ($i = 0; $i -lt 60; $i++) { $script:app.Refresh(); if ($script:app.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 100 }; $script:h = $script:app.MainWindowHandle }
+function Wait-Title($what, $like, $seconds = 6) { $sw = [Diagnostics.Stopwatch]::StartNew()
+  while ($sw.Elapsed.TotalSeconds -lt $seconds) { $app.Refresh(); if ($app.MainWindowTitle -like $like) { "PASS $what ($($sw.ElapsedMilliseconds) ms)"; return }; Start-Sleep -Milliseconds 40 }
+  $script:fails++; "FAIL ${what}: the title is '$($app.MainWindowTitle)'" }

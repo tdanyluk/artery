@@ -141,6 +141,12 @@ pub fn Runtime.enqueue(mut rt: Runtime, f: Value) {
     rt.jobs.push(Job { cause: rt.host.cause, kind: JOB_CALL, a: f, b: UNDEFINED, c: UNDEFINED, d: UNDEFINED, realm: rt.realm })
 }
 
+/// Forget the jobs that wait: their script was stopped.
+pub fn Runtime.drop_jobs(mut rt: Runtime) {
+    rt.jobs.clear()
+    rt.next_job = 0
+}
+
 pub fn Runtime.run_jobs(mut rt: Runtime) fails { Throw } {
     while rt.next_job < rt.jobs.len() {
         rt.safepoint()

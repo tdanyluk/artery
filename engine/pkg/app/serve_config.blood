@@ -25,6 +25,7 @@ priv fn service_spec() -> cli.Spec {
     option(mut s, "max-output", "", "Render output limit in bytes (33554432)")
     option(mut s, "timeout", "", "Queue plus render deadline in ms (30000)")
     option(mut s, "io-timeout", "", "Read, keep-alive or write deadline in ms (10000)")
+    option(mut s, "tls", "", "Who encrypts connections: aws-lc or builtin (BLOOD_BROWSER_TLS)")
     option(mut s, "token", "", "Bearer token (prefer BLOOD_BROWSER_TOKEN or --token-file)")
     option(mut s, "token-file", "", "Read bearer token from file")
     flag(mut s, "block-private-networks", "Refuse private destinations and per-job proxies even without authentication")
@@ -65,6 +66,7 @@ priv fn config(m: cli.Matches) -> ServerConfig needs { std.sys.Host, std.os.Libc
             size: resident, warm, max_pages: number(m, "max-pages", 200, 1, 1_000_000)?
             memory: number(m, "memory-mb", 1024, 1, 65_536)? * 1_048_576
             max_output: number(m, "max-output", 33_554_432, 1, 268_435_456)?
+            tls: if has(m, "tls") { tls_flag(value(m, "tls", ""))? } else { "" }
         }
         queue: number(m, "queue", 64, 0, 4096)?, connections: number(m, "connections", 512, 1, 4096)?
         body_limit: number(m, "max-body", 1_048_576, 1, 16_777_216)?

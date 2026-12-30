@@ -1,0 +1,35 @@
+/// The window's part of MediaSource: from the page (media_stream_script.blood) to the player (media_feed.h) and back.
+namespace artery
+
+extern service Feeds {
+    fn give(id: u32, number: u32, ticket: u32, fresh: u32, offset: f64, data: [u8]) -> i32 = "artery_media_feed";
+    fn cut(id: u32, number: u32, ticket: u32, from: f64, to: f64) -> i32 = "artery_media_cut";
+    fn look(id: u32, number: u32, mut out: [f64]) -> i32 = "artery_media_fed";
+}
+
+/// The player's event number of feed 0, also in the page's script.
+const E_FED: u32 = 40
+const FEED_NUMBERS: u64 = 35
+
+/// Do what a page asked of the feeds of player `id`. False when it was something else.
+fn feed_ask(id: u32, what: str, v: std.json.Value) -> bool needs { Feeds } {
+    let number = field_num(v, "i").to_u32()
+    let ticket = field_num(v, "ticket").to_u32()
+    if what == "cut" { let _ = Feeds.cut(id, number, ticket, field_num(v, "from"), field_num(v, "to")); return true }
+    if what != "feed" { return false }
+    let bytes: buf<u8> = std.buf.new<u8>()
+    if v.get_view("data") is .Some(d) { if d is .Str { value } { let _ = std.enc.base64_decode(value, .Standard, mut bytes) catch { _ => return true } } }
+    let _ = Feeds.give(id, number, ticket, if field_flag(v, "fresh") { 1u32 } else { 0u32 }, field_num(v, "offset"), bytes.view_of())
+    true
+}
+
+/// Tell the page which moments feed `number` of player `i` has now.
+fn App.tell_fed(mut a: App, i: u64, number: u32) needs { Feeds } {
+    let s = Vec.filled(FEED_NUMBERS, 0.0f64)
+    let n = Feeds.look(a.media[i].id, number, mut s.slice_mut(0, FEED_NUMBERS))
+    if n < 0 { return }
+    let ranges: Vec<str> = []
+    for k in 0..n.to_u64() { ranges.push("[${s[3 + k * 2]},${s[4 + k * 2]}]") }
+    let event = E_FED + number
+    a.call_element(i, "$event,[${std.text.join(ranges, ",")}],${s[0]},${s[1]},${s[2]}")
+}

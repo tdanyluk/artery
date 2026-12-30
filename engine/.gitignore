@@ -4,6 +4,8 @@
 *.o
 node_modules/
 /third_party/checkouts/
+# AWS-LC's headers and libraries: tools/vendor-awslc.ps1
+/pkg/awstls/vendor/
 __pycache__/
 
 # Local recorded pages must never be committed.

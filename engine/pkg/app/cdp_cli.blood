@@ -52,7 +52,7 @@ priv fn request_block(value: str) -> net.RequestBlock fails { ApiError } {
 
 /// Only these launch switches also consume a value in the next argument.
 priv fn launch_takes_value(name: str) -> bool {
-    name is "--port" | "--remote-debugging-port" | "--host" | "--token" | "--max-clients" | "--window-size" | "--user-agent" | "--proxy-server" | "--page-memory-mb" | "--allow-origin"
+    name is "--port" | "--remote-debugging-port" | "--host" | "--token" | "--max-clients" | "--window-size" | "--user-agent" | "--proxy-server" | "--page-memory-mb" | "--allow-origin" | "--tls"
 }
 
 /// Chrome's flags that mean something here. The many others it takes are accepted and ignored: launchers
@@ -96,6 +96,7 @@ priv fn cdp_config(args: [str], secret: str) -> CdpConfig fails { ApiError } {
             "--remote-debugging-address" | "--host" => c.host = if value == "localhost" { "127.0.0.1" } else { value.replace("[", "").replace("]", "") }
             "--token" => c.token = value
             "--max-clients" => c.max_clients = number_in(name, value, 65_536)?
+            "--tls" => c.tls = tls_flag(value)?
             "--block-request" => {
                 if c.page.block_requests.len() >= 128 { fail bad("At most 128 request rules") }
                 c.page.block_requests.push(request_block(value)?)

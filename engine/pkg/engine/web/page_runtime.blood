@@ -96,7 +96,9 @@ priv fn execute_task(mut rt: js.Runtime, fresh: bool) -> bool {
     }
     // A blocking script can enqueue microtasks forever, before EOF or the
     // next network event can be processed. Limit this turn as well.
-    let cap = deadline_in(rt.host.o.settle_ms)
+    // The handlers of a page that a client leaves get less.
+    let leaving = rt.host.tools.on && rt.host.task is .Unload { .. }
+    let cap = if leaving { deadline_in(FAREWELL_MS) } else if rt.host.tools.on { task_limit(rt.host) } else { deadline_in(rt.host.o.settle_ms) }
     let cutoff = if rt.host.unsettled || rt.host.settle_until == 0 { cap } else { std.num.min(cap, rt.host.settle_until) }
     let budget = std.num.min(cutoff, rt.host.deadline)
     // A script that was stopped doesn't take the page's later ones with it. What the caller asks for gets time of its
@@ -116,6 +118,8 @@ priv fn execute_task(mut rt: js.Runtime, fresh: bool) -> bool {
     let capped = share != 0 && (budget == 0 || share < budget)
     if capped { budget = share }
     rt.set_deadline(budget)
+    // Microtasks belong to the task before them.
+    if !(rt.host.task is .Callback { kind: .Microtask, .. }) { watch_script(mut rt.host) }
     tick(mut rt.host, false)
     // Styles follow single changes only while they are recorded.
     if !rt.host.doc.log_mutations { rt.host.doc.log_mutations = true; rt.host.doc.changes.clear() }
@@ -141,7 +145,7 @@ priv fn execute_task(mut rt: js.Runtime, fresh: bool) -> bool {
         js.Throw { v } => {
             if rt.terminated { late = .Some(v) }
             let why = rt.format_uncaught(v)
-            if !rt.terminated || (now() < cutoff && !capped) {
+            if !rt.host.tools.cut && (!rt.terminated || (now() < cutoff && !capped)) {
                 if script { report_script_error(mut rt, v, source_ix) } else { rt.host.note(why) }
             }
             rt.host.result = move why
@@ -156,6 +160,11 @@ priv fn execute_task(mut rt: js.Runtime, fresh: bool) -> bool {
     // Keep currentScript until those reactions have finished, not until
     // just the synchronous return. Modules never install a currentScript.
     if source_ix != NO_SLOT { rt.host.view.scripts.current = previous }
+    if rt.terminated && rt.host.tools.cut {
+        rt.drop_jobs()
+        rt.set_deadline(rt.host.deadline)
+        return true
+    }
     if capped && rt.terminated && !rt.out_of_memory && now() >= budget {
         rt.jobs.clear()
         rt.next_job = 0
@@ -167,6 +176,7 @@ priv fn execute_task(mut rt: js.Runtime, fresh: bool) -> bool {
     if over && rt.host.tools.on && now() < rt.host.deadline {
         // Nobody waits for this page to be finished: a client is connected and goes on using it. Only the work that took
         // too long is over, like after any other error.
+        rt.host.view.runaways += 1
         if micro { rt.jobs.clear(); rt.next_job = 0 }
         rt.set_deadline(std.num.min(rt.host.deadline, deadline_in(1000)))
         if !evaluation && late is .Some(v) { report_script_error(mut rt, v, source_ix) }

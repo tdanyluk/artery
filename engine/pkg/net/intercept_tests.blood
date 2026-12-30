@@ -113,3 +113,25 @@ test "waiting for one answer goes on past an event the tap kept, and ends with t
     tx.release()
     h.close()
 }
+
+test "commands come before whatever the network has sent, in their order" {
+    let h = Handle.offline()?
+    defer h.close()
+    h.tap.mode = .Watch
+    // A page's own channel has room for everything.
+    let small = std.mem.replace(mut h.rx, std.sync.Channel.unbounded<Event>())
+    small.release()
+    let tx = h.rx.sink()
+    defer tx.release()
+    for i in 0u64..3 { let _ = tx.send(.Data { id: ReqId { raw: i + 1 }, bytes: [1] }) }
+    let line = h.open_calls()
+    defer line.release()
+    line.send([1])
+    line.send([2])
+    for want in [1u8, 2] { assert h.next(0, true) is .Some(.WsMessage { id, bytes, .. }) && id == WIRE && bytes[0] == want }
+    for want in 1u64..4 { assert h.next(0, true) is .Some(.Data { id, .. }) && id.raw == want }
+    // What rang for the two commands is no event of its own, and ends a wait.
+    assert h.next(0).is_none() && h.next(1_000_000_000).is_none()
+    line.send([3])
+    assert h.next(0).is_none() && h.call() is .Some(f) && f == [3] && h.call().is_none()
+}

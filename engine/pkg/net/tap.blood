@@ -41,6 +41,42 @@ pub struct Tap {
 /// DevTools front process sends to its page.
 pub const WIRE: ReqId = ReqId { raw: 0xFFFF_FFFF_FFFF_FFFF }
 
+/// The front process's way into a page whose thread may be busy. Commands have a line of their own, before everything from
+/// the network, however much of that waits; the event channel only tells a page that waits there to look.
+pub linear struct Caller { priv calls: std.sync.Sink<Vec<u8>>, priv events: std.sync.Sink<Event> }
+
+pub fn Caller.send(c: Caller, move command: Vec<u8>) {
+    let _ = c.calls.send(move command)
+    let _ = c.events.send(.WsMessage { id: WIRE, text: false, bytes: [] })
+}
+
+pub fn Caller.share(c: Caller) -> Caller { Caller { calls: c.calls.share(), events: c.events.share() } }
+
+pub fn Caller.release(move c: Caller) {
+    let Caller { calls, events } = move c
+    calls.release()
+    events.release()
+}
+
+/// Open the line for commands.
+pub fn Handle.open_calls(mut h: Handle) -> Caller {
+    let line = std.sync.Channel.unbounded<Vec<u8>>()
+    let calls = line.sink()
+    drop_calls(std.mem.replace(mut h.calls, .Some(move line)))
+    Caller { calls: move calls, events: h.rx.sink() }
+}
+
+priv fn drop_calls(move calls: Option<std.sync.Channel<Vec<u8>>>) { if move calls is .Some(c) { c.release() } }
+
+/// The next command that has come.
+pub fn Handle.call(h: Handle) -> Option<Vec<u8>> {
+    if h.calls is .Some(line) { match move line.try_recv() { .Ok(f) => return .Some(move f), .Err(_) => {} } }
+    .None
+}
+
+/// Whether `ev` only says that a command is in the line.
+priv fn rings(h: Handle, ev: Event) -> bool { h.calls.is_some() && ev is .WsMessage { id, .. } && id == WIRE }
+
 priv fn clock(h: Handle) -> f64 { h.epoch_ms + (std.perf.now_ns() - h.epoch_ns).to_f64() / 1000000.0 }
 
 priv fn tapped_start(mut h: Handle, id: ReqId, move req: Request) {

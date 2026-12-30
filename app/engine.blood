@@ -14,51 +14,104 @@ fn field_num(v: std.json.Value, key: str) -> f64 {
 pub fn App.receive(mut a: App, text: str) {
     let v = std.json.Value.parse(text) catch { _ => return }
     let id = field_num(v, "id").to_u64()
-    if id > 0 {
-        if v.get_view("error") is .Some(err) {
-            if id == ID_NAVIGATE { a.loading = false; a.status = field_str(err, "message") }
-            else if id < 3 { a.status = "The engine refused to open a page: ${field_str(err, "message")}" }
-            return
-        }
-        if v.get_view("result") is .Some(r) { a.answer(id, r) }
+    let session = field_str(v, "sessionId")
+    let front = a.front
+    if !session.is_empty() {
+        // About one page: handle it as that page's tab, then come back to the one on screen.
+        let i = a.find_tab({ t => t.session == session }) ?? return
+        a.enter(i)
+        if id > 0 { a.reply(id, v) } else if v.get_view("params") is .Some(p) { a.event(field_str(v, "method"), session, p) }
+        a.enter(front)
         return
     }
-    let method = field_str(v, "method")
-    if v.get_view("params") is .Some(p) { a.event(method, field_str(v, "sessionId"), p) }
+    if id == 0 { if v.get_view("params") is .Some(p) { a.event(field_str(v, "method"), "", p) }; return }
+    if a.find_tab({ t => t.create_id == id || t.attach_id == id }) is .Some(i) {
+        a.enter(i)
+        a.page_made(id, v)
+        a.enter(front)
+    } else if v.get_view("result") is .Some(r) {
+        // The tab was closed before its page came.
+        let target = field_str(r, "targetId")
+        if !target.is_empty() { a.close_page(target) }
+        a.reply(id, v)
+    }
+}
+
+/// The engine made the current tab's page, or gave access to it.
+fn App.page_made(mut a: App, id: u64, v: std.json.Value) {
+    let r = v.get_view("result") ?? {
+        let why = if v.get_view("error") is .Some(err) { field_str(err, "message") } else { "" }
+        a.p.loading = false
+        a.p.status = "The engine refused to open a page: $why"
+        return
+    }
+    if id == a.p.create_id { a.p.target = field_str(r, "targetId"); a.attach_page(); return }
+    a.p.session = field_str(r, "sessionId")
+    a.p.status = "Ready"
+    a.page_command("Page.enable", "{}")
+    a.start_media()
+    if a.at == a.front { a.start_pictures() } else { a.send_size(); a.rest(true) }
+    if !a.p.first_url.is_empty() {
+        let url = std.mem.replace(mut a.p.first_url, "")
+        a.navigate(url)
+    } else {
+        // A page that another one opened may have loaded before this.
+        a.p.loading = false
+        if !a.p.url.is_empty() { a.ask_history() }
+    }
+}
+
+fn App.reply(mut a: App, id: u64, v: std.json.Value) {
+    a.cookies_came(id, v)
+    if id == ID_STRIP { a.strip_came() }
+    if id == a.p.waiting && id != ID_SCROLL { a.p.waiting = 0 }
+    if v.get_view("error") is .Some(err) {
+        if id == ID_SCROLL { a.scroll_answer(0.0, 0.0) }
+        if id == ID_STRIP { a.p.scroll.strip = -1 }
+        if id == ID_NAVIGATE { a.p.loading = false; a.p.status = field_str(err, "message") }
+        return
+    }
+    if v.get_view("result") is .Some(r) { a.answer(id, r) }
 }
 
 fn App.answer(mut a: App, id: u64, r: std.json.Value) {
     match id {
-        ID_CREATE => {
-            a.target = field_str(r, "targetId")
-            let target = a.target.clone()
-            a.command(ID_ATTACH, "", "Target.attachToTarget", "{\"targetId\":${std.json.encode(target)},\"flatten\":true}")
-        }
-        ID_ATTACH => {
-            a.session = field_str(r, "sessionId")
-            a.status = "Ready"
-            a.page_command("Page.enable", "{}")
-            a.send_size()
-            a.page_command("Page.startScreencast", "{\"format\":\"jpeg\",\"quality\":90,\"maxFramesInFlight\":2}")
-            if !a.first_url.is_empty() {
-                let url = a.first_url.clone()
-                a.first_url = ""
-                a.navigate(url)
-            }
-        }
         ID_HISTORY => {
-            a.history_at = field_num(r, "currentIndex").to_i64()
-            if r.get_view("entries") is .Some(e) { if e is .List { items } { a.history_len = items.len().to_i64() } }
+            a.p.history_at = field_num(r, "currentIndex").to_i64()
+            if r.get_view("entries") is .Some(e) { if e is .List { items } {
+                a.p.history_len = items.len().to_i64()
+                a.p.history_first = if items.len() > 0 && field_str(items[0], "url") == "about:blank" { 1 } else { 0 }
+            } }
         }
         ID_NAVIGATE => {
             let why = field_str(r, "errorText")
-            if !why.is_empty() { a.loading = false; a.status = "Could not open ${a.url}: $why" }
+            if !why.is_empty() { a.p.loading = false; a.p.status = "Could not open ${a.p.url}: $why" }
         }
         ID_COPY => {
             if r.get_view("result") is .Some(x) {
                 let text = field_str(x, "value")
                 if !text.is_empty() { a.copied = .Some(text) }
             }
+        }
+        ID_SCROLL => {
+            let y: f32 = 0.0
+            let length: f32 = 0.0
+            if r.get_view("result") is .Some(x) {
+                if x.get_view("value") is .Some(both) {
+                    if both is .List { items } {
+                        if items.len() == 2 {
+                            y = (items[0].as_f64() ?? 0.0).to_f32()
+                            length = (items[1].as_f64() ?? 0.0).to_f32()
+                        }
+                    }
+                }
+            }
+            a.scroll_answer(y, length)
+        }
+        ID_STRIP => {
+            // -1 when the page changed while it was drawn.
+            a.p.scroll.data_strip = std.mem.replace(mut a.p.scroll.strip, -1)
+            a.p.scroll.data = if a.p.scroll.data_strip == -1 { "" } else { field_str(r, "data") }
         }
         _ => {}
     }
@@ -67,62 +120,73 @@ fn App.answer(mut a: App, id: u64, r: std.json.Value) {
 fn App.event(mut a: App, method: str, session: str, p: std.json.Value) {
     match method {
         "Page.screencastFrame" => {
-            if session != a.session { return }
-            a.frame = field_str(p, "data")
-            let n = field_num(p, "sessionId").to_u64()
-            a.page_command("Page.screencastFrameAck", "{\"sessionId\":$n}")
+            a.picture_came(field_num(p, "sessionId").to_u64())
+            if a.at != a.front { return }
+            a.p.frame = field_str(p, "data")
+            if p.get_view("metadata") is .Some(m) { a.frame_at(field_num(m, "scrollOffsetY").to_f32()) }
         }
         "Page.frameNavigated" => {
             if p.get_view("frame") is .Some(f) {
-                if session == a.session && field_str(f, "parentId").is_empty() {
+                if session == a.p.session && field_str(f, "parentId").is_empty() {
+                    a.new_page()
+                    a.p.pace = Pace { began_ms: a.now_ms, went_ms: a.now_ms, pictures: a.p.pace.pictures.clone() }
                     a.show_url(field_str(f, "url"))
                     a.ask_history()
                 }
             }
         }
+        "Runtime.bindingCalled" | "Runtime.executionContextDestroyed" | "Runtime.executionContextsCleared" => a.media_event(method, session, p)
         "Page.navigatedWithinDocument" => {
-            if session == a.session { a.show_url(field_str(p, "url")); a.ask_history() }
+            if session == a.p.session { a.show_url(field_str(p, "url")); a.ask_history() }
         }
-        "Page.frameStartedLoading" => if session == a.session { a.loading = true }
+        "Page.frameStartedLoading" => if session == a.p.session { a.p.loading = true }
         "Page.loadEventFired" | "Page.frameStoppedLoading" => {
-            if session == a.session && a.loading {
-                a.loading = false
-                a.status = "Done"
+            if session == a.p.session && a.p.loading {
+                a.p.loading = false
+                a.p.status = "Done"
+                if a.at != a.front { a.page_command("HeapProfiler.collectGarbage", "{}") }
+                a.p.scroll.stale_ms = a.now_ms
                 a.ask_history()
             }
         }
         "Target.targetCreated" | "Target.targetInfoChanged" => {
             if p.get_view("targetInfo") is .Some(t) { a.target_info(t) }
         }
+        "Target.targetDestroyed" => {
+            let id = field_str(p, "targetId")
+            if a.find_tab({ t => t.target == id }) is .Some(i) { a.close_tab(i, false) }
+        }
         "Target.targetCrashed" | "Inspector.targetCrashed" => {
-            a.loading = false
-            a.status = "This page crashed. Press Reload or open another address."
+            a.p.loading = false
+            a.p.status = "This page crashed. Press Reload or open another address."
         }
         _ => {}
     }
 }
 
 fn App.show_url(mut a: App, url: str) {
-    a.url = if url == "about:blank" { "" } else { url.clone() }
-    if !a.editing {
-        let shown = a.url.clone()
+    a.p.url = if url == "about:blank" { "" } else { url.clone() }
+    if !a.editing && a.at == a.front {
+        let shown = a.p.url.clone()
         a.address.set(shown)
     }
 }
 
 fn App.target_info(mut a: App, t: std.json.Value) {
-    if a.target.is_empty() { return }
     let id = field_str(t, "targetId")
-    if id == a.target { a.title = field_str(t, "title"); return }
-    // There are no tabs: a link that wants a new window opens in this one.
     let url = field_str(t, "url")
-    let ours = field_str(t, "openerId") == a.target
-    if ours && field_str(t, "type") == "page" && (url.starts_with("http://") || url.starts_with("https://")) {
-        a.next_id += 1
-        let n = a.next_id
-        a.command(n, "", "Target.closeTarget", "{\"targetId\":${std.json.encode(id)}}")
-        a.navigate(url)
+    if a.find_tab({ x => x.target == id }) is .Some(i) {
+        let front = a.front
+        a.enter(i)
+        a.p.title = field_str(t, "title")
+        if a.p.url.is_empty() && url.starts_with("http") { a.show_url(url) }
+        a.enter(front)
+        return
     }
+    // A link or script that wants a new window gets a tab.
+    let opener = field_str(t, "openerId")
+    if opener.is_empty() || field_str(t, "type") != "page" { return }
+    if a.find_tab({ x => x.target == opener }).is_some() { a.page_opened(id, if url.starts_with("http") { url } else { "" }) }
 }
 
 /// A port nobody is using right now.
@@ -158,8 +222,8 @@ const ENGINE_ENV: [str; 14] = [
 ]
 
 /// Start the engine on `port`. It ends with this program. The token keeps other
-/// programs and web pages on this computer from controlling it.
-pub fn start_engine(exe: str, port: u16, token: str) -> std.sys.IoChild needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+/// programs and web pages on this computer from controlling it. `aws`: AWS-LC encrypts connections.
+pub fn start_engine(exe: str, port: u16, token: str, aws: bool) -> std.sys.IoChild needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
     let cmd = std.sys.command(exe)
     for x in ["serve", "--cdp", "--port", "$port", "--allow-private-networks"] { cmd.args.push(x.clone()) }
     let env: Vec<str> = []
@@ -167,6 +231,7 @@ pub fn start_engine(exe: str, port: u16, token: str) -> std.sys.IoChild needs { 
         if std.sys.Env.var(name) is .Some(value) { env.push("$name=$value") }
     }
     env.push("BLOOD_BROWSER_TOKEN=$token")
+    env.push("BLOOD_BROWSER_TLS=${if aws { "aws-lc" } else { "builtin" }}")
     cmd.env = .Some(env)
     let opts = std.sys.SpawnOptions.piped()
     opts.stdin = std.sys.StdinMode.Null

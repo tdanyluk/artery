@@ -849,6 +849,6 @@ pub fn Page.present(mut p: Page) -> bool {
     // Pictures and fonts that only styles name are asked for once something would show them.
     if p.host.view.phase is .Interactive | .Complete { let _ = p.host.start_late_loads() }
     p.host.enter(back)
-    for d in resized { if p.open_heap(d) is .Some(h) { user_resized(mut p.runtimes[h.ix]); p.close_heap(h) } }
+    for d in resized { if p.open_events(d) is .Some(h) { user_resized(mut p.runtimes[h.ix]); p.close_heap(h) } }
     !resized.is_empty()
 }

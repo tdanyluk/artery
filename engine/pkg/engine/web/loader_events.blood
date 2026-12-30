@@ -26,10 +26,6 @@ pub fn Host.on_event(mut h: Host, move ev: net.Event) {
     if ev is .CookieBatch(cookies) { h.publish_cookie_batch(cookies); return }
     if ev is .EncodedSize { .. } | .WsHandshake { .. } { return }
     let id = event_id(ev)
-    if id == net.WIRE.raw {
-        if move ev is .WsMessage { bytes, .. } { h.tools.wire.push(move bytes) }
-        return
-    }
     if h.o.trace_turns {
         mark_input(mut h, id, ev)
         if ev is .Head { head, .. } && !head.timing.is_empty() { transport_turn(mut h, id, head) }

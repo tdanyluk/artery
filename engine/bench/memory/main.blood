@@ -167,7 +167,7 @@ priv fn visit(mut p: web.Page, a: [str], mut s: Sample) needs { std.sys.Fs } fai
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
         let a = std.os.args()
         if a.is_empty() { return 2 }
         let cfg = net.Config { clock_ms: 1735689600000.0 }

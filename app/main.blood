@@ -9,32 +9,59 @@ pub enum Msg {
     Back
     Forward
     Reload
+    Stop
+    Home
+    SetHome
+    NoHome
+    Encrypt { aws: bool }
+    Settings
+    ToggleMark
+    OpenMark { i: u64 }
+    RemoveMark { i: u64 }
+    NewTab
+    NextTab
+    PrevTab
+    ShowTab { i: u64 }
+    CloseTab { i: u64 }
+    CloseThis
     FocusAddress
     Page { event: ui.InputEvent }
 }
 
 pub fn draw(a: App, mut v: ui.View<Msg>) {
-    let t = ui.Theme.dark()
     let size = v.vp()
-    let root = v.style(ui.Style { bg: .Some(t.bg) })
-    let bar = v.style(ui.Style { bg: .Some(t.surface), pad: ui.Insets.xy(10.0, 8.0) })
-    let foot = v.style(ui.Style { bg: .Some(t.surface), pad: ui.Insets.xy(10.0, 3.0) })
-    let pad = ui.Insets.xy(8.0, 4.0)
-    let live = v.style(ui.Style { color: .Some(t.text), pad })
-    let off = v.style(ui.Style { color: .Some(t.subtle), pad })
-    let page_h = std.f32.max(0.0, size.h - TOOLBAR_H - STATUS_H)
+    let root = v.style(ui.Style { bg: .Some(rgb(C_FIELD)), color: .Some(rgb(C_TEXT)) })
+    let bar = v.style(ui.Style { bg: .Some(rgb(C_BAR)), pad: ui.Insets.xy(8.0, 7.0) })
+    let line = v.style(ui.Style { bg: .Some(rgb(if a.p.loading { C_RED } else { C_LINE })) })
+    let foot = v.style(ui.Style { bg: .Some(rgb(C_TITLE)), pad: ui.Insets.xy(12.0, 3.0) })
+    let small = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+    let field = field_style(mut v, a.editing)
+    let page_h = std.f32.max(0.0, size.h - a.top_h() - STATUS_H)
     v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
-        v.row("bar", ui.Box { h: .Fixed(TOOLBAR_H), gap: 6.0, align: .Center, style: bar }) { mut v =>
-            v.button_styled("back", "Back", if a.can_back() { live } else { off }, .Back)
-            v.button_styled("forward", "Forward", if a.can_forward() { live } else { off }, .Forward)
-            v.button("reload", "Reload", .Reload)
-            v.text_field("address", "Search or enter an address", a.address, ui.FieldSpec { w: .Fill, h: .Fixed(32.0) }, { move change => .Edit { change } })
-            v.button("go", "Go", .Go)
+        draw_tabs(a, mut v)
+        v.row("bar", ui.Box { h: .Fixed(TOOLBAR_H - 2.0), gap: 4.0, align: .Center, style: bar }) { mut v =>
+            icon_button(mut v, "back", "Back", .Back, a.can_back(), .Back)
+            icon_button(mut v, "forward", "Forward", .Forward, a.can_forward(), .Forward)
+            if a.p.loading { icon_button(mut v, "reload", "Stop", .Stop, true, .Stop) } else { icon_button(mut v, "reload", "Reload", .Reload, !a.p.url.is_empty(), .Reload) }
+            icon_button(mut v, "home", "Home", .Home, true, .Home)
+            v.on_right_click(.SetHome)
+            v.text_field("address", "Search or enter an address", a.address, ui.FieldSpec { w: .Fill, h: .Fixed(32.0), style: field }, { move change => .Edit { change } })
+            icon_button(mut v, "star", "Bookmark this page", .Star { full: a.settings.has(a.p.url) }, true, .ToggleMark)
+            icon_button(mut v, "settings", "Settings", .Settings, true, .Settings)
         }
-        if a.image.is_none() {
-            v.col("empty", ui.Box { h: .Fixed(page_h), align: .Center, justify: .Center }) { mut v =>
+        if !a.settings.marks.is_empty() { draw_marks(a, mut v, size.w) }
+        // Red while a page loads.
+        v.row("line", ui.Box { h: .Fixed(2.0), style: line }) { mut _v => }
+        if a.panel { draw_settings(a, mut v, page_h) } else if a.image.is_none() || a.p.scroll.pieces.is_empty() || a.p.url.is_empty() {
+            v.col("empty", ui.Box { h: .Fixed(page_h), gap: 6.0, align: .Center, justify: .Center }) { mut v =>
                 v.label("Artery")
-                v.label("Type an address above and press Enter.")
+                if a.p.url.is_empty() {
+                    v.label_styled("Type an address above and press Enter.", small)
+                    v.label_styled(if a.settings.home.is_empty() { "To choose a homepage, open it and right-click the icon." } else { "Your homepage: ${a.settings.home}" }, small)
+                    if a.settings.marks.is_empty() { v.label_styled("The star bookmarks a page. Right-click a bookmark to remove it.", small) }
+                    let rows = ((page_h - 120.0) / 32.0).to_u64()
+                    for i in 0..std.num.min(rows, a.settings.marks.len()) { draw_mark(a, mut v, i, 420.0, 56) }
+                }
             }
         } else {
             v.image("page", ui.Size { w: size.w, h: page_h }, a.image)
@@ -47,20 +74,27 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
             }
         }
         v.row("foot", ui.Box { h: .Fixed(STATUS_H), align: .Center, style: foot }) { mut v =>
-            v.label(if a.loading { "Loading ${a.url}" } else { a.status.clone() })
+            v.label_styled(if a.p.loading { "Loading ${a.p.url}" } else { a.p.status.clone() }, small)
         }
     }
     v.key(.Enter, ui.Mods {}, .Go)
     v.key(.Char { ch: 'l' }, ui.Mods { cmd: true }, .FocusAddress)
     v.key(.Char { ch: 'r' }, ui.Mods { cmd: true }, .Reload)
     v.key(.F { n: 5 }, ui.Mods {}, .Reload)
+    v.key(.Char { ch: 'd' }, ui.Mods { cmd: true }, .ToggleMark)
+    v.key(.Char { ch: 't' }, ui.Mods { cmd: true }, .NewTab)
+    v.key(.Char { ch: 'w' }, ui.Mods { cmd: true }, .CloseThis)
+    v.key(.Tab, ui.Mods { cmd: true }, .NextTab)
+    v.key(.Tab, ui.Mods { cmd: true, shift: true }, .PrevTab)
     v.key(.Left, ui.Mods { opt: true }, .Back)
     v.key(.Right, ui.Mods { opt: true }, .Forward)
 }
 
 pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    // Whatever leads to a page closes the settings.
+    if msg is .Go | .Back | .Forward | .Reload | .Home | .NewTab | .NextTab | .PrevTab | .ShowTab { .. } | .CloseTab { .. } | .CloseThis | .OpenMark { .. } { a.panel = false }
     match move msg {
-        .Edit { change } => { a.editing = true; let _ = a.address.apply_change(change) }
+        .Edit { change } => a.edit_address(change)
         .Go => {
             let url = to_url(a.address.value)
             if !url.is_empty() { a.navigate(url); cmds.focus(ui.key("root").child("page")) }
@@ -68,27 +102,96 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Back => a.go_history(-1)
         .Forward => a.go_history(1)
         .Reload => a.reload()
-        .FocusAddress => { a.address.select_all(); cmds.focus(ui.key("root").child("bar").child("address")) }
-        .Page { event } => { if event.kind is .Down { .. } { a.editing = false }; a.page_input(event) }
+        .Stop => a.stop()
+        .Home => a.go_home()
+        .SetHome => a.set_home()
+        .NoHome => { a.p.status = "Homepage removed"; a.changes.push(.Home { url: "" }) }
+        .Encrypt { aws } => a.changes.push(.Aws { on: aws })
+        .Settings => a.panel = !a.panel
+        .ToggleMark => a.toggle_mark()
+        .OpenMark { i } => if i < a.settings.marks.len() { let url = a.settings.marks[i].url.clone(); a.navigate(url) }
+        .RemoveMark { i } => if i < a.settings.marks.len() { let url = a.settings.marks[i].url.clone(); a.remove_mark(url) }
+        .NewTab => { a.new_tab(); cmds.focus(ui.key("root").child("bar").child("address")) }
+        .NextTab => a.step_tab(2)
+        .PrevTab => a.step_tab(0)
+        .ShowTab { i } => a.show_tab(i)
+        .CloseTab { i } => a.close_tab(i, true)
+        .CloseThis => { let i = a.front; a.close_tab(i, true) }
+        .FocusAddress => { cmds.focus(ui.key("root").child("bar").child("address")) }
+        .Page { event } => a.page_input(event)
     }
     move cmds
 }
 
-/// Decode the newest picture and hand it to the window. False if there was none.
-fn show_frame(mut a: App, mut sh: ui.Window) -> bool needs { ui.WindowHost } {
-    if a.frame.is_empty() { return false }
-    let data = std.mem.replace(mut a.frame, "")
-    let bytes: buf<u8> = std.buf.new<u8>()
-    let _ = std.enc.base64_decode(data, .Standard, mut bytes) catch { _ => return false }
-    let pic = image.decode(bytes.view_of(), image.Caps.default()) catch { _ => return false }
-    let id = sh.replace_image(a.image, pic.pixels.view_of(), pic.w.to_u64(), pic.h.to_u64())
-    if id.is_none() { return false }
-    a.image = id
-    true
+/// Take in the pictures that came. False if there were none. Strips are decoded by a thread of their own,
+/// so that sliding never waits for them.
+fn take_pictures(mut a: App, mut work: Option<std.sys.Thread<Decoded>>) -> bool needs { std.sys.Threads } {
+    let any = false
+    if !a.p.frame.is_empty() {
+        let data = std.mem.replace(mut a.p.frame, "")
+        if move decode(data) is .Some(pic) { any = a.take_frame(move pic) }
+        if any { a.p.packed = move data; a.p.packed_y = a.p.frame_y }
+    } else if a.take_blank() { any = true }
+    let ready = if work is .Some(t) { t.is_finished() } else { false }
+    if ready { if move std.mem.replace(mut work, .None) is .Some(t) { if a.take_strips(std.sys.Thread.join(move t)) { any = true } } }
+    if work.is_none() && !a.p.scroll.data.is_empty() {
+        let strip = a.p.scroll.data_strip
+        let at_ms = if strip == SMALL { a.p.scroll.small_ms } else { a.p.scroll.strip_ms }
+        let todo = Undecoded { data: std.mem.replace(mut a.p.scroll.data, ""), turn: a.p.scroll.turn, strip, at_ms, strip_px: a.page_h * a.scale }
+        match move std.sys.Thread.spawn(move todo, std.sys.Thread.Options {}, decode_strips) {
+            .Ok(t) => { if move std.mem.replace(mut work, .Some(move t)) is .Some(old) { let _ = std.sys.Thread.join(move old) } }
+            .Err(e) => { let std.sys.Thread.SpawnError { arg, .. } = move e; if a.take_strips(decode_strips(move arg)) { any = true } }
+        }
+    }
+    any
+}
+
+/// Put the visible part of the page in the window's picture.
+fn show_page(mut a: App, mut sh: ui.Window) needs { ui.WindowHost, Media } {
+    let n = a.p.scroll.pieces.len()
+    if n == 0 { return }
+    let w = (a.page_w * a.scale).round().to_u64()
+    let h = (a.page_h * a.scale).round().to_u64()
+    let id = a.image
+    // At rest the newest frame has it all.
+    let whole = a.p.scroll.pieces[n - 1].strip < 0 && (a.p.scroll.pieces[n - 1].y - a.p.scroll.shown).abs() < 0.5
+    if whole && !a.media_on_page() {
+        a.canvas = []
+        id = sh.replace_image(id, a.p.scroll.pieces[n - 1].pic.pixels.view_of(), a.p.scroll.pieces[n - 1].pic.w.to_u64(), a.p.scroll.pieces[n - 1].pic.h.to_u64())
+    } else {
+        a.compose(w, h)
+        a.draw_media(w, h)
+        id = sh.replace_image(id, a.canvas.view_of(), w, h)
+    }
+    if !id.is_none() { a.image = id }
+}
+
+/// Settings live next to the program, so the folder can be moved: `ARTERY_SETTINGS`, or `settings.json`.
+fn settings_path() -> str needs { std.sys.Env, std.sys.Process } {
+    if std.sys.Env.var("ARTERY_SETTINGS") is .Some(p) { return p }
+    let me = std.sys.Process.self_path() catch { _ => return "settings.json" }
+    let flavor = std.path.host_flavor()
+    std.path.join_in(flavor, std.path.parent_in(flavor, me) ?? ".", "settings.json")
+}
+
+/// `None` when the file is damaged.
+fn read_settings() -> Option<Settings> needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    settings_in(std.sys.Fs.read_text(settings_path()) catch { _ => "" })
+}
+
+/// Bring the file up to date and take over what it says then.
+fn save_changes(mut a: App) needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let changes = std.mem.replace(mut a.changes, [])
+    let s = read_settings() ?? { a.p.status = "Not saved: settings.json is damaged. Repair or delete it."; return }
+    for c in changes { s.apply(c) }
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(s.text())
+    std.sys.Fs.write(settings_path(), std.bytes.Bytes.into_vec(move bytes)) catch { _ => { a.p.status = "Not saved: settings.json can't be written."; return } }
+    a.settings = move s
 }
 
 fn show_title(a: App, sh: ui.Window) needs { ui.WindowHost } {
-    let _ = sh.set_title(if a.title.is_empty() { "Artery" } else { "${a.title} - Artery" })
+    let _ = sh.set_title(if a.p.title.is_empty() { "Artery" } else { "${a.p.title} - Artery" })
 }
 
 fn connect(port: u16, token: str) -> http.WsConn
@@ -106,7 +209,6 @@ fn exchange(mut a: App, mut conn: http.WsConn, wait_ns: u64) -> bool
     for text in std.mem.replace(mut a.outbox, []) {
         conn.send_text(text, std.sys.Clock.now() + 2_000 * MS) catch { _ => return false }
     }
-    a.last_is_move = false
     let until = std.sys.Clock.now() + wait_ns
     loop {
         let got = conn.next_event(until) catch {
@@ -138,57 +240,70 @@ fn tend(mut a: App, mut link: Link, move conn: Option<http.WsConn>) -> Option<ht
         if exchange(mut a, mut live, 4 * MS) { return .Some(move live) }
         http.WsConn.abort(move live)
         link.lost = true
-        a.loading = false
-        a.status = "The engine stopped. Close and reopen Artery."
+        a.p.loading = false
+        a.p.status = "The engine stopped. Close and reopen Artery."
         return .None
     }
     if link.lost { return .None }
     let fresh = connect(link.port, link.token) catch {
         _ => {
-            if std.sys.Clock.now() > link.give_up { link.lost = true; a.status = "The engine did not answer." }
+            if std.sys.Clock.now() > link.give_up { link.lost = true; a.p.status = "The engine did not answer." }
             return .None
         }
     }
     a.command(100, "", "Target.setDiscoverTargets", "{\"discover\":true}")
-    a.command(ID_CREATE, "", "Target.createTarget", "{\"url\":\"about:blank\"}")
+    a.create_page()
     .Some(move fresh)
 }
 
-fn run(first: str) -> u8 needs { ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
+fn run(first: str) -> u8 needs { std.sys.Threads, Caption, Media, Feeds, ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
     let sh = ui.Window.open(1200.0, 800.0, "Artery", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
     if !sh.is_open() { std.sys.Stdio.eprintln("artery: could not open a window"); return 2 }
     defer sh.close()
+    tint_title_bar()
     let a = App {}
-    if !first.is_empty() { a.navigate(to_url(first)) }
+    a.settings = read_settings() ?? Settings {}
+    // Pages must not guess the name their players listen to. Without one there is no sound or video.
+    a.media_name = random_token() catch { _ => "" }
+    defer end_media()
+    let start = if first.is_empty() { a.settings.home.clone() } else { to_url(first) }
+    if !start.is_empty() { a.navigate(start) }
 
     let exe = engine_path()
     // Without a secret token the engine must not run at all.
     let token = random_token() catch { _ => "" }
     let port = free_port() catch { _ => 0u16 }
-    let child: Option<std.sys.IoChild> = if token.is_empty() || port == 0 { .None } else { try { .Some(start_engine(exe, port, token)?) } catch { _ => .None } }
+    let child: Option<std.sys.IoChild> = if token.is_empty() || port == 0 { .None } else { try { .Some(start_engine(exe, port, token, a.settings.aws)?) } catch { _ => .None } }
     defer { if move child is .Some(c) { std.sys.IoChild.abort(move c) } }
-    if child.is_none() { a.status = "Could not start the engine at $exe" }
+    if child.is_none() { a.p.status = "Could not start the engine at $exe" }
     let conn: Option<http.WsConn> = .None
     let link = Link { port, token, lost: child.is_none(), give_up: std.sys.Clock.now() + 20_000 * MS }
 
     let w = ui.Scene.open<Msg>(64, 1200.0, 800.0)
     let ev = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
     let text = ui.OutlineText {}
+    let work: Option<std.sys.Thread<Decoded>> = .None
     let title = ""
     let status = ""
     let open = true
+    let last = std.sys.Clock.now()
     while open {
         open = {
             let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 32u64)
             sh.poll_inputs_with(4u64, mut into, mut w, mut a, text, draw, on)
         }
-        if !open { break }
+        if !open || a.quit { break }
+
+        let box = ui.key("root").child("bar").child("address")
+        a.address_focus(w.focused() == box, w.pressed() == box)
 
         let vp = w.vp()
         let scale = (sh.window_display() ?? ui.DisplayMetrics.zero()).scale * sh.ui_scale()
-        a.resize(vp.w, vp.h - TOOLBAR_H - STATUS_H, if scale > 0.0 { scale } else { 1.0 })
+        a.resize(vp.w, vp.h - a.top_h() - STATUS_H, if scale > 0.0 { scale } else { 1.0 })
 
+        a.pump(std.sys.Clock.now() / MS)
         conn = tend(mut a, mut link, move conn)
+        let played = a.tend_media()
 
         if a.want_paste {
             a.want_paste = false
@@ -196,17 +311,25 @@ fn run(first: str) -> u8 needs { ui.WindowHost, std.sys.Host, http.HostLookup, t
         }
         if std.mem.replace(mut a.copied, .None) is .Some(s) { let _ = sh.clipboard_write(s) }
 
-        let line = "${a.loading}|${a.status}|${a.url}|${a.address.rev}|${a.history_at}/${a.history_len}"
-        if show_frame(mut a, mut sh) || line != status { status = line; w.invalidate() }
-        if a.title != title { title = a.title.clone(); show_title(a, sh) }
+        let line = "${a.p.loading}|${a.p.status}|${a.p.url}|${a.address.rev}:${a.address.selection.anchor}:${a.address.selection.caret}|${a.p.history_at}/${a.p.history_len}|${a.front}/${a.tabs.len()}|${a.p.title}|${a.settings.home}|${a.settings.marks.len()}|${a.settings.aws}|${a.panel}"
+        let came = take_pictures(mut a, mut work)
+        let tick = std.sys.Clock.now()
+        let slid = a.slide(std.f32.min(50.0, (tick - last).to_f32() / 1_000_000.0))
+        last = tick
+        let again = std.mem.replace(mut a.redraw, false)
+        if came || slid || again || played { show_page(mut a, mut sh) }
+        if !a.changes.is_empty() { save_changes(mut a) }
+        if came || slid || again || played || line != status { status = line; w.invalidate() }
+        if a.p.title != title { title = a.p.title.clone(); show_title(a, sh) }
 
         let kind = w.step_host_with(a, mut sh, draw)
         if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut w, kind, w.wants_frame()) }
     }
+    if move work is .Some(t) { let _ = std.sys.Thread.join(move t) }
     if move conn is .Some(c) { http.WsConn.abort(move c) }
     0
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, http.DnsLookup, tls.Disabled } { run(std.sys.Env.arg(1) ?? "") }
+    provide { Caption, Media, Feeds, std.sys.Host, std.sys.Threads.Live, ui.WindowHost, http.DnsLookup, tls.Disabled } { run(std.sys.Env.arg(0) ?? "") }
 }

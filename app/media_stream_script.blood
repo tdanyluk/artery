@@ -1,0 +1,220 @@
+/// MediaSource for pages that fetch a video themselves and hand it over in pieces, as YouTube does. This is a part of
+/// the script in media_script.blood and uses what that defines. The pieces go to the window (media_feed.h), which says
+/// when it has taken them apart and which moments it has.
+namespace artery
+
+pub const MEDIA_STREAM_SCRIPT: str = r#"
+  const TYPE = /^\s*(?:video|audio)\/(?:mp4|webm)\s*(?:;\s*codecs\s*=\s*(?:"([^"]*)"|([^\s;"]*)))?/i;
+  const KNOWN = /^(avc[13]\.|mp4a\.(40|67)|vp0?[89]|opus|vorbis|flac|mp3)/i;
+  const playable = type => { const m = TYPE.exec(type); return !!m && (m[1] || m[2] || '').split(',').every(c => !c.trim() || KNOWN.test(c.trim())); };
+  const FED = 40, SLICE = 1 << 19, ROOM = [80e6, 12e6];
+  const homes = new Map(), sources = new WeakMap(), buffers = new WeakMap(), KEY = {};
+  const later = (target, ...types) => queueMicrotask(() => { for (const t of types) target.dispatchEvent(new Event(t)); });
+  const wrong = text => oops('InvalidStateError', text);
+
+  // The onupdateend of a class and its kind.
+  function handlers(C, names) {
+    for (const n of names) {
+      const set = new WeakMap();
+      Object.defineProperty(C.prototype, 'on' + n, {
+        get() { return set.get(this)?.f ?? null; },
+        set(f) {
+          const old = set.get(this);
+          if (old) this.removeEventListener(n, old.run);
+          set.delete(this);
+          if (typeof f !== 'function') return;
+          const it = { f, run: e => f.call(this, e) };
+          set.set(this, it);
+          this.addEventListener(n, it.run);
+        }, enumerable: true, configurable: true });
+    }
+  }
+
+  // How long a file's head is, so that it can be sent again after abort(). 0 when it isn't all here yet.
+  function headLength(b) {
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    if (v.getUint32(0) === 0x1A45DFA3) {
+      for (let i = 4; i + 4 <= b.length; i++) if (b[i] === 0x1F && v.getUint32(i) === 0x1F43B675) return i;
+      return 0;
+    }
+    for (let at = 0; at + 8 <= b.length;) {
+      const size = v.getUint32(at), type = v.getUint32(at + 4);
+      if (size < 8) return 0;
+      at += size;
+      if (type === 0x6D6F6F76) return at <= b.length ? at : 0;   // moov
+    }
+    return 0;
+  }
+  const isHead = b => b.length > 7 && (b[0] === 0x1A && b[1] === 0x45 && b[2] === 0xDF && b[3] === 0xA3 || String.fromCharCode(...b.subarray(4, 8)) === 'ftyp');
+  // WebM's head has no end of its own: what has come so far is it when nothing but a cluster can follow.
+  function learn(b, bytes) {
+    if (isHead(bytes)) { b.head = null; b.start = bytes.slice(0, 1 << 18); }
+    else if (b.start && b.start.length < 1 << 18) { const all = new Uint8Array(b.start.length + bytes.length); all.set(b.start); all.set(bytes, b.start.length); b.start = all; }
+    if (!b.start) return;
+    const n = headLength(b.start) || (b.start[0] === 0x1A && bytes[0] === 0x1F ? b.start.length - bytes.length : 0);
+    if (n) { b.head = b.start.slice(0, n); b.start = null; }
+  }
+
+  function send(b, bytes, fresh, ticket) {
+    for (let at = 0; at < bytes.length; at += SLICE) {
+      const last = at + SLICE >= bytes.length;
+      say(b.ms.s, 'feed', { i: b.i, fresh: fresh && at === 0, ticket: last ? ticket : 0, offset: b.offset, data: bytes.subarray(at, at + SLICE).toBase64() });
+    }
+  }
+  const need = b => { if (!b.ms || !b.ms.s) throw wrong('This SourceBuffer has been removed from its MediaSource.'); if (b.updating) throw wrong('This SourceBuffer is still processing.'); };
+  function begin(b) { b.updating = true; later(b.it, 'updatestart'); return b.ticket = b.ticket % 1e9 + 1; }
+  function done(b, ...types) { b.updating = false; later(b.it, ...types, 'updateend'); }
+  function reopen(ms) { if (ms.state === 'ended') { ms.state = 'open'; later(ms.it, 'sourceopen'); } }
+
+  class SourceBuffer extends EventTarget {
+    constructor(key, ms, i, type) {
+      if (key !== KEY) throw new TypeError('Illegal constructor');
+      super();
+      buffers.set(this, { it: this, ms, i, type, updating: false, offset: 0, ranges: [], bytes: 0, ticket: 0, from: 0, to: Infinity, mode: 'segments', head: null, start: null, cut: true });
+    }
+    get updating() { return buffers.get(this).updating; }
+    get buffered() { const b = buffers.get(this); if (!b.ms) throw wrong('This SourceBuffer has been removed.'); return spans(b.ranges); }
+    get timestampOffset() { return buffers.get(this).offset; }
+    set timestampOffset(v) { const b = buffers.get(this); need(b); b.offset = +v; }
+    get mode() { return buffers.get(this).mode; }
+    set mode(v) { const b = buffers.get(this); need(b); if (v === 'segments' || v === 'sequence') b.mode = v; }
+    get appendWindowStart() { return buffers.get(this).from; }
+    set appendWindowStart(v) { buffers.get(this).from = +v; }
+    get appendWindowEnd() { return buffers.get(this).to; }
+    set appendWindowEnd(v) { buffers.get(this).to = +v; }
+    get audioTracks() { return []; }
+    get videoTracks() { return []; }
+    get textTracks() { return []; }
+    appendBuffer(data) {
+      const b = buffers.get(this);
+      need(b);
+      const bytes = ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice() : new Uint8Array(data).slice();
+      if (b.bytes + bytes.length > ROOM[/^\s*audio/i.test(b.type) ? 1 : 0]) throw oops('QuotaExceededError', 'The SourceBuffer is full, and cannot free space to append additional buffers.');
+      reopen(b.ms);
+      const ticket = begin(b);
+      if (!bytes.length) return void queueMicrotask(() => done(b, 'update'));
+      const head = isHead(bytes);
+      learn(b, bytes);
+      if (b.cut && !head && b.head) send(b, b.head, true, 0);
+      b.cut = false;
+      send(b, bytes, head, ticket);
+    }
+    abort() {
+      const b = buffers.get(this);
+      if (!b.ms || b.ms.state !== 'open') throw wrong('The MediaSource is not open.');
+      if (b.updating) { b.ticket++; done(b, 'abort'); }
+      b.cut = true; b.start = null; b.from = 0; b.to = Infinity;
+    }
+    remove(from, to) {
+      const b = buffers.get(this);
+      need(b);
+      if (!(from >= 0) || !(to > from)) throw new TypeError('The range is empty.');
+      reopen(b.ms);
+      say(b.ms.s, 'cut', { i: b.i, ticket: begin(b), from, to: Math.min(to, 1e9) });
+    }
+    changeType(type) { const b = buffers.get(this); need(b); if (!playable(type)) throw oops('NotSupportedError', 'The type is not supported.'); b.type = type; b.cut = true; b.head = null; }
+  }
+  class SourceBufferList extends EventTarget {
+    constructor(key) { if (key !== KEY) throw new TypeError('Illegal constructor'); super(); Object.defineProperty(this, 'length', { value: 0, writable: true }); }
+    [Symbol.iterator]() { return Array.prototype[Symbol.iterator].call(this); }
+  }
+  const fill = (list, all) => { for (let i = 0; i < list.length; i++) delete list[i]; all.forEach((b, i) => list[i] = b); list.length = all.length; };
+
+  class MediaSource extends EventTarget {
+    constructor() { super(); sources.set(this, { it: this, s: null, state: 'closed', dur: NaN, all: [], count: 0, list: new SourceBufferList(KEY), active: new SourceBufferList(KEY) }); }
+    static isTypeSupported(type) { return playable(String(type)); }
+    static get canConstructInDedicatedWorker() { return false; }
+    get readyState() { return sources.get(this).state; }
+    get sourceBuffers() { return sources.get(this).list; }
+    get activeSourceBuffers() { return sources.get(this).active; }
+    get duration() { const ms = sources.get(this); return ms.state === 'closed' ? NaN : ms.dur; }
+    set duration(v) {
+      const ms = sources.get(this);
+      if (ms.state !== 'open' || ms.all.some(b => b.updating)) throw wrong('The duration cannot change now.');
+      if (!((v = +v) >= 0)) throw new TypeError('The duration is not valid.');
+      if (v !== ms.dur) lasts(ms, v);
+    }
+    addSourceBuffer(type) {
+      const ms = sources.get(this);
+      if (!playable(String(type))) throw oops('NotSupportedError', `The type provided ('${type}') is unsupported.`);
+      if (ms.state !== 'open') throw wrong('The MediaSource is not open.');
+      if (ms.count > 3) throw oops('QuotaExceededError', 'This MediaSource has reached the limit of SourceBuffer objects it can handle.');
+      const it = new SourceBuffer(KEY, ms, ms.count++, String(type));
+      ms.all.push(buffers.get(it));
+      for (const l of [ms.list, ms.active]) { fill(l, ms.all.map(b => b.it)); later(l, 'addsourcebuffer'); }
+      say(ms.s, 'add', { value: ms.count - 1 });
+      return it;
+    }
+    removeSourceBuffer(it) {
+      const ms = sources.get(this), b = buffers.get(it);
+      if (!b || b.ms !== ms) throw oops('NotFoundError', 'The SourceBuffer is not of this MediaSource.');
+      say(ms.s, 'cut', { i: b.i, ticket: ++b.ticket, from: 0, to: 1e9 });
+      b.ms = null; b.updating = false;
+      ms.all = ms.all.filter(x => x !== b);
+      for (const l of [ms.list, ms.active]) { fill(l, ms.all.map(x => x.it)); later(l, 'removesourcebuffer'); }
+    }
+    endOfStream(why) {
+      const ms = sources.get(this);
+      if (ms.state !== 'open' || ms.all.some(b => b.updating)) throw wrong('The MediaSource cannot end now.');
+      ms.state = 'ended';
+      later(this, 'sourceended');
+      if (why) { const s = ms.s; s.rest = []; return void queueMicrotask(() => failed(s)); }
+      const end = Math.max(0, ...ms.all.map(b => b.ranges.length ? b.ranges.at(-1)[1] : 0));
+      if (end) lasts(ms, end);
+      say(ms.s, 'end');
+    }
+    setLiveSeekableRange() {}
+    clearLiveSeekableRange() {}
+  }
+  function lasts(ms, v) { ms.dur = v; if (ms.s) say(ms.s, 'last', { value: v === Infinity ? -2 : v }); }
+  handlers(SourceBuffer, ['updatestart', 'update', 'updateend', 'error', 'abort']);
+  handlers(SourceBufferList, ['addsourcebuffer', 'removesourcebuffer']);
+  handlers(MediaSource, ['sourceopen', 'sourceended', 'sourceclose']);
+  for (const C of [MediaSource, SourceBuffer, SourceBufferList]) Object.defineProperty(window, C.name, { value: C, writable: true, enumerable: false, configurable: true });
+
+  // The element has begun to play this source, and has let go of it.
+  function attach(s, ms) { ms.s = s; s.ms = ms; ms.state = 'open'; ms.dur = NaN; later(ms.it, 'sourceopen'); }
+  function detach(s) {
+    const ms = s.ms;
+    s.ms = null; ms.s = null; ms.state = 'closed';
+    for (const b of ms.all) { b.ms = null; b.updating = false; }
+    ms.all = []; ms.count = 0; fill(ms.list, []); fill(ms.active, []);
+    later(ms.it, 'sourceclose');
+  }
+  // The window has done what ticket `t` asked for.
+  function fed(s, i, ranges, t, bytes, broken) {
+    const b = s.ms && s.ms.all.find(x => x.i === i);
+    if (!b) return;
+    b.ranges = ranges; b.bytes = bytes;
+    if (broken) { done(b, 'error'); s.rest = []; return failed(s); }
+    if (b.updating && t === b.ticket) done(b, 'update');
+  }
+  // What all of them have.
+  const shared = ms => ms.all.map(b => b.ranges).reduce((a, b) => {
+    const out = [];
+    for (const [x, y] of a) for (const [u, v] of b) if (Math.max(x, u) < Math.min(y, v)) out.push([Math.max(x, u), Math.min(y, v)]);
+    return out;
+  }, ms.all.length ? [[0, Infinity]] : []);
+
+  const make = URL.createObjectURL;
+  URL.createObjectURL = function createObjectURL(o) {
+    if (!(o instanceof MediaSource)) return make.call(URL, o);
+    const url = make.call(URL, new Blob([]));
+    homes.set(url, sources.get(o));
+    return url;
+  };
+  const given = new WeakMap(), srcObject = Object.getOwnPropertyDescriptor(proto, 'srcObject');
+  Object.defineProperty(proto, 'srcObject', { get() { return given.get(this) ?? srcObject?.get.call(this) ?? null; }, set(o) {
+    if (o instanceof MediaSource) { given.set(this, o); this.src = URL.createObjectURL(o); return; }
+    given.delete(this);
+    srcObject?.set.call(this, o);
+  }, enumerable: true, configurable: true });
+  const canPlay = proto.canPlayType;
+  proto.canPlayType = function canPlayType(type) { return TYPE.test(type) ? playable(type) ? /codecs/i.test(type) ? 'probably' : 'maybe' : '' : canPlay.call(this, type); };
+  // H.264 takes the least work here.
+  const able = navigator.mediaCapabilities;
+  if (able) able.decodingInfo = async function decodingInfo(c) {
+    const types = [c.video?.contentType, c.audio?.contentType].filter(Boolean), supported = types.every(playable);
+    return { supported, smooth: supported && !(c.video?.width * c.video?.height > 2100000), powerEfficient: supported && !/vp0?9/i.test(types[0]), configuration: c, keySystemAccess: null };
+  };
+"#

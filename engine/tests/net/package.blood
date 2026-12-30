@@ -4,6 +4,7 @@ Package {
     caps: [.Clock, .Fs, .Net, .Process, .Env, .Random, .Scheduler, .Stdio]
     deps: [
         Dep { name: "net" }
+        Dep { name: "awstls", allow_ffi: true }
         Dep { name: "netio", caps: [.Clock, .Fs, .Net, .Process, .Env, .Random, .Scheduler] }
     ]
 }

@@ -107,6 +107,12 @@ priv fn run_keep(mut c: Cdp, mut p: web.Page, session: u32, id: i64, how: Give, 
     let got = run_got(mut p.runtimes[h.ix], code, how, await_it, c.exceptions, mut made, mut b)
     p.runtimes[h.ix].host.tools.asked = false
     if p.runtimes[h.ix].terminated { c.damaged = true }
+    if p.runtimes[h.ix].host.tools.cut {
+        // The page is on its way elsewhere.
+        p.close_heap(h)
+        c.keep(b, doc, how.ctx, how.group, session)
+        fail cdp_fail("Execution was terminated")
+    }
     if how.limit > 0 {
         let late = p.runtimes[h.ix].terminated
         // Jobs it left behind, and everything later, run free of the limit.
@@ -117,7 +123,7 @@ priv fn run_keep(mut c: Cdp, mut p: web.Page, session: u32, id: i64, how: Give, 
             fail cdp_fail("Execution was terminated")
         }
     }
-    p.close_heap(h)
+    p.close_heap(h, true)
     c.keep(b, doc, how.ctx, how.group, session)
     match got {
         .Json(t) => .Some(t.clone())

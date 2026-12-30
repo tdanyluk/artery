@@ -38,6 +38,7 @@ pub fn Host.request_frame(mut h: Host, ms: f64) {
     if h.scheduler.virtual_ns == 0 && ms <= 0.0 && h.scheduler.frames.lookup(doc) is .Some(last) && last.1 > FRAME_NS / 2 {
         at = std.num.max(at,last.0 + std.num.min(last.1 * 4,250_000_000))
     }
+    if h.tools.resting { at = t + PARKED_NS }
     for a in h.scheduler.alarms { if a.doc == doc && a.kind is .Animation && a.at <= at { return } }
     h.scheduler.alarms.retain { a => !(a.doc == doc && a.kind is .Animation && a.handle == FRAME_ONLY) }
     h.scheduler.alarms.push(Alarm { doc, kind: .Animation, handle: FRAME_ONLY, at, rank: if at < t { t } else { 0 }, interval: 0 })

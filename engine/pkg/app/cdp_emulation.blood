@@ -25,7 +25,7 @@ priv fn emulation_command(mut c: Cdp, mut p: web.Page, session: u32, method: str
             }
             p.host.tools.orientation_angle = j_num(turn, "angle", 0.0).to_u16()
             if old != p.host.tools.orientation_angle && c.frames[0].seen.commit {
-                if p.open_heap(p.top) is .Some(h) { web.user_turned(mut p.runtimes[h.ix]); p.close_heap(h) }
+                if p.open_events(p.top) is .Some(h) { web.user_turned(mut p.runtimes[h.ix]); p.close_heap(h) }
             }
             c.override_size = true
             resize(mut c, mut p, if w == 0.0 { c.config.width.to_f32() } else { w.to_f32() }, if h == 0.0 { c.config.height.to_f32() } else { h.to_f32() }, if k <= 0.0 { 1.0 } else { k.to_f32() })
@@ -124,7 +124,7 @@ priv fn emulation_command(mut c: Cdp, mut p: web.Page, session: u32, method: str
             if state != p.host.platform.idle_state {
                 p.host.platform.idle_state = state
                 for i in 0..c.frames.len() {
-                    if c.frames[i].live && p.open_heap(c.frames[i].doc) is .Some(h) {
+                    if c.frames[i].live && p.open_events(c.frames[i].doc) is .Some(h) {
                         web.idle_update(mut p.runtimes[h.ix])
                         p.close_heap(h)
                     }
@@ -165,7 +165,7 @@ priv fn resize(mut c: Cdp, mut p: web.Page, w: f32, h: f32, scale: f32) {
     p.host.view.phone_dirty = true
     media_changed(mut c, mut p)
     c.emit(.Page, "Page.frameResized", "{}")
-    if p.open_heap(p.top) is .Some(h) {
+    if p.open_events(p.top) is .Some(h) {
         web.user_resized(mut p.runtimes[h.ix])
         p.close_heap(h)
     }
@@ -204,7 +204,7 @@ priv fn set_online(mut c: Cdp, mut p: web.Page, on: bool) {
     p.host.tools.offline = !on
     for i in 0..c.frames.len() {
         if !c.frames[i].live { continue }
-        if p.open_heap(c.frames[i].doc) is .Some(h) {
+        if p.open_events(c.frames[i].doc) is .Some(h) {
             let _ = web.fire_event(mut p.runtimes[h.ix], web.WINDOW, if on { "online" } else { "offline" }, false, false, false)
             p.close_heap(h)
         }

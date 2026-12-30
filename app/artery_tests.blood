@@ -3,8 +3,8 @@ namespace artery
 
 fn ready() -> App {
     let a = App {}
-    a.target = "T1"
-    a.session = "S1"
+    a.p.target = "T1"
+    a.p.session = "S1"
     a
 }
 
@@ -24,13 +24,17 @@ test "typed text becomes an address or a search" {
     assert to_url("javascript:alert(1)").starts_with("https://duckduckgo.com/")
 }
 
+/// Answer the newest command.
+fn answer(mut a: App, result: str) { let id = a.next_id; a.receive("{\"id\":$id,\"result\":$result}") }
+
 test "the engine's answers open the first page" {
     let a = App {}
     a.navigate("https://example.com")
     assert a.outbox.is_empty()
-    a.receive("{\"id\":1,\"result\":{\"targetId\":\"T1\"}}")
-    assert a.outbox[0].contains("Target.attachToTarget")
-    a.receive("{\"id\":2,\"result\":{\"sessionId\":\"S1\"}}")
+    a.create_page()
+    answer(mut a, "{\"targetId\":\"T1\"}")
+    assert a.outbox[1].contains("Target.attachToTarget")
+    answer(mut a, "{\"sessionId\":\"S1\"}")
     let all = std.text.join(a.outbox, "\n")
     assert all.contains("Page.startScreencast")
     assert all.contains("\"url\":\"https://example.com\"")
@@ -43,38 +47,211 @@ test "a navigation updates the address unless it is being edited" {
     a.editing = true
     a.receive("{\"method\":\"Page.frameNavigated\",\"sessionId\":\"S1\",\"params\":{\"frame\":{\"id\":\"F\",\"url\":\"https://b.test/\"}}}")
     assert a.address.value == "https://a.test/"
-    assert a.url == "https://b.test/"
+    assert a.p.url == "https://b.test/"
     // An inner frame is not the page.
     a.receive("{\"method\":\"Page.frameNavigated\",\"sessionId\":\"S1\",\"params\":{\"frame\":{\"id\":\"G\",\"parentId\":\"F\",\"url\":\"https://ad.test/\"}}}")
-    assert a.url == "https://b.test/"
+    assert a.p.url == "https://b.test/"
 }
 
 test "history decides what Back and Forward do" {
     let a = ready()
-    a.receive("{\"id\":3,\"result\":{\"currentIndex\":1,\"entries\":[{\"id\":0},{\"id\":1}]}}")
+    a.receive("{\"id\":3,\"sessionId\":\"S1\",\"result\":{\"currentIndex\":2,\"entries\":[{\"id\":0,\"url\":\"about:blank\"},{\"id\":1},{\"id\":2}]}}")
     assert a.can_back() && !a.can_forward()
     a.go_history(1)
     assert a.outbox.is_empty()
     a.go_history(-1)
-    assert a.outbox[0].contains("\"entryId\":0")
+    assert a.outbox[0].contains("\"entryId\":1")
 }
 
 test "every picture is acknowledged" {
     let a = ready()
     a.receive("{\"method\":\"Page.screencastFrame\",\"sessionId\":\"S1\",\"params\":{\"data\":\"QUJD\",\"sessionId\":7}}")
-    assert a.frame == "QUJD"
+    assert a.p.frame == "QUJD"
     assert a.outbox[0].contains("Page.screencastFrameAck") && a.outbox[0].contains("\"sessionId\":7")
 }
 
-test "only the newest mouse move is sent" {
+test "only the newest mouse move is sent, and one at a time" {
     let a = ready()
+    a.p.scroll.fresh = false
+    a.p.scroll.length = 100.0
     a.page_input(event(.Move, ui.Mods {}))
     a.page_input(event(.Move, ui.Mods {}))
+    a.pump(1_000)
+    a.page_input(event(.Move, ui.Mods {}))
+    a.pump(1_010)
     assert a.outbox.len() == 1
-    a.page_input(event(.Down { button: .Left, clicks: 1 }, ui.Mods {}))
+    // The engine answered, so the next one may go.
+    let id = a.p.waiting
+    a.receive("{\"id\":$id,\"sessionId\":\"S1\",\"result\":{}}")
+    a.pump(1_020)
+    assert a.outbox.len() == 2
+    // A click doesn't wait for answers, but comes after the movement before it.
     a.page_input(event(.Move, ui.Mods {}))
-    assert a.outbox.len() == 3
-    assert a.outbox[1].contains("mousePressed") && a.outbox[2].contains("\"buttons\":1")
+    a.page_input(event(.Down { button: .Left, clicks: 1 }, ui.Mods {}))
+    assert a.outbox.len() == 4
+    assert a.outbox[2].contains("mouseMoved") && a.outbox[3].contains("mousePressed") && a.outbox[3].contains("\"buttons\":1")
+}
+
+fn long_page() -> App {
+    let a = ready()
+    a.page_w = 10.0
+    a.page_h = 100.0
+    a.now_ms = 1_000
+    a.start_page(0.0)
+    a.p.scroll.asks = 1
+    a.scroll_answer(0.0, 1000.0)
+    a.outbox.clear()
+    a
+}
+
+fn piece(y: f32, strip: i64) -> Piece { Piece { y, h: 100.0, strip, at_ms: 5_000, pic: image.Image { w: 10, h: 100, pixels: Vec.filled(4000, 7u8) } } }
+
+fn wheel(mut a: App, dy: f32) { a.page_input(event(.Wheel { dx: 0.0, dy, precise: false }, ui.Mods {})) }
+
+test "the wheel moves the picture at once and the engine's answer corrects it" {
+    let a = long_page()
+    wheel(mut a, 60.0)
+    wheel(mut a, 60.0)
+    assert a.p.scroll.target == 120.0
+    assert a.slide(16.0) && a.p.scroll.shown > 0.0 && a.p.scroll.shown < 120.0
+    a.pump(1_010)
+    // Two turns of the wheel are one message, followed by the question where the page is.
+    assert a.outbox.len() == 2 && a.outbox[0].contains("\"deltaY\":120")
+    a.receive("{\"id\":6,\"sessionId\":\"S1\",\"result\":{\"result\":{\"value\":[110,1000]}}}")
+    assert a.p.scroll.target == 110.0
+    // The end of the page stops it.
+    wheel(mut a, 5000.0)
+    assert a.p.scroll.target == 900.0
+}
+
+test "a wheel the page keeps for itself stops the sliding" {
+    let a = long_page()
+    wheel(mut a, 60.0)
+    a.pump(1_010)
+    a.receive("{\"id\":6,\"sessionId\":\"S1\",\"result\":{\"result\":{\"value\":[0,1000]}}}")
+    assert a.p.scroll.target == 0.0 && !a.slides()
+    wheel(mut a, 60.0)
+    assert a.p.scroll.target == 0.0
+}
+
+test "a click while the picture slides lands on what was clicked" {
+    let a = long_page()
+    wheel(mut a, 60.0)
+    a.p.scroll.shown = 30.0
+    a.page_input(event(.Down { button: .Left, clicks: 1 }, ui.Mods {}))
+    let n = a.outbox.len()
+    assert a.outbox[0].contains("mouseWheel") && a.outbox[n - 1].contains("mousePressed")
+    // The engine will be at 60, the window shows 30, so the thing at 20 is at -10 there: the edge.
+    assert a.outbox[n - 1].contains("\"y\":0")
+}
+
+test "strips are drawn ahead, several at once, away from the engine's own window" {
+    let a = long_page()
+    a.keep(piece(0.0, -1))
+    // The small picture of the whole page comes first.
+    a.p.scroll.frames_seen = a.p.scroll.frames
+    a.pump(1_500)
+    assert a.outbox[0].contains("captureScreenshot") && a.outbox[0].contains("\"height\":1000")
+    assert a.next_strips() == (1, 2)
+    a.keep(piece(200.0, 2))
+    assert a.next_strips() == (1, 1)
+    for k in 1i64..10 { a.keep(piece(k.to_f32() * 100.0, k)) }
+    assert a.next_strips() == (0, 0)
+    // The newest frame stays on top.
+    assert a.p.scroll.pieces[a.p.scroll.pieces.len() - 1].strip == -1
+    a.new_page()
+    assert a.next_strips() == (0, 0)
+}
+
+fn nines(n: u64) -> Vec<image.Image> {
+    let out: Vec<image.Image> = []
+    for _ in 0..n { out.push(image.Image { w: 10, h: 100, pixels: Vec.filled(4000, 9u8) }) }
+    out
+}
+
+test "strips of an earlier page are dropped" {
+    let a = long_page()
+    a.keep(piece(0.0, -1))
+    let turn = a.p.scroll.turn
+    assert a.take_strips(Decoded { turn, strip: 3, at_ms: 5_000, pics: nines(2) })
+    assert a.covers(300.0) && a.covers(400.0) && !a.covers(450.0)
+    a.new_page()
+    a.start_page(0.0)
+    a.p.scroll.length = 1000.0
+    a.keep(piece(0.0, -1))
+    assert !a.take_strips(Decoded { turn, strip: 3, at_ms: 5_000, pics: nines(2) })
+    assert !a.covers(300.0)
+}
+
+test "only so many strips are kept, the ones ahead first" {
+    let a = long_page()
+    a.p.scroll.length = 100_000.0
+    a.keep(piece(0.0, -1))
+    let room = a.room()
+    a.p.scroll.target = 10_000.0
+    a.p.scroll.shown = 10_000.0
+    for k in 60i64..180 { a.keep(piece(k.to_f32() * 100.0, k)) }
+    let n = 0i64
+    for p in a.p.scroll.pieces { if p.strip >= 0 { n += 1 } }
+    assert n <= room + 1
+    assert a.covers(10_000.0) && a.covers(10_000.0 + (room / 2).to_f32() * 100.0) && !a.covers(6_000.0)
+}
+
+test "the small picture fills in where nothing else is" {
+    let a = long_page()
+    a.keep(piece(0.0, -1))
+    let _ = a.take_strips(Decoded { turn: a.p.scroll.turn, strip: SMALL, at_ms: 5_000, pics: [image.Image { w: 5, h: 500, pixels: Vec.filled(10_000, 3u8) }] })
+    a.p.scroll.shown = 50.0
+    a.compose(10, 100)
+    assert a.canvas[49 * 40] == 7u8 && a.canvas[50 * 40] == 3u8 && a.canvas[99 * 40 + 36] == 3u8
+}
+
+fn picture(shows: bool) -> image.Image {
+    let pic = image.Image { w: 10, h: 100, pixels: Vec.filled(4000, 255u8) }
+    if shows { pic.pixels[2000] = 0u8 }
+    pic
+}
+
+test "the old page stays until the new one shows something" {
+    let a = long_page()
+    a.take_frame(picture(true))
+    let was = a.p.scroll.pieces[0].at_ms
+    a.new_page()
+    a.p.loading = true
+    a.now_ms = 2_000
+    assert !a.take_frame(picture(false)) && !a.take_blank()
+    assert a.p.scroll.fresh && a.p.scroll.pieces[0].at_ms == was
+    assert a.take_frame(picture(true)) && !a.p.scroll.fresh
+    assert a.p.scroll.pieces.len() == 1 && a.p.scroll.pieces[0].at_ms == 2_000
+    assert !a.take_blank()
+}
+
+test "a page that is really empty is shown once it has loaded, or took too long" {
+    for loaded in [true, false] {
+        let a = long_page()
+        a.take_frame(picture(true))
+        a.new_page()
+        a.p.loading = !loaded
+        a.p.scroll.stale_ms = 1_900
+        a.now_ms = 2_000
+        assert !a.take_frame(picture(false)) && !a.take_blank()
+        a.now_ms = if loaded { 2_600 } else { 12_100 }
+        assert a.take_blank() && !a.p.scroll.fresh && a.p.blank.is_empty()
+    }
+}
+
+test "pictures join without gaps" {
+    let a = long_page()
+    a.keep(piece(0.0, -1))
+    assert a.covers(0.0) && !a.covers(50.0)
+    a.keep(piece(100.0, 1))
+    assert a.covers(50.0) && !a.covers(150.0)
+    a.p.scroll.shown = 150.0
+    a.compose(10, 100)
+    assert a.canvas[0] == 7u8 && a.canvas[49 * 40] == 7u8 && a.canvas[50 * 40] == 255u8
+    a.p.scroll.shown = 50.0
+    a.compose(10, 100)
+    assert a.canvas[99 * 40 + 39] == 7u8
 }
 
 test "typing, keys and shortcuts" {
@@ -91,24 +268,127 @@ test "typing, keys and shortcuts" {
     assert !is_window_key(.Char { ch: 'l' }, ui.Mods {})
 }
 
-test "a link that wants a new window opens in this one" {
+test "a link that wants a new window opens in a tab" {
     let a = ready()
+    a.p.url = "https://example.com/"
     a.receive("{\"method\":\"Target.targetInfoChanged\",\"params\":{\"targetInfo\":{\"targetId\":\"T2\",\"openerId\":\"T1\",\"type\":\"page\",\"url\":\"https://pop.test/\"}}}")
-    assert a.outbox[0].contains("Target.closeTarget")
-    assert a.url == "https://pop.test/"
+    assert a.tabs.len() == 2 && a.front == 1 && a.p.url == "https://pop.test/"
+    answer(mut a, "{\"sessionId\":\"S2\"}")
+    assert a.p.session == "S2"
+    // Hearing about it again changes only its name.
+    a.receive("{\"method\":\"Target.targetInfoChanged\",\"params\":{\"targetInfo\":{\"targetId\":\"T2\",\"openerId\":\"T1\",\"type\":\"page\",\"title\":\"Pop\",\"url\":\"https://pop.test/\"}}}")
+    assert a.tabs.len() == 2 && a.tab_name(1) == "Pop"
+    // A window from a page that isn't ours is ignored.
+    a.receive("{\"method\":\"Target.targetCreated\",\"params\":{\"targetInfo\":{\"targetId\":\"T9\",\"openerId\":\"T8\",\"type\":\"page\",\"url\":\"https://x.test/\"}}}")
+    assert a.tabs.len() == 2
+}
+
+test "each tab keeps its own page" {
+    let a = ready()
+    a.p.url = "https://one.test/"
+    a.new_tab()
+    answer(mut a, "{\"targetId\":\"T2\"}")
+    answer(mut a, "{\"sessionId\":\"S2\"}")
+    assert a.front == 1 && a.address.value == ""
+    a.navigate("https://two.test/")
+    // News about the tab in the background goes to that tab and leaves the address alone.
+    a.receive("{\"method\":\"Page.frameNavigated\",\"sessionId\":\"S1\",\"params\":{\"frame\":{\"url\":\"https://one.test/next\"}}}")
+    assert a.address.value == "https://two.test/" && a.p.url == "https://two.test/"
+    a.show_tab(0)
+    assert a.p.session == "S1" && a.address.value == "https://one.test/next"
+    // Closing the tab on screen shows its neighbour.
+    a.close_tab(0, true)
+    assert a.tabs.len() == 1 && a.front == 0 && a.at == 0 && a.p.session == "S2" && !a.quit
+    a.close_tab(0, true)
+    assert a.quit
+}
+
+test "a tab closed before its page came doesn't leave the page behind" {
+    let a = ready()
+    a.new_tab()
+    let id = a.next_id
+    a.close_tab(1, true)
+    a.outbox.clear()
+    a.receive("{\"id\":$id,\"result\":{\"targetId\":\"T2\"}}")
+    assert a.outbox[0].contains("Target.closeTarget") && a.outbox[0].contains("T2")
+}
+
+/// What the main loop does with changes, without the file.
+fn save(mut a: App) { for c in std.mem.replace(mut a.changes, []) { a.settings.apply(c) } }
+
+test "the homepage and bookmarks are remembered" {
+    let a = ready()
+    a.p.url = "https://example.com/caf\u{e9}"
+    a.p.title = "A \"quoted\" caf\u{e9}"
+    a.set_home()
+    a.toggle_mark()
+    save(mut a)
+    a.p.url = "https://other.test/"
+    a.toggle_mark()
+    save(mut a)
+    let back = settings_in(a.settings.text()) ?? Settings {}
+    assert back.home == "https://example.com/caf\u{e9}" && back.marks.len() == 2
+    assert back.marks[0].title == "A \"quoted\" caf\u{e9}" && back.has("https://other.test/")
+    a.go_home()
+    assert a.p.url == back.home
+    // The star of a bookmarked page takes the bookmark away.
+    a.toggle_mark()
+    save(mut a)
+    assert a.settings.marks.len() == 1 && !a.settings.has(back.home)
+}
+
+test "a damaged settings file is not taken for an empty one" {
+    assert settings_in("junk").is_none() && settings_in("").is_some()
+    let s = settings_in("{\"home\":\"javascript:alert(1)\",\"bookmarks\":[{\"url\":\"file:///c:/\"},{\"url\":\"https://a.test/\",\"title\":\"A\"}]}") ?? Settings {}
+    assert s.home == "" && s.marks.len() == 1 && s.aws
+    s.apply(.Aws { on: false })
+    assert !(settings_in(s.text()) ?? Settings {}).aws
 }
 
 test "the toolbar works without a real window" {
     let a = ready()
     let w = ui.Scene.open<Msg>(64, 1200.0, 800.0)
     let sh = ui.FakeShell {}
+    a.p.url = "https://example.com"
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
-    a.address.set("example.com")
-    w.input_with(mut a, .Activate { id: ui.key("root").child("bar").child("go") }, draw, on)
-    assert a.url == "https://example.com"
+    w.input_with(mut a, .Activate { id: ui.key("root").child("bar").child("reload") }, draw, on)
+    assert a.p.loading && a.outbox[0].contains("Page.reload")
+}
+
+test "clicking the address selects it, and leaving puts it back" {
+    let a = ready()
+    a.p.url = "https://example.com/"
+    a.address.set("https://example.com/")
+    a.address_focus(true, true)
+    a.address_focus(true, true)
+    assert a.address.selection.start() == 20
+    a.address_focus(true, false)
+    assert a.editing && a.address.selection.start() == 0 && a.address.selection.end() == 20
+    a.address.set("half typed")
+    a.address_focus(false, false)
+    assert !a.editing && a.address.value == "https://example.com/"
 }
 
 test "the engine is found next to the program, wherever it was started from" {
     let p = engine_beside(.Windows, "C:\\Apps\\Artery.exe", "blood-browser.exe")
     assert p == "C:\\Apps\\engine\\blood-browser.exe"
+}
+
+test "after a slow picture a page that is starting gets a rest, unless it is touched" {
+    let a = ready()
+    a.now_ms = 10_000
+    a.p.loading = true
+    a.p.pace.went_ms = 9_400
+    a.picture_came(7)
+    assert a.outbox.is_empty()
+    a.now_ms = 10_500
+    a.next_picture()
+    assert a.outbox.is_empty()
+    a.now_ms = 10_700
+    a.next_picture()
+    assert a.outbox[0].contains("\"sessionId\":7")
+    a.now_ms = 11_700
+    a.touch()
+    a.picture_came(8)
+    assert a.outbox[1].contains("\"sessionId\":8")
 }

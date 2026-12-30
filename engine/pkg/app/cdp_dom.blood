@@ -504,7 +504,7 @@ priv fn dom_command(mut c: Cdp, mut p: web.Page, session: u32, method: str, v: s
         }
         "DOM.focus" => {
             let a = node_param(c, mut p, v)?
-            if p.open_heap(a.doc) is .Some(h) { web.user_focus(mut p.runtimes[h.ix], a.node); p.close_heap(h) }
+            if p.open_events(a.doc) is .Some(h) { web.user_focus(mut p.runtimes[h.ix], a.node); p.close_heap(h) }
         }
         "DOM.getNodeForLocation" => {
             let x = j_num(v, "x", 0.0).to_f32()

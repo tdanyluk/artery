@@ -16,7 +16,7 @@ priv fn reusable_policy(a:Config,b:Config) -> bool {
 /// The loop serializes this command after every old request. Nothing that
 /// could generate a page event may survive. In particular do not carry a
 /// connecting socket, WebSocket, proxy tunnel or partially read HTTP body.
-priv fn park_page(mut io:Io, ticket:u64) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+priv fn park_page(mut io:Io, ticket:u64) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let save = ticket != 0 && reusable_policy(io.config,io.config) && io.groups.len() < 512
     for i in 0..io.conns.len_linear() {
         if !io.conns[i].live { continue }
@@ -52,7 +52,7 @@ priv fn park_page(mut io:Io, ticket:u64) needs { std.sys.Net, std.sys.Poll, std.
 }
 
 priv fn begin_page(mut io:Io,id:ReqId,previous:u64,move config:Config)
-    needs { std.sys.Net,std.sys.Poll,std.sys.Random,std.sys.Fs } {
+    needs { std.sys.Net,std.sys.Poll,std.sys.Random,std.sys.Fs, awstls.Native } {
     // A long-lived worker must see system trust changes. Expire the transport too:
     // a resumed session or an idle connection could otherwise skip verification.
     let expired = !io.roots.is_empty() && !io.roots_insecure &&
@@ -63,7 +63,7 @@ priv fn begin_page(mut io:Io,id:ReqId,previous:u64,move config:Config)
     if !hit {
         io.cache = Cache.new(config.cache_bytes,config.cache_dir)
         if !io.roots.is_empty() && (expired || io.roots_insecure != config.insecure || io.roots_custom_ca || !config.ca_files.is_empty()) {
-            io.roots.clear()
+            io.drop_roots()
         }
     }
     // Worker paths are captured from its environment once, before fork.
@@ -72,6 +72,8 @@ priv fn begin_page(mut io:Io,id:ReqId,previous:u64,move config:Config)
     config.font_config = io.config.font_config.clone()
     config.profile_dir = io.config.profile_dir.clone()
     config.font_dirs = io.config.font_dirs.clone()
+    config.tls = io.config.tls.clone()
+    if config.ca_files.is_empty() { config.ca_files = io.config.ca_files.clone() }
     io.config = move config
     let seed = io.random32()
     let bytes:Vec<u8> = [if hit {1u8} else {0u8}]

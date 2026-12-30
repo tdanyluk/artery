@@ -429,7 +429,7 @@ priv fn script_start(mut c: Cdp, mut p: web.Page, s: u32, id: i64, deadline: u64
     p.runtimes[h.ix].host.tools.asked = false
     let late = p.runtimes[h.ix].terminated
     p.runtimes[h.ix].set_deadline(0)
-    p.close_heap(h)
+    p.close_heap(h, true)
     if late { fail script_timeout() }
     match result { .Ok(r) => r.clone(), .Err(e) => fail wd_error(e.code, e.message) }
 }
@@ -447,7 +447,7 @@ priv fn script_check(mut c: Cdp, mut p: web.Page) {
         let h = open_context(c,mut p,w.mode.world) ?? continue
         let promise = p.runtimes[h.ix].rooted(w.root)
         let state = p.runtimes[h.ix].hidden(promise, 0).bits
-        if state == 0 && std.perf.now_ns() < w.deadline { p.close_heap(h); continue }
+        if state == 0 && std.perf.now_ns() < w.deadline { p.close_heap(h, true); continue }
         let _ = try c.driver.scripts.swap_remove(n)
         let x = p.runtimes[h.ix].hidden(promise, 1)
         p.runtimes[h.ix].unroot(w.root)
@@ -464,6 +464,6 @@ priv fn script_check(mut c: Cdp, mut p: web.Page) {
                 .Err(e) => control_fail(mut c, w.s, w.id, e)
             } }
         }
-        p.close_heap(h)
+        p.close_heap(h, true)
     }
 }

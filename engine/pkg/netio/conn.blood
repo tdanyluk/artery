@@ -114,7 +114,7 @@ priv fn via_for(cfg: net.Config, host: str, port: u16, secure: bool, tunnel: boo
 
 /// Open a connection for a group, or for a WebSocket when `ws` is not `NONE`.
 pub fn Io.conn_open(mut io: Io, group: u32, host: str, port: u16, secure: bool, ws: u32) -> u32
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let via = via_for(io.config, host, port, secure, secure || ws != NONE)
     // Tunnels and SOCKS may resolve both target and proxy, even if the
     // target itself is an address. Initialize before either lookup.
@@ -187,7 +187,7 @@ priv fn Io.dial_port(io: Io, ci: u32) -> u16 {
     io.conns[ci.to_u64()].port
 }
 
-priv fn Io.conn_ask(mut io: Io, ci: u32, host: str) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+priv fn Io.conn_ask(mut io: Io, ci: u32, host: str) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     match io.dns.answer(host, io.now) {
         .Known(a) => io.conn_resolved(ci, a)
         .Missing => io.conn_resolved(ci, [])
@@ -203,7 +203,7 @@ priv fn Io.conn_ask(mut io: Io, ci: u32, host: str) needs { std.sys.Net, std.sys
     }
 }
 
-pub fn Io.conn_resolved(mut io: Io, ci: u32, addrs: Vec<std.sys.IpAddr>) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+pub fn Io.conn_resolved(mut io: Io, ci: u32, addrs: Vec<std.sys.IpAddr>) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let c = ci.to_u64()
     io.conns[c].resolved_ns = io.now
     io.conns[c].asking = ""
@@ -239,7 +239,7 @@ pub fn Io.conn_resolved(mut io: Io, ci: u32, addrs: Vec<std.sys.IpAddr>) needs {
 }
 
 /// Start the next address, if there is one. Fails the connection when none is left.
-priv fn Io.conn_dial(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+priv fn Io.conn_dial(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let c = ci.to_u64()
     let port = io.dial_port(ci)
     while io.conns[c].next_addr < io.conns[c].addrs.len() && io.conns[c].dials.len_linear() < 64 {
@@ -271,7 +271,7 @@ priv fn Io.conn_dial(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std
 }
 
 pub fn Io.conn_event(mut io: Io, ci: u32, attempt: u32, gen: u32, readable: bool, writable: bool)
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots, std.sys.Process } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots, std.sys.Process, awstls.Native } {
     let c = ci.to_u64()
     if c >= io.conns.len_linear() || !io.conns[c].live || io.conns[c].gen != gen { return }
     if attempt.to_u64() != MAIN_ATTEMPT {
@@ -297,7 +297,7 @@ pub fn Io.conn_event(mut io: Io, ci: u32, attempt: u32, gen: u32, readable: bool
 
 /// One dial won.
 priv fn Io.conn_connected(mut io: Io, ci: u32, move fd: std.os.Fd, known: bool)
-    needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+    needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let c = ci.to_u64()
     io.conns[c].connected_ns = io.now
     let token = conn_token(ci, io.conns[c].gen, MAIN_ATTEMPT)
@@ -328,13 +328,65 @@ priv fn Io.conn_drop_dials(mut io: Io, c: u64) needs { std.sys.Net, std.sys.Poll
 }
 
 /// The system's certificates and the caller's, read when the first connection needs them.
-pub fn Io.load_roots(mut io: Io) needs { std.sys.Fs, std.sys.TlsRoots } {
+pub fn Io.load_roots(mut io: Io) needs { std.sys.Fs, std.sys.TlsRoots, awstls.Native } {
     if !io.roots.is_empty() { return }
-    let store = if io.config.insecure { tls.TrustStore.new() } else { io.read_roots() }
     io.roots_loaded = io.unix
     io.roots_insecure = io.config.insecure
     io.roots_custom_ca = !io.config.ca_files.is_empty()
-    io.roots.push(tls12.Client.new(move store, tls12.Options { insecure: io.config.insecure }))
+    let client = TlsClient {}
+    let choice = tls_choice(io.config.tls)
+    if choice == "builtin" {
+        let store = if io.config.insecure { tls.TrustStore.new() } else { io.read_roots() }
+        client.own.push(tls12.Client.new(move store, tls12.Options { insecure: io.config.insecure }))
+    } else if choice == "aws-lc" {
+        client.aws = awstls.Native.client(if io.config.insecure { 1u32 } else { 0u32 })
+        if client.aws == 0 { client.broken = AWS_BROKEN } else if !io.config.insecure && !io.aws_roots(client.aws) { client.broken = AWS_ROOTS }
+    } else { client.broken = "BLOOD_BROWSER_TLS must be aws-lc or builtin, so nothing can be encrypted." }
+    io.roots.push(move client)
+}
+
+/// The system's trusted certificates may have changed. Connections go on as they are.
+pub fn Io.refresh_roots(mut io: Io) needs { std.sys.Fs, std.sys.TlsRoots, awstls.Native } {
+    if io.roots.is_empty() || io.config.insecure { return }
+    if !io.roots[0].own.is_empty() {
+        let store = io.read_roots()
+        io.roots[0].own[0].replace_roots(move store)
+        return
+    }
+    let client = io.roots[0].aws
+    if client == 0 { return }
+    let ok = io.aws_roots(client)
+    io.roots[0].broken = if ok { "" } else { AWS_ROOTS }
+}
+
+pub fn Io.drop_roots(mut io: Io) needs { awstls.Native } {
+    while move (try io.roots.pop()) is .Ok(client) { client.release() }
+}
+
+/// As `read_roots`, for AWS-LC. What the system distrusts goes in first. `false` when that failed, for then
+/// nobody may be trusted.
+priv fn Io.aws_roots(io: Io, client: u64) -> bool needs { std.sys.Fs, std.sys.TlsRoots, awstls.Native } {
+    if awstls.Native.roots(client) != 1 || !aws_system_roots(client) { return false }
+    for path in io.config.ca_files.clone() {
+        for der in pem_certificates(std.sys.Fs.read(path) ?? []) { let _ = awstls.Native.anchor(client, der.view_of(), 0) }
+    }
+    true
+}
+
+priv fn aws_system_roots(client: u64) -> bool needs { std.sys.TlsRoots, awstls.Native } {
+    // Without a store of the system's there is nobody to trust, which each handshake then says.
+    let source = std.sys.TlsRoots.system_roots() ?? return true
+    match source {
+        std.sys.RootSource.Pem { bytes } => {
+            for der in pem_certificates(bytes.view_of()) { let _ = awstls.Native.anchor(client, der.view_of(), 0) }
+        }
+        std.sys.RootSource.Der { certs, ca_only, denied } => {
+            for der in denied { if awstls.Native.deny(client, der.view_of()) != 1 { return false } }
+            let only = if ca_only { 1u32 } else { 0u32 }
+            for der in certs { let _ = awstls.Native.anchor(client, der.view_of(), only) }
+        }
+    }
+    true
 }
 
 pub fn Io.read_roots(io: Io) -> tls.TrustStore needs { std.sys.Fs, std.sys.TlsRoots } {
@@ -361,7 +413,7 @@ pub fn pem_certificates(pem: [u8]) -> Vec<Vec<u8>> {
 }
 
 priv fn Io.conn_start_tls(mut io: Io, ci: u32, host: str, alpn: Vec<str>, outer: bool) -> bool
-    needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+    needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let c = ci.to_u64()
     let seed = io.random32()
     let o = TlsOptions { host: bare_host(host), alpn: alpn.clone(), seed, now: io.unix }
@@ -382,7 +434,7 @@ priv fn Io.conn_start_tls(mut io: Io, ci: u32, host: str, alpn: Vec<str>, outer:
 }
 
 /// Talk to the proxy, or go straight on when there is nothing to say to it.
-priv fn Io.conn_proxy(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+priv fn Io.conn_proxy(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let c = ci.to_u64()
     let .Some(p) = io.conn_route(ci) else { io.conn_secure(ci); return }
     match io.conns[c].via {
@@ -409,7 +461,7 @@ priv fn Io.conn_proxy(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, st
 }
 
 /// The path to the server is open: start TLS if it speaks it.
-priv fn Io.conn_secure(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+priv fn Io.conn_secure(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let c = ci.to_u64()
     if !io.conns[c].secure { io.conn_ready(ci); return }
     io.conns[c].stage = .Tls
@@ -432,7 +484,7 @@ priv fn socks_error(code: u8) -> str {
     }
 }
 
-priv fn Io.socks_connect(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+priv fn Io.socks_connect(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let c = ci.to_u64()
     let m = std.bytes.Bytes.new()
     m.push_bytes(b"\x05\x01\x00")
@@ -456,7 +508,7 @@ priv fn Io.socks_connect(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll,
 
 /// Use what has arrived in `mid`, stage by stage.
 priv fn Io.conn_advance(mut io: Io, ci: u32)
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots, std.sys.Process } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots, std.sys.Process, awstls.Native } {
     let c = ci.to_u64()
     let gen = io.conns[c].gen
     while io.conns[c].live && io.conns[c].gen == gen {
@@ -548,7 +600,7 @@ priv fn Io.conn_advance(mut io: Io, ci: u32)
 }
 
 /// Give records to the inner layer. `false` once the connection has failed.
-priv fn Io.conn_open_records(mut io: Io, ci: u32, input: [u8]) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Process } {
+priv fn Io.conn_open_records(mut io: Io, ci: u32, input: [u8]) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Process, awstls.Native } {
     let c = ci.to_u64()
     let out = std.bytes.Bytes.new()
     let r = try io.conns[c].inner[0].feed(mut io.roots[0], input, mut io.conns[c].rx, mut out)
@@ -563,7 +615,7 @@ priv fn Io.conn_open_records(mut io: Io, ci: u32, input: [u8]) -> bool needs { s
 }
 
 priv fn Io.conn_tls_failed(mut io: Io, ci: u32, e: TlsError)
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Process } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Process, awstls.Native } {
     // An AIA URL can point at a root. Give Windows a chance before waiting on that URL.
     // If it fails, this chain is already recorded, so the retry can fetch an intermediate.
     if std.os.target() is .Windows && io.config.windows_roots && io.check_root(ci, e.untrusted_chain) { return }
@@ -572,12 +624,12 @@ priv fn Io.conn_tls_failed(mut io: Io, ci: u32, e: TlsError)
 }
 
 /// Queue bytes under the inner layer: proxy talk and the inner layer's own records.
-priv fn Io.conn_put_outer(mut io: Io, c: u64, data: [u8]) {
+priv fn Io.conn_put_outer(mut io: Io, c: u64, data: [u8]) needs { awstls.Native } {
     if io.conns[c].outer.is_empty() { io.conns[c].tx.push_bytes(data) } else { io.conns[c].outer[0].seal(data, mut io.conns[c].tx) }
 }
 
 /// Queue bytes of the application protocol.
-pub fn Io.conn_put(mut io: Io, c: u64, data: [u8]) {
+pub fn Io.conn_put(mut io: Io, c: u64, data: [u8]) needs { awstls.Native } {
     if data.len() == 0 { return }
     if io.conns[c].inner.is_empty() { io.conn_put_outer(c, data); return }
     if io.conns[c].outer.is_empty() { io.conns[c].inner[0].seal(data, mut io.conns[c].tx); return }
@@ -609,7 +661,7 @@ pub fn Io.conn_send(mut io: Io, c: u64) -> bool needs { std.sys.Net, std.sys.Pol
 }
 
 /// As `conn_send`, failing the connection when its socket is dead. `false` then.
-pub fn Io.conn_flush(mut io: Io, ci: u32) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+pub fn Io.conn_flush(mut io: Io, ci: u32) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let c = ci.to_u64()
     if io.conn_send(c) { return true }
     // The answer may have come before the socket died: a server may refuse an upload early.
@@ -624,7 +676,7 @@ pub fn Io.conn_flush(mut io: Io, ci: u32) -> bool needs { std.sys.Net, std.sys.P
 }
 
 priv fn Io.conn_read(mut io: Io, ci: u32)
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots, std.sys.Process } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots, std.sys.Process, awstls.Native } {
     let c = ci.to_u64()
     let gen = io.conns[c].gen
     let total: u64 = 0
@@ -659,7 +711,7 @@ priv fn Io.conn_read(mut io: Io, ci: u32)
 }
 
 /// The peer will send nothing more.
-priv fn Io.conn_eof(mut io: Io, ci: u32, why: str) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots, std.sys.Process } {
+priv fn Io.conn_eof(mut io: Io, ci: u32, why: str) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots, std.sys.Process, awstls.Native } {
     let c = ci.to_u64()
     match io.conns[c].stage {
         .Ready => io.wire_eof(ci, why)
@@ -669,7 +721,7 @@ priv fn Io.conn_eof(mut io: Io, ci: u32, why: str) needs { std.sys.Fs, std.sys.N
 }
 
 /// Close a connection. Its jobs must be gone already.
-pub fn Io.conn_shut(mut io: Io, ci: u32, polite: bool) needs { std.sys.Net, std.sys.Poll } {
+pub fn Io.conn_shut(mut io: Io, ci: u32, polite: bool) needs { std.sys.Net, std.sys.Poll, awstls.Native } {
     let c = ci.to_u64()
     if !io.conns[c].live { return }
     io.conn_drop_dials(c)
@@ -681,8 +733,8 @@ pub fn Io.conn_shut(mut io: Io, ci: u32, polite: bool) needs { std.sys.Net, std.
         let _ = try std.sys.Poll.deregister_fd(mut io.poller, f.borrow())
         std.sys.Net.close_quiet(move f)
     }
-    io.conns[c].outer = []
-    io.conns[c].inner = []
+    while move (try io.conns[c].outer.pop()) is .Ok(t) { t.release() }
+    while move (try io.conns[c].inner.pop()) is .Ok(t) { t.release() }
     io.conns[c].h2 = []
     io.conns[c].streams = []
     io.conns[c].rx = std.bytes.Bytes.new()
@@ -704,7 +756,7 @@ pub fn Io.conn_shut(mut io: Io, ci: u32, polite: bool) needs { std.sys.Net, std.
 }
 
 /// Something went wrong with a connection: its jobs are retried where that is safe, or failed.
-pub fn Io.conn_fail(mut io: Io, ci: u32, kind: net.ErrorKind, message: str) needs { std.sys.Net, std.sys.Poll } {
+pub fn Io.conn_fail(mut io: Io, ci: u32, kind: net.ErrorKind, message: str) needs { std.sys.Net, std.sys.Poll, awstls.Native } {
     let c = ci.to_u64()
     if !io.conns[c].live { return }
     let was_ready = io.conns[c].stage == .Ready
@@ -735,7 +787,7 @@ pub fn Io.conn_fail(mut io: Io, ci: u32, kind: net.ErrorKind, message: str) need
     io.touch(g)
 }
 
-pub fn Io.conn_tick(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+pub fn Io.conn_tick(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let c = ci.to_u64()
     if !io.conns[c].live { return }
     if io.conns[c].continue_ns != 0 {
@@ -771,7 +823,7 @@ priv fn write_packet(fd: Vec<std.os.Fd>, tx: std.bytes.Bytes, at:u64) -> u64 nee
 
 /// This is called only while speaking to the configured proxy, never on a
 /// response inside the tunnel. A server cannot manufacture a proxy prompt.
-pub fn Io.proxy_challenge(mut io: Io, ci: u32, headers: Vec<Header>) needs { std.sys.Net, std.sys.Poll } {
+pub fn Io.proxy_challenge(mut io: Io, ci: u32, headers: Vec<Header>) needs { std.sys.Net, std.sys.Poll, awstls.Native } {
     for h in headers {
         if h.name == "proxy-authenticate" && std.text.eq_ignore_ascii_case(h.value[..h.value.find(" ") ?? h.value.len()], "basic") {
             io.conn_fail(ci, .ProxyAuth, h.value)

@@ -1,0 +1,52 @@
+namespace net
+
+priv fn aws_client(roots: bool) -> TlsClient needs { awstls.Native } {
+    let c = TlsClient { aws: awstls.Native.client(0) }
+    if roots && c.aws != 0 { let _ = awstls.Native.roots(c.aws) }
+    c
+}
+
+test "the choice of TLS code is what was asked for, and AWS-LC is the default only where it is built in" {
+    assert tls_choice("builtin") == "builtin" && tls_choice("aws-lc") == "aws-lc" && tls_choice("AWS") == "AWS"
+    assert tls_choice("") == (if std.os.target() is .Windows { "aws-lc" } else { "builtin" })
+}
+
+test "a client that could not start fails every connection and does not turn to the other code" {
+    provide { std.sys.Host, awstls.Native } {
+        for choice in ["nonsense", "aws-lc "] {
+            let broken = TlsClient { broken: "no $choice" }
+            let out = std.bytes.Bytes.new()
+            let r = try Tls.client(TlsOptions { host: "example.com", seed: [1u8; 32], now: 1_700_000_000 }, mut broken, mut out)
+            assert r is .Err(e) && e.kind == .Tls && e.message == "no $choice"
+            assert out.is_empty()
+        }
+        assert tls_words("nonsense").contains("must be aws-lc or builtin")
+        assert tls_words("builtin").starts_with("builtin")
+    }
+}
+
+test "AWS-LC says hello, takes no answer in plain HTTP and says why" {
+    provide { awstls.Native } {
+        let client = aws_client(true)
+        // Not built in on this system.
+        if client.aws == 0 { return }
+        let out = std.bytes.Bytes.new()
+        let plain = std.bytes.Bytes.new()
+        let t = Tls.client(TlsOptions { host: "example.com", alpn: ["h2", "http/1.1"], seed: [1u8; 32], now: 1_700_000_000 }, mut client, mut out)?
+        assert t.step == .Shaking && out.len() > 100 && out.byte(0) == 22
+        out.clear()
+        let r = try t.feed(mut client, b"HTTP/1.1 400 Bad Request\r\n\r\n", mut plain, mut out)
+        assert r is .Err(e) && e.kind == .Tls && e.message.contains("AWS-LC")
+        assert plain.is_empty() && t.step == .Closed
+        t.release()
+        client.release()
+    }
+}
+
+test "a refused chain is told as the built-in code tells it" {
+    let e = tls12.explain_refusal(.UnknownIssuer, 0, b"", "example.com", 1_700_000_000)
+    assert e.kind.is_certificate() && !e.message.is_empty()
+    let cut = tls12.explain_refusal(.Expired, 0, b"\x00\x00\x01\x00abc", "example.com", 1_700_000_000)
+    assert cut.kind.is_certificate()
+    assert aws_fault(15) == .NameMismatch && aws_fault(6) == .Expired && aws_fault(99) == .BadEncoding
+}

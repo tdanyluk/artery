@@ -76,7 +76,7 @@ priv fn channel_events(mut c: Cdp, mut p: web.Page) {
         p.runtimes[h.ix].set_deadline(std.perf.now_ns() + 1000000000)
         let data = channel_value(mut c, mut p.runtimes[h.ix], mode, call.1) ?? ""
         p.runtimes[h.ix].set_deadline(0)
-        p.close_heap(h)
+        p.close_heap(h, true)
         if data == "" { continue }
         let info = "{\"channel\":${q(channel)},\"data\":$data,\"source\":{\"realm\":\"${c.id}.$world\",\"context\":${q(c.frames[frame].id)}}}"
         c.emit_to(c.driver.session, "Driver.message", info)

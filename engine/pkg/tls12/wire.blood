@@ -169,7 +169,8 @@ priv fn suite_at(code: u16, v13: bool) -> Option<u64> {
     .None
 }
 
-priv fn suite_name(code: u16) -> str {
+/// The IANA name of a suite this client or AWS-LC offers.
+pub fn suite_name(code: u16) -> str {
     match code {
         0x1301 => "TLS_AES_128_GCM_SHA256"
         0x1302 => "TLS_AES_256_GCM_SHA384"
@@ -191,7 +192,7 @@ priv const G_P256: u16 = 0x0017
 priv const G_P384: u16 = 0x0018
 priv const GROUPS: [u16; 3] = [0x001d, 0x0017, 0x0018]
 
-priv fn group_name(g: u16) -> str {
+pub fn group_name(g: u16) -> str {
     if g == G_X25519 { "x25519" } else if g == G_P256 { "secp256r1" } else if g == G_P384 { "secp384r1" } else { "" }
 }
 

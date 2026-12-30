@@ -49,7 +49,7 @@ priv fn mouse_command(mut c: Cdp, mut p: web.Page, v: std.json.Value) fails { Cd
                 touch_step(mut c, mut p, i, "pointerCancel", .Null)
             }
             if c.input.pressed_doc is .Some(doc) && doc < p.host.documents() {
-                if p.open_heap(doc) is .Some(h) {
+                if p.open_events(doc) is .Some(h) {
                     web.user_cancel_press(mut p.runtimes[h.ix])
                     p.close_heap(h)
                 }
@@ -81,12 +81,12 @@ priv fn mouse_command(mut c: Cdp, mut p: web.Page, v: std.json.Value) fails { Cd
     c.input.y = y
     if c.input.over != a.doc && c.input.over < p.host.documents() {
         // The pointer leaves one document for another.
-        if p.open_heap(c.input.over) is .Some(h) { web.user_move(mut p.runtimes[h.ix], base.NO_NODE, q); p.close_heap(h) }
+        if p.open_events(c.input.over) is .Some(h) { web.user_move(mut p.runtimes[h.ix], base.NO_NODE, q); p.close_heap(h) }
     }
     c.input.over = a.doc
     // Coordinates are in the top viewport. open_heap lends its host to the runtime.
     let viewport = p.host.inner_size()
-    let h = p.open_heap(a.doc) ?? return
+    let h = p.open_events(a.doc) ?? return
     let wheeled = true
     // Outside the window the pointer is over nothing, unless it's dragging from inside.
     if kind == "mouseMoved" && q.buttons == 0 && (x < 0.0 || y < 0.0 || x >= viewport.w || y >= viewport.h) {
@@ -151,7 +151,7 @@ priv fn key_command(mut c: Cdp, mut p: web.Page, v: std.json.Value) {
     }
     c.touched = true
     let doc = c.key_target(mut p)
-    let h = p.open_heap(doc) ?? return
+    let h = p.open_events(doc) ?? return
     match j_str(v, "type") {
         // Without text, keyDown is only the physical key. A separate char
         // event can still supply the text (including Enter's line break).
@@ -235,7 +235,7 @@ priv fn drag_command(mut c: Cdp, mut p: web.Page, v: std.json.Value) fails { Cdp
 
 priv fn drag_step(mut c: Cdp, mut p: web.Page, kind: str, to: base.Point, mods: u64) {
     let (a, at) = hit_at(mut p, to.x, to.y)
-    let h = p.open_heap(a.doc) ?? return
+    let h = p.open_events(a.doc) ?? return
     web.user_drag(mut p.runtimes[h.ix], a.node, kind, web.Pointer { at, buttons: 1, shift: mods & MOD_SHIFT != 0, ctrl: mods & MOD_CTRL != 0, alt: mods & MOD_ALT != 0, meta: mods & MOD_META != 0 })
     p.close_heap(h)
 }
@@ -247,7 +247,7 @@ priv fn input_command(mut c: Cdp, mut p: web.Page, session: u32, method: str, v:
         "Input.dispatchKeyEvent" => key_command(mut c, mut p, v)
         "Input.insertText" => {
             let doc = c.key_target(mut p)
-            if p.open_heap(doc) is .Some(h) { web.user_text(mut p.runtimes[h.ix], j_str(v, "text")); p.close_heap(h) }
+            if p.open_events(doc) is .Some(h) { web.user_text(mut p.runtimes[h.ix], j_str(v, "text")); p.close_heap(h) }
         }
         "Input.dispatchTouchEvent" => touch_command(mut c, mut p, v)?
         "Input.dispatchDragEvent" => drag_command(mut c, mut p, v)?

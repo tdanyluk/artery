@@ -1,0 +1,78 @@
+/// The C side is `awstls.c`. A client or a connection is an address that only it reads: 0 is none, and each
+/// belongs to the thread that made it.
+namespace awstls
+
+pub shareable extern service Native {
+    fn version(mut out: [u8]) -> i32 = "awstls_version"
+    fn client(insecure: u32) -> u64 = "awstls_client"
+    fn client_free(client: u64) = "awstls_client_free"
+    fn roots(client: u64) -> i32 = "awstls_roots"
+    fn anchor(client: u64, der: [u8], ca_only: u32) -> i32 = "awstls_anchor"
+    fn deny(client: u64, der: [u8]) -> i32 = "awstls_deny"
+    fn extra(client: u64, der: [u8]) -> i32 = "awstls_extra"
+    fn forget(client: u64) = "awstls_forget"
+    fn open(client: u64, kind: u32, name: [u8], alpn: [u8], now: i64) -> u64 = "awstls_open"
+    fn feed(conn: u64, input: [u8]) -> i32 = "awstls_feed"
+    fn seal(conn: u64, input: [u8]) -> i32 = "awstls_seal"
+    fn bye(conn: u64) -> i32 = "awstls_bye"
+    fn state(conn: u64, mut out: Info) = "awstls_state"
+    fn take(conn: u64, which: u32, mut out: [u8]) -> u64 = "awstls_take"
+    fn release(conn: u64) = "awstls_free"
+}
+
+/// What `feed` and `seal` answer.
+pub const SHAKING: i32 = 0
+pub const OPEN: i32 = 1
+pub const CLOSED: i32 = 2
+pub const FAILED: i32 = 3
+
+/// What `take` takes: records for the socket, data from the server, its certificates as [32-bit big-endian
+/// length][DER]..., and the protocol it chose or why it failed.
+pub const WIRE: u32 = 0
+pub const PLAIN: u32 = 1
+pub const CERTS: u32 = 2
+pub const TEXT: u32 = 3
+
+/// `Info.why`.
+pub const WHY_CERT: u32 = 1
+pub const WHY_ALERT: u32 = 2
+
+/// `awstls_info` in the C source.
+@repr(C)
+pub struct Info {
+    pub version: u32
+    pub suite: u32
+    pub group: u32
+    pub extended: u32
+    pub why: u32
+    pub code: u32
+    pub depth: u32
+    pub spare: u32
+    /// How many bytes `take` would give.
+    pub wire: u64
+    pub plain: u64
+    pub certs: u64
+    pub text: u64
+}
+
+pub fn look(conn: u64) -> Info needs { Native } {
+    let i = Info { version: 0u32, suite: 0u32, group: 0u32, extended: 0u32, why: 0u32, code: 0u32, depth: 0u32, spare: 0u32, wire: 0u64, plain: 0u64, certs: 0u64, text: 0u64 }
+    Native.state(conn, mut i)
+    i
+}
+
+/// Take `n` bytes, the number `look` gave.
+pub fn take(conn: u64, which: u32, n: u64) -> std.bytes.Bytes needs { Native } {
+    if n == 0 { return std.bytes.Bytes.new() }
+    let out = std.bytes.Bytes.zeroed(n)
+    if Native.take(conn, which, mut out.slice_mut(0, n)) != n { return std.bytes.Bytes.new() }
+    out
+}
+
+/// "AWS-LC 5.19.0", or "" where it isn't built in.
+pub fn name() -> str needs { Native } {
+    let room = std.bytes.Bytes.zeroed(64)
+    let n = Native.version(mut room.slice_mut(0, 64))
+    if n <= 0 { return "" }
+    std.text.from_utf8_lossy(room.view_range(0, n.to_u64()))
+}

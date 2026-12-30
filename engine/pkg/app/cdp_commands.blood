@@ -179,6 +179,7 @@ priv fn page_domain(mut c: Cdp, mut p: web.Page, session: u32, id: i64, method: 
             // A page is reloaded even when its address has a fragment.
             c.frames[0].url = ""
             let _ = navigate(mut c, mut p, 0, url, from, 0, 0)?
+            c.nav_asked = true
             c.frames[0].url = back
         }
         "Page.stopLoading" => if c.nav is .Some(n) {
@@ -258,7 +259,8 @@ priv fn page_domain(mut c: Cdp, mut p: web.Page, session: u32, id: i64, method: 
         "Page.setInterceptFileChooserDialog" => {
             for s in mut c.sess { if s.ix == session { s.intercept_choosers = j_bool(v, "enabled", false) } }
         }
-        "Page.bringToFront" | "Page.setDownloadBehavior" | "Page.setWebLifecycleState"
+        "Page.setWebLifecycleState" => p.rest(j_str(v, "state") == "frozen")
+        "Page.bringToFront" | "Page.setDownloadBehavior"
         | "Page.setAdBlockingEnabled" | "Page.setPrerenderingAllowed" | "Page.setFontFamilies" | "Page.setFontSizes" | "Page.clearDeviceMetricsOverride"
         | "Page.setSPCTransactionMode" | "Page.setRPHRegistrationMode" => {}
         "Page.setBypassCSP" => p.host.tools.no_policies = j_bool(v, "enabled", false)

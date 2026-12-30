@@ -1,0 +1,104 @@
+namespace web
+
+priv fn said(session: u32, text: str) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(1)
+    b.push_u32_le(session)
+    b.push_str(text)
+    b.into_vec()
+}
+
+/// A page with the client session 7, that shows `html`.
+priv fn client_page(html: str) -> Page fails { std.sys.IoError } {
+    let p = Page.open(net.Handle.offline()?, PageOptions { scripts: true, visuals: false })
+    let small = std.mem.replace(mut p.host.io.rx, std.sync.Channel.unbounded<net.Event>())
+    small.release()
+    p.host.tools.on = true
+    p.host.tools.sessions.push(ToolSession { ix: 7, sid: "s", page: true })
+    p.host.tools.names.insert(0, "main")
+    let _ = p.set_content(html, "https://a.test/p")
+    move p
+}
+
+test "only a command that takes the page elsewhere ends its scripts" {
+    let p = client_page("")?
+    defer p.close()
+    let go = "{\"id\":1,\"method\":\"Page.navigate\",\"params\":{\"url\":\"https://a.test/q\"}}"
+    assert p.host.leaves(said(7, go)) && !p.host.leaves(said(8, go))
+    assert p.host.leaves(said(7, "{\"id\":1,\"method\":\"Page.reload\"}")) && p.host.leaves(said(7, "{\"id\":1,\"method\":\"Page.close\"}"))
+    assert p.host.leaves([]) && p.host.leaves([0xF1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    assert !p.host.leaves(said(7, go.replace("/q", "/p#there"))) && p.host.leaves(said(7, go.replace("/q", "/q#there")))
+    assert !p.host.leaves(said(7, go.replace("\"url\"", "\"frameId\":\"other\",\"url\"")))
+    assert p.host.leaves(said(7, go.replace("\"url\"", "\"frameId\":\"main\",\"url\"")))
+    assert !p.host.leaves(said(7, "{\"id\":1,\"method\":\"Page.navigateToHistoryEntry\",\"params\":{\"entryId\":5}}"))
+    assert !p.host.leaves(said(7, "{\"id\":1,\"method\":\"Input.dispatchMouseEvent\",\"params\":{\"type\":\"mouseMoved\"}}"))
+    assert !p.host.leaves(said(7, "{\"id\":1,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"'\\\"Page.reload\\\"'\"}}"))
+}
+
+test "a script ends for a command that leaves its page, and no command gets lost" {
+    let p = client_page("")?
+    defer p.close()
+    let line = p.host.io.open_calls()
+    defer line.release()
+    for code in ["for(;;);", "(function f(){Promise.resolve().then(f)})()", "for(;;){try{for(;;);}catch(e){}}"] {
+        line.send(said(7, "{\"id\":1,\"method\":\"DOM.enable\"}"))
+        line.send(said(7, "{\"id\":2,\"method\":\"Page.reload\"}"))
+        let began = now()
+        let _ = try p.evaluate(code)
+        assert now() - began < 1_000_000_000
+        assert p.host.tools.cut && p.host.tools.wire.len() == 2 && p.host.tools.harmless == 1
+        assert std.text.from_utf8_lossy(p.host.tools.wire[0]).contains("DOM.enable")
+        // Nobody hears of it, and the next page starts afresh.
+        assert !p.host.tools.events.any({ e => e is .Exception { .. } })
+        p.host.tools.wire.clear()
+        p.host.tools.harmless = 0
+        p.host.tools.cut = false
+        assert p.evaluate("1+1")? == "2"
+    }
+}
+
+test "a script goes on when other commands wait" {
+    let p = client_page("")?
+    defer p.close()
+    let line = p.host.io.open_calls()
+    defer line.release()
+    line.send(said(7, "{\"id\":1,\"method\":\"DOM.enable\"}"))
+    assert p.evaluate("const t=performance.now();while(performance.now()<t+120);'done'")? == "\"done\""
+    assert !p.host.tools.cut && p.host.tools.wire.len() == 1
+}
+
+test "event handlers have the time of a task, less after each that ran out of it" {
+    let p = client_page("<body onclick='while(true){}'>")?
+    defer p.close()
+    p.host.o.settle_ms = 200
+    let took: Vec<u64> = []
+    for _ in 0..3 {
+        let began = now()
+        let .Some(h) = p.open_events(0) else { assert false; return }
+        let _ = fire_event(mut p.runtimes[h.ix], WINDOW, "resize", false, false, false)
+        let body = p.runtimes[h.ix].host.doc.find(p.runtimes[h.ix].host.doc.root, base.atom.BODY)
+        let target = node_target(p.runtimes[h.ix].host.doc, body)
+        let _ = fire_event(mut p.runtimes[h.ix], target, "click", true, true, false)
+        p.close_heap(h)
+        took.push(now() - began)
+    }
+    assert took[0] >= 190_000_000 && took[0] < 1_000_000_000 && took[2] < took[0]
+    assert p.host.view.runaways == 3
+}
+
+test "the page loop's turn gives way once it was long and a command waits" {
+    let p = client_page("")?
+    defer p.close()
+    let line = p.host.io.open_calls()
+    defer line.release()
+    line.send(said(7, "{\"id\":1,\"method\":\"DOM.enable\"}"))
+    assert !p.host.gives_way()
+    p.host.tools.turn = now()
+    assert !p.host.gives_way() && p.host.tools.wire.is_empty()
+    p.host.tools.turn = now() - 1_000_000_000
+    assert p.host.gives_way() && p.host.tools.wire.len() == 1
+    p.host.tools.wire.clear()
+    assert !p.host.gives_way()
+    p.host.tools.answering = true
+    assert p.host.gives_way()
+}

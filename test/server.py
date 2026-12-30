@@ -1,5 +1,5 @@
 """Local test site. Pages report what happened to them, and /log returns the reports."""
-import json, sys
+import json, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LOG = []
@@ -11,22 +11,36 @@ ONE = f"""<!doctype html><title>Page one</title>{STYLE}{REPORT}
 <input style="top:140px" id=i oninput="say('input:'+this.value)" onkeydown="if(event.key=='Enter')say('enter')">
 <a style="top:220px;background:#cfc" href="/two">Go to page two</a>
 <div style="height:4000px;background:linear-gradient(#fff,#88f)"></div>
-<script>addEventListener('scroll',()=>say('scroll:'+Math.round(scrollY)));say('size:'+innerWidth+'x'+innerHeight+'@'+devicePixelRatio)</script>"""
+<script>for(const k of ['mousedown','mouseup'])addEventListener(k,e=>say(k+':'+Math.round(e.clientX)+','+Math.round(e.clientY)+' '+e.target.tagName),true);addEventListener('scroll',()=>say('scroll:'+Math.round(scrollY)));say('size:'+innerWidth+'x'+innerHeight+'@'+devicePixelRatio)</script>"""
 TWO = f"<!doctype html><title>Page two</title>{STYLE}{REPORT}<h1>Page two</h1><script>say('two')</script>"
+
+LINKS = f"<!doctype html><title>Links</title>{STYLE}{REPORT}<a style='top:60px;background:#cfc' target=_blank href='/two'>Page two in a new tab</a><button style='top:140px' onclick=\"window.open('/two?script')\">Open from a script</button><script>say('links')</script>"
 
 ANIM = f"""<!doctype html><title>Animation</title>{REPORT}<body style="margin:0"><div id=b style="width:300px;height:200px"></div>
 <p style="font:16px sans-serif">{'Some ordinary text to draw. ' * 150}</p>
 <script>let n=0,t0=performance.now();function f(){{n++;b.style.background=`rgb(${{(n*40)%256}},${{(n*8)%256}},90)`;
 if(n%60==0){{say('raf:'+Math.round(60000/(performance.now()-t0)));t0=performance.now()}}requestAnimationFrame(f)}}f()</script>"""
 
+# Coloured pages, so that an empty picture can be told from a page. Each has a slow stylesheet, and every third is slow itself.
+def quick(n):
+    color = ("#ffd9a0", "#a0d9ff", "#c0f0b0", "#f0b0e0")[n % 4]
+    rows = "".join(f"<p style='margin:6px 40px;font:16px sans-serif'>Row {i} of page {n}. {'Some ordinary text to draw. ' * 6}</p>" for i in range(150))
+    return f"""<!doctype html><title>Quick {n}</title><link rel=stylesheet href="/slow.css?{n}">
+<body style="margin:0;background:{color}"><a href="/quick/{n + 1}" style="display:block;height:160px;background:#357;color:#fff;font:40px sans-serif">Page {n}: click for the next one</a>{rows}"""
+
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
         from urllib.parse import unquote
         kind, body = "text/html", ""
         if self.path == "/": body = ONE
-        elif self.path == "/two": body = TWO
+        elif self.path in ("/two", "/two?script"): body = TWO
+        elif self.path == "/links": body = LINKS
         elif self.path == "/anim": body = ANIM
         elif self.path.startswith("/say?"): LOG.append(unquote(self.path[5:]))
+        elif self.path.startswith("/slow.css"): time.sleep(0.25); kind = "text/css"
+        elif self.path.startswith("/quick/"):
+            n = int(self.path[7:]); body = quick(n)
+            if n % 3 == 0: time.sleep(0.5)
         elif self.path == "/log": kind, body = "application/json", json.dumps(LOG)
         data = body.encode()
         self.send_response(200); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(data))); self.end_headers()

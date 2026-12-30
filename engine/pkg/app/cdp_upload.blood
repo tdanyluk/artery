@@ -31,7 +31,7 @@ priv fn set_files(mut p: web.Page, a: NodeAt, files: Vec<str>, allowed: bool, cl
             all.push(web.Upload { name, mime, data: move data, modified_ms, path: if single { f.clone() } else { path.clone() }, place: if single { "" } else { path } })
         }
     }
-    let h = p.open_heap(a.doc) ?? fail cdp_fail("Scripts are disabled")
+    let h = p.open_events(a.doc) ?? fail cdp_fail("Scripts are disabled")
     let ok = web.user_files(mut p.runtimes[h.ix], a.node, move all, classic)
     p.close_heap(h)
     if !ok { fail cdp_fail("Node is not a file input element") }

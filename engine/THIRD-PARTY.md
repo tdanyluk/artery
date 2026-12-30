@@ -10,6 +10,7 @@ The [MIT licence](LICENSE) covers our own code. What comes from others keeps its
 | Built-in fallback font, a renamed subset of Liberation Sans | `pkg/fonts/fallback_data.blood` | [SIL Open Font License 1.1](pkg/fonts/OFL.txt) |
 | Public Suffix List | `pkg/net/suffixes.blood` | [Mozilla Public License 2.0](https://mozilla.org/MPL/2.0/); that file stays under it |
 | Blood's standard library and packages, and cryptography adapted from its TLS package | the compiled program, `pkg/webcrypto` | MIT, copyright 2026 Anomaly ([text](pkg/webcrypto/LICENSE)); [Blood's own third-party notices](packaging/blood-notices.md) |
+| AWS-LC 5.19.0, prebuilt for Blood by Anomaly | Windows executable, through `pkg/awstls` | Apache-2.0 or ISC, with OpenSSL's and other notices: `LICENSE.aws-lc` and `NOTICE.aws-lc` in the archive that `tools/vendor-awslc.ps1` names; they must go with the program |
 | MinGW-w64 runtime | Windows executable | Public domain and ZPL-2.1 (notice below) |
 | Elementary functions after Sun's fdlibm | `pkg/engine/js/num_math.blood` | Free to use, with the notice kept in the file |
 | `pow` after Arm's optimized-routines | `pkg/engine/js/num_pow.blood` | MIT, copyright 2018 Arm Limited |

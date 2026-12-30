@@ -7,22 +7,48 @@ Start `dist\Artery.exe`, or pass an address: `dist\Artery.exe example.com`.
 | Key | Does |
 |---|---|
 | Ctrl+L | Edit the address |
+| Ctrl+D | Bookmark the page, or remove its bookmark |
+| Ctrl+T, Ctrl+W, Ctrl+Tab | New tab, close tab, next tab |
 | Ctrl+R, F5 | Reload |
 | Alt+Left, Alt+Right | Back, forward |
 | Ctrl+C, Ctrl+V | Copy from and paste into the page |
 
-**Don't sign in to anything with it.** The engine's encryption code has not been audited. Audio, video, tabs, downloads and bookmarks don't exist.
+**This is a prototype. Don't sign in to anything with it.** Encryption goes through AWS-LC, Amazon's widely used library, but nobody has checked the rest of the browser for security. Downloads don't exist.
+
+Video and sound play, also on YouTube.
+
+The red icon opens your homepage. Right-click it to make the page you are on the homepage; the star bookmarks it. Right-click a bookmark to remove it. Both are kept in `settings.json` next to the program.
 
 ## How it works
 
 - `app/` is the window, written in Blood with its official `ui`, `http` (WebSocket) and `image` packages.
 - `engine/` is Blood Browser with the unmerged Windows port (pull request 303, commit `fc07dc5`). One change: `packaging/windows/build-x64.sh` no longer compiles `roots.c`, which the port replaced.
 - The window starts `engine\blood-browser.exe serve --cdp` on a free local port with a random token, shows the pictures it streams, and sends mouse and keyboard input back.
+- Scrolling doesn't wait for the engine: the window keeps the page as tiles, nearest first, and a small picture of the whole page fills in where a tile isn't ready.
+
+## Memory
+
+| At rest, all processes together | Artery | Chrome |
+|---|---|---|
+| 10 popular sites in 10 tabs | 2,563 MB | 2,175 MB |
+| The 6 of them that give both browsers the same page ([chart](docs/memory-6-tabs.png)) | 2,007 MB | 1,542 MB |
+
+Measured on 2026-12-30 with `test\tenpages.ps1`, once each. Artery ran without its FFmpeg files, so it played no videos, and Chrome did. Among the ten sites, Reddit asked Chrome to prove it's human and eBay gave Artery an error page, so the six sites are the fairer comparison.
+
+Blood Browser itself is known for using less memory than Chrome. That holds for small pages, for many pages one after the other, and with scripts off. Large sites with megabytes of scripts, kept open, still take more here.
+
+A tab that isn't on screen rests: its timers run once a second, its animation stops, and it gives memory back, unless it plays something.
+
+## Video and sound
+
+The window plays them itself with [FFmpeg](https://ffmpeg.org) (`app/media*`), as the engine has no player. The five FFmpeg files in `dist\ffmpeg` are used unchanged and can be exchanged for others of the same version; without them everything else still works. They are the shared LGPL build N-131207-gda8c815cd5 from [BtbN's builds](https://github.com/BtbN/FFmpeg-Builds), under the LGPL version 3 or later (`dist\ffmpeg\LICENSE.txt`). Their source is [FFmpeg's commit da8c815cd5](https://github.com/FFmpeg/FFmpeg/commit/da8c815cd5). `app/ffmpeg` holds the headers of the same version.
+
+Pages that hand a video over in pieces, as YouTube does, use the window's own `MediaSource` (`app/media_stream_script.blood`, `app/media_feed.c`). Copy-protected video (Netflix and the like) doesn't play.
 
 ## Build
 
-`build.cmd` rebuilds the window. `build.cmd engine` rebuilds the engine too, which uses the project's `--dev` mode inside an 18 GB memory limit, and stops itself if the PC runs short. A full build needs about 17 GB. The portable tools are in `.tools`; Visual Studio 2022's C++ tools and a Windows SDK must be installed.
+`build.cmd` rebuilds the window, `build-engine.cmd` the engine. [BUILD.md](BUILD.md) says how to do it safely and fast, what it needs, and how long it takes. The portable tools are in `.tools`; Visual Studio 2022's C++ tools and a Windows SDK must be installed.
 
 `.github/workflows/engine.yml` builds and tests the engine on GitHub instead.
 
-Tests: `test.cmd` for the window's logic, `test\e2e.ps1` for the real window, `node test\serve.mjs dist\engine\blood-browser.exe` for the engine.
+Tests: `test.cmd` for the window's logic, `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `quick.ps1`, `media.ps1`, `pieces.ps1` and `telex.ps1` for the real window (their windows have a red D as their icon), `node test\serve.mjs dist\engine\blood-browser.exe` for the engine.

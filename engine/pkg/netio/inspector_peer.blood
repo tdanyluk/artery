@@ -56,12 +56,12 @@ priv fn cert_sans(leaf: [u8], san: Option<std.bytes.Span>) -> Option<Vec<str>> {
     .Some(out)
 }
 
-priv fn inspector_peer(t: Tls) -> Option<PeerInfo> {
-    let leaf = t.session.certificate()
+priv fn inspector_peer(t: Tls) -> Option<PeerInfo> needs { awstls.Native } {
+    let leaf = t.certificate()
     // A resumed connection does not necessarily have a leaf to report.
     if leaf.is_empty() { return .None }
     let cert = tls.Cert.parse(leaf) ?? tls.Cert.parse_anchor(leaf) ?? return .None
-    let info = t.session.info()
+    let info = t.info()
     .Some(PeerInfo {
         protocol: if info.version is .Tls13 { "TLS 1.3" } else { "TLS 1.2" }
         cipher: info.suite.clone(), group: info.group.clone()

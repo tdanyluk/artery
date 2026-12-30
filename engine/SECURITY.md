@@ -15,6 +15,12 @@ Be clear about what this program is and isn't:
 
 - **There has been no security audit.** The HTML, CSS, JavaScript, image, font
   and network code is new and hasn't been reviewed by an outside party.
+- **Encryption is AWS-LC's on Windows, and our own elsewhere.** `BLOOD_BROWSER_TLS`
+  or `--tls` chooses `aws-lc` or `builtin`; `blood-browser doctor` says which is
+  in use. With `aws-lc`, TLS 1.2 and 1.3 and the certificate checks run in AWS-LC
+  through `pkg/awstls/awstls.c`, a small wrapper that is ours and unaudited.
+  WebCrypto, hashes and the certificate details shown to tools stay Blood code
+  either way.
 - **Worker processes are not a sandbox.** Pages run in separate processes so
   that one page's crash or memory doesn't take others down. That separation is
   not a security boundary between users. Don't run pages for tenants you don't

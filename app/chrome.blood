@@ -1,0 +1,183 @@
+/// The toolbar and title bar: thin line icons and rounded boxes on a dark ground.
+namespace artery
+
+fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+
+pub const C_TITLE: u32 = 0x0F1114
+pub const C_BAR: u32 = 0x1C1F26
+pub const C_LINE: u32 = 0x2A2E38
+pub const C_FIELD: u32 = 0x14161A
+pub const C_TEXT: u32 = 0xE8EAF0
+pub const C_DIM: u32 = 0x9AA1B0
+pub const C_RED: u32 = 0xDC1F3A
+
+pub enum Icon { Back, Forward, Reload, Stop, Plus, Home, Star { full: bool }, Settings }
+
+/// Draw an icon as strokes on a 24 by 24 grid.
+fn draw_icon(mut c: ui.canvas.Ctx, icon: Icon, ink: ui.Color, px: f32) {
+    let st = ui.canvas.StrokeStyle { width: 1.5, ink }
+    if icon is .Home { draw_badge(mut c); return }
+    if icon is .Star { full } { draw_star(mut c, full, ink); return }
+    let k: f32 = px / 24.0
+    let lines: Vec<(f32, f32, f32, f32)> = match icon {
+        .Back => [(15.0, 5.0, 8.0, 12.0), (8.0, 12.0, 15.0, 19.0)]
+        .Forward => [(9.0, 5.0, 16.0, 12.0), (16.0, 12.0, 9.0, 19.0)]
+        .Reload => [(19.0, 4.0, 19.0, 8.5), (19.0, 8.5, 14.5, 8.5)]
+        .Plus => [(12.0, 5.5, 12.0, 18.5), (5.5, 12.0, 18.5, 12.0)]
+        .Settings => [(4.0, 7.0, 20.0, 7.0), (4.0, 12.0, 20.0, 12.0), (4.0, 17.0, 20.0, 17.0), (15.0, 4.8, 15.0, 9.2), (8.5, 9.8, 8.5, 14.2), (13.0, 14.8, 13.0, 19.2)]
+        .Home | .Star { .. } => []
+        .Stop => [(6.5, 6.5, 17.5, 17.5), (17.5, 6.5, 6.5, 17.5)]
+    }
+    for (x0, y0, x1, y1) in lines { c.line(ui.canvas.Pt { x: x0 * k, y: y0 * k }, ui.canvas.Pt { x: x1 * k, y: y1 * k }, st) }
+    if icon is .Reload { c.arc(ui.canvas.Pt { x: 12.0 * k, y: 12.0 * k }, 7.0 * k, 0.0, 5.47, st) }
+}
+
+fn badge(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt { x: (x - 512.0) * 0.0228 + 10.0, y: (y - 502.0) * 0.0228 + 10.0 } }
+
+/// The program's own icon: see icon/make.py for the shape.
+fn draw_badge(mut c: ui.canvas.Ctx) {
+    let red = rgb(C_RED)
+    let tris: Vec<(f32, f32, f32, f32, f32, f32)> = [(216.0, 216.0, 808.0, 216.0, 808.0, 808.0), (216.0, 216.0, 808.0, 808.0, 216.0, 808.0)]
+    for (x0, y0, x1, y1, x2, y2) in tris { c.tri_solid(badge(x0, y0), badge(x1, y1), badge(x2, y2), red, 0u32) }
+    let st = ui.canvas.StrokeStyle { width: 1.1, ink: rgb(C_BAR) }
+    let door: Vec<(f32, f32, f32, f32)> = []
+    for (x0, y0, x1, y1) in door { c.line(badge(x0, y0), badge(x1, y1), st) }
+}
+
+fn star(i: u64) -> ui.canvas.Pt {
+    let r: f32 = if i % 2 == 0 { 8.0 } else { 3.6 }
+    let turn = i.to_f32() * 0.628_318_5
+    ui.canvas.Pt { x: 10.0 + r * std.f32.sin(turn), y: 10.6 - r * std.f32.cos(turn) }
+}
+
+fn draw_star(mut c: ui.canvas.Ctx, full: bool, ink: ui.Color) {
+    let st = ui.canvas.StrokeStyle { width: 1.5, ink: if full { rgb(C_RED) } else { ink } }
+    let mid = ui.canvas.Pt { x: 10.0, y: 10.6 }
+    for i in 0..10 {
+        if full { c.tri_solid(mid, star(i), star((i + 1) % 10), rgb(C_RED), 0u32) }
+        c.line(star(i), star((i + 1) % 10), st)
+    }
+}
+
+/// The settings, in place of the page.
+pub fn draw_settings(a: App, mut v: ui.View<Msg>, h: f32) {
+    let page = v.style(ui.Style { bg: .Some(rgb(C_FIELD)), pad: ui.Insets.xy(40.0, 28.0), clip_children: true })
+    let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+    v.col("settings", ui.Box { h: .Fixed(h), gap: 10.0, style: page }) { mut v =>
+        v.label("Homepage")
+        v.label_styled(if a.settings.home.is_empty() { "None" } else { short(a.settings.home, 90) }, dim)
+        v.row("home", ui.Box { gap: 8.0 }) { mut v =>
+            choice(mut v, "set", "Use the current page", false, .SetHome)
+            choice(mut v, "none", "No homepage", a.settings.home.is_empty(), .NoHome)
+        }
+        v.row("space", ui.Box { h: .Fixed(12.0) }) { mut _v => }
+        v.label("Encryption of connections")
+        v.row("tls", ui.Box { gap: 8.0 }) { mut v =>
+            choice(mut v, "aws", "AWS-LC", a.settings.aws, .Encrypt { aws: true })
+            choice(mut v, "own", "Built-in", !a.settings.aws, .Encrypt { aws: false })
+        }
+        v.label_styled("AWS-LC is Amazon's widely used library. The built-in code has not been audited. A change applies the next time Artery starts.", dim)
+        v.row("space2", ui.Box { h: .Fixed(12.0) }) { mut _v => }
+        v.label("Bookmarks")
+        v.label_styled(if a.settings.marks.is_empty() { "None yet. The star adds the page you are on." } else { "Click opens one, right-click removes it." }, dim)
+        let rows = (std.f32.max(0.0, h - 330.0) / 36.0).to_u64()
+        for i in 0..std.num.min(rows, a.settings.marks.len()) { draw_mark(a, mut v, i, 420.0, 56) }
+    }
+}
+
+fn choice(mut v: ui.View<Msg>, key: str, name: str, on: bool, move msg: Msg) {
+    let style = v.style(ui.Style {
+        radius: 8.0, border_w: 1.0, border: .Some(rgb(if on { C_RED } else { 0x333947 })), bg: .Some(rgb(if on { 0x2A1A20 } else { C_BAR }))
+        hover_bg: .Some(rgb(0x2B303B)), color: .Some(rgb(C_TEXT)), pad: ui.Insets.xy(14.0, 6.0)
+    })
+    v.row(key, ui.Box { h: .Fixed(34.0), align: .Center, style }) { mut v => v.label(name) }
+    v.on_click(move msg)
+}
+
+/// The bookmarks bar: as many as fit. The start page lists more.
+pub fn draw_marks(a: App, mut v: ui.View<Msg>, w: f32) {
+    let bar = v.style(ui.Style { bg: .Some(rgb(C_BAR)), pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 4.0, specified: true } })
+    let fit = std.num.max(1, ((w - 14.0) / 162.0).to_u64())
+    v.row("marks", ui.Box { h: .Fixed(MARKS_H), gap: 2.0, align: .Center, style: bar }) { mut v =>
+        for i in 0..std.num.min(fit, a.settings.marks.len()) { draw_mark(a, mut v, i, 160.0, 20) }
+    }
+}
+
+pub fn draw_mark(a: App, mut v: ui.View<Msg>, i: u64, w: f32, most: u64) {
+    let style = v.style(ui.Style { hover_bg: .Some(rgb(0x2B303B)), color: .Some(rgb(0xC3C8D4)), radius: 7.0, pad: ui.Insets.xy(10.0, 3.0), clip_children: true })
+    v.row("mark$i", ui.Box { w: .Fixed(w), h: .Fixed(26.0), align: .Center, style }) { mut v => label_line(mut v, short(a.settings.marks[i].title, most)) }
+    v.on_click(.OpenMark { i })
+    v.on_right_click(.RemoveMark { i })
+}
+
+/// Text that is cut off at the edge of what it is in. By itself it would go on in a second line.
+fn label_line(mut v: ui.View<Msg>, text: str) {
+    v.row("line", ui.Box { w: .Fixed(800.0) }) { mut v => v.label(text) }
+}
+
+/// The tab strip.
+pub fn draw_tabs(a: App, mut v: ui.View<Msg>) {
+    let strip = v.style(ui.Style { bg: .Some(rgb(C_TITLE)), pad: ui.Insets { left: 8.0, top: 5.0, right: 8.0, bottom: 0.0, specified: true } })
+    let round = ui.CornerRadii { tl: 9.0, tr: 9.0, br: 0.0, bl: 0.0 }
+    let pad = ui.Insets { left: 12.0, top: 0.0, right: 4.0, bottom: 0.0, specified: true }
+    let shown = v.style(ui.Style { bg: .Some(rgb(C_BAR)), color: .Some(rgb(C_TEXT)), radii: .Some(round), pad, clip_children: true })
+    let other = v.style(ui.Style { hover_bg: .Some(rgb(0x1A1D23)), color: .Some(rgb(C_DIM)), radii: .Some(round), pad, clip_children: true })
+    let name = v.style(ui.Style { clip_children: true })
+    v.row("tabs", ui.Box { h: .Fixed(TABS_H), gap: 2.0, align: .Center, style: strip }) { mut v =>
+        for i in 0..a.tabs.len() {
+            v.row("tab$i", ui.Box { w: .Fill, max_w: 210.0, h: .Fixed(33.0), gap: 4.0, align: .Center, style: if i == a.front { shown } else { other } }) { mut v =>
+                v.row("name", ui.Box { w: .Fill, style: name }) { mut v => label_line(mut v, short(a.tab_name(i), 26)) }
+                icon_button(mut v, "close", "Close tab", .Stop, true, .CloseTab { i }, 22.0, 13.0)
+            }
+            v.on_click(.ShowTab { i })
+        }
+        icon_button(mut v, "new", "New tab", .Plus, true, .NewTab, 30.0, 18.0)
+    }
+}
+
+/// The start of a text that is too long to show.
+pub fn short(s: str, most: u64) -> str {
+    let out: str = ""
+    let n: u64 = 0
+    for c in s.chars() {
+        if n == most { out.push("\u{2026}"); break }
+        std.text.push_char(mut out, c)
+        n += 1
+    }
+    out
+}
+
+/// A square button with an icon. When it's off it can't be pressed.
+pub fn icon_button(mut v: ui.View<Msg>, key: str, name: str, icon: Icon, on: bool, move msg: Msg, side: f32 = 34.0, px: f32 = 20.0) {
+    let style = v.style(ui.Style {
+        radius: 8.0
+        hover_bg: if on { .Some(rgb(0x2B303B)) } else { .None }
+        pressed_bg: if on { .Some(rgb(0x353B48)) } else { .None }
+    })
+    let ink = if on { rgb(0xC3C8D4) } else { rgb(0x4A5060) }
+    v.row(key, ui.Box { w: .Fixed(side), h: .Fixed(std.f32.min(side, 32.0)), align: .Center, justify: .Center, style }) { mut v =>
+        v.canvas("icon", ui.Size { w: px, h: px }) { mut c, _ => draw_icon(mut c, icon, ink, px) }
+    }
+    if on { v.on_click(move msg) }
+    v.describe_label(name)
+}
+
+/// The address box's look. Its edge lights up while you type in it.
+pub fn field_style(mut v: ui.View<Msg>, active: bool) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(rgb(C_FIELD)), color: .Some(rgb(C_TEXT)), radius: 9.0, border_w: 1.0
+        border: .Some(if active { rgb(C_RED) } else { rgb(0x333947) })
+        hover_border: .Some(if active { rgb(C_RED) } else { rgb(0x4A5060) })
+        pad: ui.Insets.xy(12.0, 4.0)
+    })
+}
+
+shareable extern service Caption {
+    @target(os: "windows")
+    fn tint(back: u32, text: u32) -> i32 = "artery_title_bar";
+}
+
+/// Give Windows' own title bar the colour of the toolbar's surroundings. Older Windows versions keep theirs.
+pub fn tint_title_bar() needs { Caption } {
+    if std.os.target() is .Windows { let _ = Caption.tint(C_TITLE, C_TEXT) }
+}

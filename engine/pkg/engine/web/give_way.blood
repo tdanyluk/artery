@@ -1,0 +1,160 @@
+/// What keeps a page with a DevTools client from hanging: its scripts share one thread with the client's commands. A
+/// script ends once a command waits that leaves its page, and scripts that could run one after the other give way to
+/// any command.
+namespace web
+
+/// How long a script may go on when its document is about to go.
+priv const LEAVE_NS: u64 = 50_000_000
+/// The same when that is less sure: another window of this process goes, the page itself asked to leave, or the way
+/// back is within the document.
+priv const PATIENCE_NS: u64 = 1_000_000_000
+priv const NEVER: u64 = std.u64.MAX
+/// Between two looks for commands from inside a script.
+priv const LOOK_NS: u64 = 10_000_000
+/// After this long the page loop's turn starts no more scripts while commands wait.
+priv const TURN_NS: u64 = 50_000_000
+/// How long the handlers of a document that is left may take.
+pub const FAREWELL_MS: u64 = 500
+
+/// `FRAME_RETIRE` of the page loop: the front process wants this process back.
+priv const FRAME_LAST: u8 = 0xF1
+priv const FRAME_CLIENT: u8 = 1
+
+/// A window on its way to another document: the request for that, whether a client sent it there, and whether the
+/// answer has come.
+pub struct Going { pub window: u32, pub req: u64, pub asked: bool, pub here: bool = false }
+
+/// A script starts, or a row of event handlers.
+priv fn watch_script(mut h: Host) {
+    if !h.tools.on { return }
+    let t = now()
+    h.tools.began = t
+    h.tools.look_at = if h.tools.cut { 0 } else { t + LEAVE_NS }
+}
+
+/// The time one task of the current document gets, for a page that a client uses. Each that ran out of it halves it
+/// for the next, or a timer that never returns would leave next to nothing for the client. 0 for no limit.
+priv fn task_limit(h: Host) -> u64 {
+    if !h.tools.on { return 0 }
+    deadline_in(h.o.settle_ms >> std.num.min(h.view.runaways.to_u64(), 3))
+}
+
+/// Take the commands that have come. Until the first time, the page loop may have read them itself between tasks.
+pub fn Host.hear(mut h: Host) {
+    if h.tools.out is .Some(s) { s.tx.listen() }
+    while move h.io.call() is .Some(f) { h.tools.wire.push(move f) }
+}
+
+/// Whether the page loop's turn has lasted long enough, with a command waiting. What can go on later does.
+pub fn Host.gives_way(mut h: Host) -> bool {
+    if h.tools.turn == 0 || now() < h.tools.turn + TURN_NS { return false }
+    if h.tools.answering { return true }
+    h.hear()
+    !h.tools.wire.is_empty()
+}
+
+/// Whether the script that runs has to end at time `t`. Its page is left, so nobody hears of it.
+pub fn script_away(mut h: Host, t: u64) -> bool {
+    if !h.tools.on { h.tools.look_at = NEVER; return false }
+    if !h.tools.cut {
+        h.tools.look_at = t + LOOK_NS
+        h.hear()
+        h.tools.cut = has_to_go(mut h, t.saturating_sub(h.tools.began))
+    }
+    if h.tools.cut { h.tools.look_at = 0 }
+    h.tools.cut
+}
+
+priv fn has_to_go(mut h: Host, ran: u64) -> bool {
+    for i in h.tools.harmless..h.tools.wire.len() {
+        let time = patience(h, h.tools.wire[i])
+        if time != NEVER && ran >= time { return true }
+        if time == NEVER && i == h.tools.harmless { h.tools.harmless += 1 }
+    }
+    if h.tools.going.is_empty() { return false }
+    while h.backlog.len() < 4096 && move h.io.next(0) is .Some(ev) {
+        note_arrival(mut h, ev)
+        h.backlog.push(move ev)
+    }
+    for g in h.tools.going {
+        let time = if g.asked { grace(h, g.window) } else { PATIENCE_NS }
+        if g.here && ran >= time { return true }
+    }
+    false
+}
+
+priv fn note_arrival(mut h: Host, ev: net.Event) {
+    if h.tools.going.is_empty() || !(ev is .Head | .Failed) { return }
+    let id = event_id(ev)
+    for g in mut h.tools.going { if g.req == id { g.here = true } }
+}
+
+/// Whether something waits only for the script to have had its time.
+priv fn leave_waits(h: Host) -> bool { h.tools.harmless < h.tools.wire.len() || h.tools.going.any({ g => g.here }) }
+
+/// `net.Handle.next_until` for a script that stands still meanwhile. `None` also when the script has to end.
+priv fn await_event(mut h: Host, until: u64) -> Option<net.Event> {
+    if !h.tools.on || h.io.calls.is_none() { return h.io.next_until(until) }
+    // From here on a command wakes this thread.
+    h.hear()
+    loop {
+        let t = now()
+        if t >= until || script_away(mut h, t) { return .None }
+        let stop = if leave_waits(h) { std.num.min(until, t + LOOK_NS) } else { until }
+        if move h.io.next(stop - t) is .Some(ev) { return .Some(move ev) }
+        if h.io.rx.is_closed() { return .None }
+    }
+}
+
+priv fn grace(h: Host, window: u32) -> u64 {
+    if h.window_of(h.at) == window || h.is_worker(h.at) { LEAVE_NS } else { PATIENCE_NS }
+}
+
+/// Whether this command ends the document of a window here.
+pub fn Host.leaves(h: Host, f: [u8]) -> bool { patience(h, f) != NEVER }
+
+priv fn holds(f: [u8], text: [u8]) -> bool { std.bytes.find(f, 5, f.len(), text) < f.len() }
+
+/// How long the running script may go on when `f` waits behind it, `NEVER` for as long as it likes.
+priv fn patience(h: Host, f: [u8]) -> u64 {
+    if f.is_empty() || f[0] == FRAME_LAST { return 0 }
+    if f.len() < 6 { return NEVER }
+    let n = std.bytes.load_u32_le(f, 1)
+    if f[0] == FRAME_FRONT {
+        if f.len() > 256 || !holds(f, b"\"close_window\"") { return NEVER }
+        let window: u32 = 0
+        for t in h.tops { if t.number == n { window = t.context } }
+        return grace(h, window)
+    }
+    if f[0] != FRAME_CLIENT || !(holds(f, b"\"Page.navigate") || holds(f, b"\"Page.reload\"") || holds(f, b"\"Page.close\"")) { return NEVER }
+    let i = h.tools.sessions.find_index({ s => s.ix == n }) ?? return NEVER
+    let window = h.tools.sessions[i].window
+    let v = std.json.decode_value_bytes(f[5..], 64) catch { std.json.Bad { .. } => return NEVER }
+    match json_text(v, "method") {
+        "Page.reload" | "Page.close" => grace(h, window)
+        "Page.navigate" => if v.get_view("params") is .Some(p) && leaves_for(h, window, p) { grace(h, window) } else { NEVER }
+        "Page.navigateToHistoryEntry" => {
+            let .Some(p) = v.get_view("params") else { return NEVER }
+            let .Some(x) = p.get_view("entryId") else { return NEVER }
+            let .Some(j) = h.journals.get_view(window) else { return NEVER }
+            let to = x.as_u64() ?? return NEVER
+            if to == j.at || to > j.steps.len() { return NEVER }
+            let .Some(e) = j.entry(window, to) else { return NEVER }
+            if e.doc == h.window_doc(window) { PATIENCE_NS } else { grace(h, window) }
+        }
+        _ => NEVER
+    }
+}
+
+/// Whether `Page.navigate` with these parameters takes the window to another document, not a frame in it or a place in
+/// the same one.
+priv fn leaves_for(h: Host, window: u32, params: std.json.Value) -> bool {
+    let frame = json_text(params, "frameId")
+    if frame != "" && (h.tools.names.lookup(window) ?? "") != frame { return false }
+    let doc = h.window_doc(window)
+    if doc == NO_SLOT || doc >= h.documents() { return false }
+    let u = std.url.parse(json_text(params, "url")) catch { std.Malformed { .. } => return false }
+    let there = u.text.find("#") ?? return true
+    let url = frame_tree(h, doc).url.clone()
+    url[..url.find("#") ?? url.len()] != u.text[..there]
+}

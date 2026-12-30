@@ -1,0 +1,43 @@
+<!doctype html><title>Pieces</title><style>body{margin:0;font:18px sans-serif;background:#fff}video{position:absolute;left:40px;top:40px;background:#222}</style>
+<video id=v width=640 height=360 muted></video><pre id=o style="position:absolute;top:410px;left:40px"></pre>
+<script>
+// Hands a video over in pieces, as YouTube does, and reports what happens to /say (test/pieces.ps1).
+let told = Promise.resolve();
+const say = t => { o.textContent += t + '\n'; return told = told.then(() => fetch('/say?' + encodeURIComponent(t))); };
+const once = (x, k, s = 8) => new Promise((ok, no) => { x.addEventListener(k, () => ok(), { once: true }); setTimeout(() => no(new Error('no ' + k)), s * 1000); });
+const until = async (what, f, s = 8) => { for (let i = 0; i < s * 20; i++) { if (f()) return; await new Promise(r => setTimeout(r, 50)); } throw new Error('never: ' + what); };
+const get = async name => new Uint8Array(await (await fetch('/pieces/' + name)).arrayBuffer());
+const all = b => Array.from({ length: b.length }, (_, i) => b.start(i).toFixed(1) + '-' + b.end(i).toFixed(1)).join(' ');
+async function test(name, f) { const t = performance.now(); try { say('PASS ' + name + ' (' + await f() + ', ' + Math.round(performance.now() - t) + ' ms)'); } catch (e) { say('FAIL ' + name + ': ' + e.message + ' | at ' + v.currentTime.toFixed(2) + ' ready ' + v.readyState + ' has ' + all(v.buffered)); } }
+const add = async (b, data) => { b.appendBuffer(data); await once(b, 'updateend'); };
+// The head of an MP4 file and its parts of two seconds.
+function parts(b) {
+  const d = new DataView(b.buffer), out = []; let from = 0;
+  for (let at = 0; at < b.length;) { const n = d.getUint32(at), type = String.fromCharCode(...b.subarray(at + 4, at + 8)); if (type === 'moof' && !out.length) { out.push(b.subarray(0, at)); from = at; } at += n; if (type === 'mdat') { out.push(b.subarray(from, at)); from = at; } }
+  return out;
+}
+async function open(types) { const ms = new MediaSource(); v.src = URL.createObjectURL(ms); await once(ms, 'sourceopen'); return [ms, ...types.map(t => ms.addSourceBuffer(t))]; }
+async function mp4() {
+  const [small, big, sound] = (await Promise.all(['v360.mp4', 'v720.mp4', 'a.mp4'].map(get))).map(parts);
+  let ms, x, y;
+  await test('opens', async () => { [ms, x, y] = await open(['video/mp4; codecs="avc1.4d401f"', 'audio/mp4; codecs="mp4a.40.2"']); ms.duration = 40; return ms.readyState; });
+  await test('takes a head and ten seconds', async () => { await add(x, small[0]); await add(y, sound[0]); for (let i = 1; i <= 5; i++) await add(x, small[i]); for (const p of sound.slice(1)) await add(y, p); await until('metadata', () => v.readyState > 2); return 'pictures ' + all(x.buffered) + ', sound ' + all(y.buffered) + ', ' + v.videoWidth + 'x' + v.videoHeight; });
+  await test('plays', async () => { await v.play(); await until('a second', () => v.currentTime > 1); return v.currentTime.toFixed(2); });
+  await test('changes the quality on the way', async () => { await add(x, big[0]); for (let i = 3; i <= 10; i++) await add(x, big[i]); await until('large pictures', () => v.videoWidth === 1280); return 'at ' + v.currentTime.toFixed(2) + ', has ' + all(x.buffered); });
+  await test('jumps to where nothing is yet', async () => { v.currentTime = 30; x.abort(); setTimeout(async () => { for (let i = 15; i <= 20; i++) await add(x, big[i]); }, 300); await once(v, 'seeked'); await until('going on', () => v.currentTime > 30.5); return 'has ' + all(x.buffered); });
+  await test('jumps back within what it has', async () => { v.currentTime = 4; await once(v, 'seeked'); await until('going on', () => v.currentTime > 4.3); return v.currentTime.toFixed(2); });
+  await test('forgets what is removed', async () => { x.remove(0, 3); await once(x, 'updateend'); if (x.buffered.start(0) < 2) throw new Error('has ' + all(x.buffered)); return 'has ' + all(x.buffered); });
+  await test('ends', async () => { ms.endOfStream(); v.currentTime = 38.5; await once(v, 'ended'); return v.currentTime.toFixed(2); });
+}
+async function webm() {
+  const [pictures, sound] = await Promise.all(['v360.webm', 'a.webm'].map(get));
+  await test('WebM in uneven pieces', async () => {
+    const [ms, x, y] = await open(['video/webm; codecs="vp9"', 'audio/webm; codecs="opus"']);
+    const feed = async (b, d) => { for (let at = 0; at < d.length; at += 70001) await add(b, d.subarray(at, at + 70001)); };
+    await Promise.all([feed(x, pictures), feed(y, sound)]);
+    await v.play(); await until('a second', () => v.currentTime > 1);
+    return 'pictures ' + all(x.buffered) + ', sound ' + all(y.buffered);
+  });
+}
+(async () => { await mp4().catch(e => say('FAIL ' + e)); await webm().catch(e => say('FAIL ' + e)); await say('done'); document.title = 'Pieces done'; })();
+</script>

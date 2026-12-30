@@ -378,7 +378,7 @@ priv fn run_server(mut s: Server, listener: std.os.Fd, signals: std.sys.SignalWa
         std.sys.Poll.register_fd(mut s.poller, fd, std.sys.Token { raw: 2 }, std.sys.Interest.of(.Readable))?
     }
     let events: Vec<std.sys.PollEvent> = []
-    std.sys.Stdio.eprintln("{\"event\":\"listening\",\"port\":${s.cfg.port},\"workers\":${s.cfg.pool.size}}")
+    std.sys.Stdio.eprintln("{\"event\":\"listening\",\"port\":${s.cfg.port},\"workers\":${s.cfg.pool.size},\"tls\":${q(tls_choice_of(s.cfg.pool.tls))}}")
     loop {
         s.pool.tick(mut s.poller)
         while (try s.pool.finished.pop()).ok() is .Some(f) {

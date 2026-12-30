@@ -75,6 +75,8 @@ pub struct Cdp {
     preload: Vec<Preload> = []
     next_preload: u64 = 0
     nav: Option<Nav> = .None
+    /// A client sent the page there, not the page itself.
+    nav_asked: bool = false
     net: NetLog
     fetch: FetchState = FetchState {}
     input: InputState = InputState {}
@@ -269,16 +271,24 @@ priv fn settle_until(mut c: Cdp, mut p: web.Page, leave: bool) {
         let more = p.catch_up()
         sync_coverage(mut c, mut p)
         sync_phases(mut c, mut p)
+        // Scripts are left for another turn: a command waits.
+        if more && p.host.gives_way() { break }
         if !more && (!p.host.tops.is_empty() || p.host.io.tap.notes.is_empty() && p.host.tools.events.is_empty()) { break }
     }
     sync_phases(mut c, mut p)
     sync_info(mut c, mut p)
     control_check(mut c, mut p)
+    // Its scripts end when the answer comes, if they take long.
+    p.host.tools.going.retain { g => g.window != c.window }
+    if c.nav is .Some(n) { p.host.tools.going.push(web.Going { window: c.window, req: n.req, asked: c.nav_asked }) }
 }
 
 /// The shortest time between two frames without the limit. Not none: time stamps have to grow from frame to frame, and
 /// a page that always asks for the next one must leave time for its timers and the client.
 priv const FAST_FRAME_NS: u64 = 1_000_000
+
+/// A turn this long looks for commands before it goes on.
+priv const LONG_TURN: u64 = 8_000_000
 
 priv fn page_options_of(c: CdpPageConfig) -> web.PageOptions {
     let o = web.PageOptions { memory_limit: c.memory_limit, native_depth: NATIVE_DEPTH, standalone:c.standalone, width: c.width.to_f32(), height: c.height.to_f32(), scripts: true, visuals: true, styles: true }
@@ -287,7 +297,7 @@ priv fn page_options_of(c: CdpPageConfig) -> web.PageOptions {
 }
 
 /// Run a page for the front process at descriptor 0 until it goes away.
-pub fn cdp_page_main(move seed: web.WindowSeed) -> u8 needs { std.sys.Host, std.tasks.Tasks, Sys, jsjit.Native } {
+pub fn cdp_page_main(move seed: web.WindowSeed) -> u8 needs { std.sys.Host, std.tasks.Tasks, Sys, jsjit.Native, awstls.Native } {
     let wire = chan_connect_env()
     if wire < 0 { seed.close(); return 1 }
     let code = page_with_seed(mut seed, wire)
@@ -324,10 +334,13 @@ priv fn take_turn(mut line: Line, rest: std.sync.Channel<Vec<u8>>, mut page: web
         Replies.wait(mut line, rest, page.host.io, std.num.min(wake, page.host.io.due()), mut page.host.tools.wire)
         if !page.host.tools.wire.is_empty() || std.perf.now_ns() >= by { return }
     }
+    page.host.hear()
+    if !page.host.tools.wire.is_empty() { return }
     let _ = page.pump(by)
+    page.host.hear()
 }
 
-priv fn cdp_page(move io: net.Handle, open: std.json.Value, config: CdpPageConfig, out: std.sync.Sink<Vec<u8>>, sinks: std.sync.Channel<std.sync.Sink<net.Event>>, rest: std.sync.Channel<Vec<u8>>, mut line: Line, mut window: web.WindowSeed, move jit: Option<jsjit.Port>) -> (u64, bool) needs { std.tasks.Tasks, Replies } {
+priv fn cdp_page(move io: net.Handle, open: std.json.Value, config: CdpPageConfig, out: std.sync.Sink<Vec<u8>>, sinks: std.sync.Channel<net.Caller>, rest: std.sync.Channel<Vec<u8>>, mut line: Line, mut window: web.WindowSeed, move jit: Option<jsjit.Port>) -> (u64, bool) needs { std.tasks.Tasks, Replies } {
     if j_str(open,"op") == "install" {
         if move jit is .Some(port) { port.close() }
         let handle = move io
@@ -339,12 +352,13 @@ priv fn cdp_page(move io: net.Handle, open: std.json.Value, config: CdpPageConfi
         return (0, false)
     }
     let seed = std.bytes.load_u64_le(io.seed, 0)
-    let events = io.rx.sink()
-    let page = web.Page.open(move io, page_options_of(config))
+    let pipe = move io
+    let caller = pipe.open_calls()
+    let page = web.Page.open(move pipe, page_options_of(config))
     page.host.attach_jit(move jit)
     page.prepare_navigation(window)
     page.lend_sheet(mut window)
-    page.host.tools.connect(out.share(), .Some(web.Relay.new(sinks.sink(), move events)))
+    page.host.tools.connect(out.share(), .Some(web.Relay.new(sinks.sink(), move caller)))
     page.sync_hook = .Some(web.SyncHook { run: sync_network })
     page.host.platform.pause_workers = true
     page.host.platform.model_context = config.model_context
@@ -399,6 +413,8 @@ priv fn cdp_page(move io: net.Handle, open: std.json.Value, config: CdpPageConfi
     let ticket: u64 = 0
     let damaged = false
     while !quit && !tabs.is_empty() {
+        page.host.tools.turn = std.perf.now_ns()
+        if page.host.tools.cut { page.host.tools.cut = false; damaged = true }
         let look = std.u64.MAX
         let k: u64 = 0
         while k < tabs.len() {
@@ -435,6 +451,8 @@ priv fn cdp_page(move io: net.Handle, open: std.json.Value, config: CdpPageConfi
             })
         }
         if new_windows(mut tabs, mut page) { continue }
+        // A turn can take long by itself, with layout and pictures. Who waits for that needn't wait for the next task as well.
+        if relayed(page) { page.host.hear() } else if std.perf.now_ns() >= page.host.tools.turn + LONG_TURN { Replies.poll(mut line, rest, mut page.host.tools.wire) }
         if page.host.tools.wire.is_empty() {
             // What came up for a window already looked at can't wait for the next event.
             let idle = page.host.tools.events.is_empty() && (page.host.tops.is_empty() || page.host.io.tap.notes.is_empty())
@@ -454,24 +472,29 @@ priv fn cdp_page(move io: net.Handle, open: std.json.Value, config: CdpPageConfi
         }
         // A script that just ran may have opened one, and commands for it wait here.
         if !page.host.tools.wire.is_empty() && new_windows(mut tabs, mut page) { continue }
-        let frames = std.mem.take(mut page.host.tools.wire)
-        for i in 0..frames.len() {
-            if frames[i].is_empty() { quit = true; break }
-            if frames[i][0] == FRAME_RETIRE {
-                if frames[i].len() == 13 && i + 1 == frames.len() { ticket = std.bytes.load_u64_le(frames[i], 5) }
+        // Those that wait stay where a script can see them. More may come meanwhile: they are for the next turn.
+        let some = page.host.tools.wire.len()
+        for i in 0..some {
+            let f = page.host.tools.wire.remove(0) catch { NotFound {} => break }
+            page.host.tools.harmless = page.host.tools.harmless.saturating_sub(1)
+            if f.is_empty() { quit = true; break }
+            if f[0] == FRAME_RETIRE {
+                if f.len() == 13 && page.host.tools.wire.is_empty() { ticket = std.bytes.load_u64_le(f, 5) }
                 quit = true
                 break
             }
-            let t = tab_for(tabs, frames[i])
+            // The script had to end for this command. What the command itself runs may take its time.
+            if page.host.tools.cut && page.host.leaves(f) { page.host.tools.cut = false; damaged = true }
+            let t = tab_for(tabs, f)
             if t >= tabs.len() { continue }
             // During this pass a popup may have started a navigation.
             // A command for its opener also drains the shared tap; don't
             // let it steal Start or Head using the previous pass's list.
             if t == 0 && tabs.len() > 1 { other_requests(mut tabs) }
             use_tab(mut tabs[t], mut page)
-            wire_frame(mut tabs[t], mut page, frames[i])
+            wire_frame(mut tabs[t], mut page, f)
             // Clients send a row of settings at once. Answer them in one write.
-            if i + 1 < frames.len() && brief_command(frames[i + 1]) && tabs[t].tx.len() < 16384 { continue }
+            if i + 1 < some && brief_command(page.host.tools.wire[0]) && tabs[t].tx.len() < 16384 { continue }
             send_reply(mut tabs[t], page.host.tools)
         }
     }
@@ -608,6 +631,7 @@ priv fn new_windows(mut tabs: Vec<Cdp>, mut p: web.Page) -> bool {
 }
 
 priv fn wire_frame(mut c: Cdp, mut p: web.Page, f: [u8]) needs { std.tasks.Tasks } {
+    p.host.tools.turn = std.perf.now_ns()
     if f.len() < 5 { return }
     let session = f[1].to_u32() | (f[2].to_u32() << 8) | (f[3].to_u32() << 16) | (f[4].to_u32() << 24)
     let v = std.json.decode_value_bytes(f[5..], 512) catch { std.json.Bad { .. } => { c.damaged = true; return } }
@@ -653,7 +677,9 @@ priv fn wire_frame(mut c: Cdp, mut p: web.Page, f: [u8]) needs { std.tasks.Tasks
     }
     p.host.enter(p.top)
     // Events the command caused come before its answer, as from Chrome.
+    p.host.tools.answering = true
     settle_until(mut c, mut p, false)
+    p.host.tools.answering = false
     // Record the page task, including its synchronous effects, but only
     // the portion inside the recording for the command that started it.
     if c.trace.on {

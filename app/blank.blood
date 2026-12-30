@@ -1,0 +1,51 @@
+/// Going from page to page without an empty moment. The engine's first picture of a page is often all one
+/// colour, because nothing of it has come yet. The window then keeps the old page on screen until the new
+/// one shows something, has loaded, or took too long.
+namespace artery
+
+/// How long the old page may stay when only empty pictures of the new one come.
+const BLANK_MS: u64 = 10_000
+/// A page that has just loaded may still be about to draw.
+const LOADED_MS: u64 = 500
+
+/// Whether a picture shows nothing: every sampled pixel is about the same.
+pub fn is_blank(pic: image.Image) -> bool {
+    let n = pic.pixels.len() / 4
+    if n == 0 { return true }
+    // A step that shares no factor with usual widths, so that the samples wander over all columns.
+    let step = std.num.max(1, n / 20_011)
+    let i: u64 = 0
+    while i < n {
+        for c in 0..3 { if (pic.pixels[i * 4 + c].to_i32() - pic.pixels[c].to_i32()).abs() > 6 { return false } }
+        i += step
+    }
+    true
+}
+
+/// Keep the newest frame, or put it aside while it shows nothing of a page that is still coming.
+pub fn App.take_frame(mut a: App, move pic: image.Image) -> bool {
+    if a.p.scroll.fresh && !a.p.scroll.pieces.is_empty() && is_blank(pic) {
+        if a.p.blank.is_empty() { a.p.blank_ms = a.now_ms }
+        a.p.blank = [move pic]
+        return false
+    }
+    a.show_frame(move pic)
+    true
+}
+
+/// Show a page that stays empty after all. True if there was one.
+pub fn App.take_blank(mut a: App) -> bool {
+    if a.p.blank.is_empty() { return false }
+    let loaded = !a.p.loading && a.now_ms > a.p.scroll.stale_ms + LOADED_MS && a.now_ms > a.p.blank_ms + LOADED_MS
+    if !loaded && a.now_ms < a.p.blank_ms + BLANK_MS { return false }
+    let pic = a.p.blank.remove(0) catch { _ => return false }
+    a.show_frame(move pic)
+    true
+}
+
+priv fn App.show_frame(mut a: App, move pic: image.Image) {
+    a.p.blank.clear()
+    if a.p.scroll.fresh { a.start_page(a.p.frame_y) }
+    let h = pic.h.to_f32() / a.scale
+    a.keep(Piece { y: a.p.frame_y, h, strip: -1, at_ms: a.now_ms, pic: move pic })
+}

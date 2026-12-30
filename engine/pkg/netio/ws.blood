@@ -21,7 +21,7 @@ priv fn Io.ws_find(io: Io, id: ReqId) -> Option<u64> {
 }
 
 pub fn Io.ws_open(mut io: Io, inspect: bool, id: ReqId, url: str, protocols: Vec<str>, origin: str)
-    needs { std.sys.Fs, std.sys.TlsRoots, std.sys.Net, std.sys.Poll, std.sys.Random } {
+    needs { std.sys.Fs, std.sys.TlsRoots, std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let .Some(u) = (try std.url.parse(url)).ok() else { io.refuse(id, .BadUrl, "invalid WebSocket URL"); return }
     let secure = u.scheme == "wss"
     if (!secure && u.scheme != "ws") || u.host.is_empty() || u.fragment is .Some(_) || !u.userinfo.is_empty() {
@@ -66,7 +66,7 @@ priv fn ws_extra(mut headers: Vec<(str, str)>, extra: [Header]) {
     }
 }
 
-pub fn Io.ws_connected(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+pub fn Io.ws_connected(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let c = ci.to_u64()
     let i = io.conns[c].ws.to_u64()
     let u = io.sockets[i].url.clone()
@@ -100,7 +100,7 @@ pub fn Io.ws_connected(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, s
     let _ = io.conn_flush(ci)
 }
 
-priv fn Io.ws_flush(mut io: Io, i: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+priv fn Io.ws_flush(mut io: Io, i: u64) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     while io.sockets[i].client.has_pending_reply() {
         let mask = io.random4()
         if !io.sockets[i].client.encode_next_reply(mask) { break }
@@ -115,7 +115,7 @@ priv fn Io.ws_flush(mut io: Io, i: u64) -> bool needs { std.sys.Net, std.sys.Pol
 
 priv fn ws_head_text(bytes: [u8], end: u64) -> str { header_text(bytes[..end]) }
 
-pub fn Io.ws_read(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+pub fn Io.ws_read(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let c = ci.to_u64()
     let i = io.conns[c].ws.to_u64()
     let id = io.sockets[i].id
@@ -183,11 +183,11 @@ pub fn Io.ws_broken(mut io: Io, ws: u32, kind: ErrorKind, msg: str) {
     io.sockets[i].client = http.WsClient.closed()
 }
 
-pub fn Io.ws_eof(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll } {
+pub fn Io.ws_eof(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, awstls.Native } {
     io.conn_fail(ci, .Protocol, "WebSocket disconnected")
 }
 
-pub fn Io.ws_send(mut io: Io, id: ReqId, text: bool, bytes: Vec<u8>) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+pub fn Io.ws_send(mut io: Io, id: ReqId, text: bool, bytes: Vec<u8>) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let .Some(i) = io.ws_find(id) else { return }
     let mask = io.random4()
     let r = if text { try io.sockets[i].client.send_text(std.text.from_utf8_lossy(bytes), mask) }
@@ -196,7 +196,7 @@ pub fn Io.ws_send(mut io: Io, id: ReqId, text: bool, bytes: Vec<u8>) needs { std
     let _ = io.ws_flush(i)
 }
 
-pub fn Io.ws_close(mut io: Io, id: ReqId, code: u16, reason: str) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+pub fn Io.ws_close(mut io: Io, id: ReqId, code: u16, reason: str) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let .Some(i) = io.ws_find(id) else { return }
     let ci = io.sockets[i].ci
     let mask = io.random4()

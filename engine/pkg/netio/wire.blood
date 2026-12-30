@@ -7,7 +7,7 @@ priv const H2_WINDOW: u32 = 6_291_456
 priv const H2_CONN_WINDOW: u32 = 15_728_640
 
 /// The connection can carry requests.
-pub fn Io.conn_ready(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+pub fn Io.conn_ready(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let c = ci.to_u64()
     io.conns[c].ready_ns = io.now
     io.conns[c].stage = .Ready
@@ -27,7 +27,7 @@ pub fn Io.conn_ready(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std
 
 /// Hand waiting jobs to connections, and open more connections while they would help.
 pub fn Io.dispatch(mut io: Io, g: u32)
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots, awstls.Native } {
     let gi = g.to_u64()
     if io.groups[gi].paused || io.groups[gi].root_pending { return }
     while !io.groups[gi].waiting.is_empty() {
@@ -87,7 +87,7 @@ pub fn Io.dispatch(mut io: Io, g: u32)
 }
 
 /// Make room by closing a connection nobody uses.
-priv fn Io.shut_idle(mut io: Io) -> bool needs { std.sys.Net, std.sys.Poll } {
+priv fn Io.shut_idle(mut io: Io) -> bool needs { std.sys.Net, std.sys.Poll, awstls.Native } {
     for i in 0..io.conns.len_linear() {
         if io.conns[i].live && io.conns[i].stage == .Ready && io.conns[i].job == NONE && io.conns[i].streams.is_empty() && io.conns[i].ws == NONE {
             io.conn_shut(i.to_u32(), true)
@@ -129,7 +129,7 @@ priv fn url_authority(u: std.url.Url) -> str {
     a
 }
 
-priv fn Io.h1_send(mut io: Io, ci: u32, j: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+priv fn Io.h1_send(mut io: Io, ci: u32, j: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let c = ci.to_u64()
     let ji = j.to_u64()
     if io.jobs[ji].req.non_replayable && !io.jobs[ji].preflight {
@@ -170,7 +170,7 @@ priv fn Io.h1_send(mut io: Io, ci: u32, j: u32) needs { std.sys.Net, std.sys.Pol
 }
 
 /// `false` when the server allows no more streams at once.
-priv fn Io.h2_send(mut io: Io, ci: u32, j: u32) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+priv fn Io.h2_send(mut io: Io, ci: u32, j: u32) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let c = ci.to_u64()
     let ji = j.to_u64()
     let fields: Vec<http.H2Field> = [
@@ -202,7 +202,7 @@ priv fn Io.h2_send(mut io: Io, ci: u32, j: u32) -> bool needs { std.sys.Net, std
 
 /// Read what has arrived.
 pub fn Io.conn_process(mut io: Io, ci: u32)
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots, awstls.Native } {
     let c = ci.to_u64()
     if !io.conns[c].live || io.conns[c].stage != .Ready { return }
     if io.conns[c].ws != NONE { io.ws_read(ci); return }
@@ -210,7 +210,7 @@ pub fn Io.conn_process(mut io: Io, ci: u32)
     if io.conns[c].live && !io.conns[c].inner.is_empty() && io.conns[c].inner[0].step == .Closed { io.wire_eof(ci, "") }
 }
 
-priv fn Io.h1_read(mut io: Io, ci: u32) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock } {
+priv fn Io.h1_read(mut io: Io, ci: u32) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, awstls.Native } {
     let c = ci.to_u64()
     let gen = io.conns[c].gen
     let rx = std.mem.replace(mut io.conns[c].rx, std.bytes.Bytes.new())
@@ -316,7 +316,7 @@ priv fn Io.h1_read(mut io: Io, ci: u32) needs { std.sys.Fs, std.sys.Net, std.sys
 }
 
 /// A response is complete: the connection goes back to the pool or is closed, then the job ends.
-priv fn Io.h1_done(mut io: Io, ci: u32) needs { std.sys.Fs, std.sys.Net, std.sys.Poll } {
+priv fn Io.h1_done(mut io: Io, ci: u32) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, awstls.Native } {
     let c = ci.to_u64()
     let j = io.conns[c].job
     io.conns[c].job = NONE
@@ -345,7 +345,7 @@ pub fn Io.h2_forget(mut io: Io, c: u64, stream: u32) {
     if io.conns[c].group != NONE { io.touch(io.conns[c].group) }
 }
 
-priv fn Io.h2_read(mut io: Io, ci: u32) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock } {
+priv fn Io.h2_read(mut io: Io, ci: u32) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, awstls.Native } {
     let c = ci.to_u64()
     let gen = io.conns[c].gen
     let rx = std.mem.replace(mut io.conns[c].rx, std.bytes.Bytes.new())
@@ -375,7 +375,7 @@ priv fn Io.h2_read(mut io: Io, ci: u32) needs { std.sys.Fs, std.sys.Net, std.sys
 }
 
 priv fn Io.h2_event(mut io: Io, ci: u32, move ev: H2Event, mut out: std.bytes.Bytes)
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, awstls.Native } {
     let c = ci.to_u64()
     io.conns[c].used = true
     match move ev {
@@ -440,14 +440,14 @@ priv fn Io.h2_event(mut io: Io, ci: u32, move ev: H2Event, mut out: std.bytes.By
     }
 }
 
-priv fn Io.h2_end(mut io: Io, c: u64, stream: u32, j: u32) needs { std.sys.Fs, std.sys.Net, std.sys.Poll } {
+priv fn Io.h2_end(mut io: Io, c: u64, stream: u32, j: u32) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, awstls.Native } {
     io.h2_forget(c, stream)
     io.jobs[j.to_u64()].conn = NONE
     io.job_end(j)
 }
 
 /// The server closed a finished connection.
-pub fn Io.wire_eof(mut io: Io, ci: u32, why: str) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock } {
+pub fn Io.wire_eof(mut io: Io, ci: u32, why: str) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, awstls.Native } {
     let c = ci.to_u64()
     if !io.conns[c].live { return }
     if io.conns[c].ws != NONE { io.ws_eof(ci); return }
@@ -478,7 +478,7 @@ pub fn Io.wire_eof(mut io: Io, ci: u32, why: str) needs { std.sys.Fs, std.sys.Ne
 
 
 /// A silent peer gets the body after one second; a final response cancels it.
-pub fn Io.continue_upload(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+pub fn Io.continue_upload(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let c = ci.to_u64()
     if io.conns[c].continue_ns == 0 { return }
     io.conns[c].continue_ns = 0
@@ -492,7 +492,7 @@ pub fn Io.continue_upload(mut io: Io, ci: u32) needs { std.sys.Net, std.sys.Poll
 /// One reply to an UploadReady. `H2.send` queues bytes behind H2 flow
 /// control and enforces the connection's bound on pending writes.
 pub fn Io.upload_chunk(mut io: Io, id: ReqId, bytes: [u8], last: bool)
-    needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+    needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let .Some(j) = io.ids.lookup(id.raw) else { return }
     if !io.jobs[j].upload_open || !(io.jobs[j].phase is .Sent | .Body) { return }
     if bytes.len() > io.config.max_body.saturating_sub(io.jobs[j].uploaded) {

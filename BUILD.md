@@ -1,0 +1,81 @@
+# Building Artery safely and fast
+
+| What | Command | Usual time | Memory at its highest (RAM and swap) |
+|---|---|---|---|
+| The window | `build.cmd` | under 1 minute | small |
+| The engine after a small change | `build-engine.cmd` | **3 min 39 s** | 17.4 GB |
+| The engine after a big change | `build-engine.cmd` | 15 min 51 s | 23.6 GB |
+| The engine from nothing | `build-engine.cmd full` | 25 min 24 s | 23.3 GB |
+
+Measured on 2026-12-30 on this PC (16 GB RAM, 8 cores), with other programs open. **Plug the laptop in:** a big change to the script engine took 49 minutes on battery, with tests running beside it (24.2 GB, 119 pauses of 168 s in all).
+
+## The rule
+
+1. **Always run `build-engine.cmd`.** It has all the fast settings in it and shows the progress.
+2. **Collect engine changes** and build them together. Every engine build costs at least the 3.5 minutes that any build takes.
+3. **Try the risky parts first in a tiny program** with the same compiler (`.tools\env.cmd 21f blood build …`). That takes seconds; a mistake found by an engine build costs 4 to 6 minutes.
+4. **Changes to the window (`app/`) need no engine build.** Neither do things the window can ask the engine for (`Runtime.evaluate`, `Network.getCookies`, …).
+5. The build is only over when `engine\out\blood-browser.exe` has a new date; the code check ends long before. Then test: see "After a build".
+
+## When to start from nothing
+
+Almost never. The compiler keeps its results in `.work\db2` and redoes only what a change touches. Use `build-engine.cmd full` only when
+
+- the compiler itself was changed,
+- `.work\db2` is damaged or gone, or
+- a separate `blood check` was run with the same folder (see "What to avoid").
+
+A failed build does no harm: the saved results stay as they were after the last good one. `build-engine.cmd full` keeps the old folder as `.work\db2-old`.
+
+## Before a build
+
+- **Free memory:** RAM and free swap together should be about 20 GB for a small change and 26 GB for a big one. Windows enlarges its swap file by itself, which needs disk space.
+- **Free disk space:** 20 GB or more. The saved results take 2.6 GB.
+- Closing large programs helps more than anything else: the less RAM is free, the more often the build is paused.
+- Only one engine build at a time.
+
+## What keeps the PC safe
+
+`build-engine.ps1` watches the build all the time.
+
+- It looks at the free RAM 25 times a second, because a build can take a gigabyte in less than a second.
+- It leaves 1.2 GB of RAM free, whatever the PC's size, and lets the build use swap for the rest.
+- It **pauses** the build when less than 1.2 GB of RAM is free and goes on at 2 GB. Once the build is down to about 1 GB of RAM, pausing gives little back, so then it pauses only below 700 MB.
+- It also pauses for too little swap, too little disk space, or a graphics driver in trouble.
+- **It never ends a build.** When a pause lasts, it asks. Press G in the progress window to go on now, or make the file `.work\build-continue`.
+
+`progress.cmd` shows the step, the usual time of each step, memory, and pauses. It compares with the earlier build that is most like this one (`.work\build-logs`).
+
+## Why it is fast now
+
+| Step | Before | Now |
+|---|---|---|
+| Saved results in a folder of their own (`-Db`) | the code check ran for over 33 minutes on one core and wasn't finished | 12 min 18 s from nothing, 5 min 47 s after a big change, 12 s after a small one |
+| A memory allocator with 64 separate heaps (`PERF_HEAP=nt`, `compiler\helper.c`) | 1 to 1.8 cores busy | about 4 cores busy during the check |
+| Type limit raised from 4,096 to 65,535 (`compiler\helper.c`) | the compiler refused correct code | builds |
+| As many workers as the compiler wants | with 2 workers slower at the start | 16 workers |
+
+The second row compares different builds, so it isn't proof of how much the allocator alone gives. On a small program it was only 4% faster.
+
+## What to avoid
+
+- **`blood check` with the same results folder.** The next build then does the largest part of the check on one core.
+- **`--dev`:** builds in 14 minutes with 16.6 GB, but pages draw 10 times slower (2 instead of 21 pictures a second).
+- **`--release`:** not needed. We use the plain optimised build.
+- **Raising `REPLAY_RING_LIMIT`** (blood issue 3164): the largest group of functions that call each other has 1,463 members, and the limit is 4,096.
+- **Changing `blood.exe` itself:** it then refuses its own standard library. `compiler\helper.c` changes it only in memory.
+- **GitHub:** 31 minutes for a full build, and nothing is kept between builds. Good as a check on a clean PC.
+
+## After a build
+
+The new engine is `engine\out\blood-browser.exe`. Test it before it replaces `dist\engine\blood-browser.exe`:
+
+| Test | What it checks |
+|---|---|
+| `node test\serve.mjs engine\out\blood-browser.exe` | every command the window uses |
+| `node test\rest.mjs engine\out\blood-browser.exe` | a tab that isn't shown rests, and wakes up again |
+| `node test\hang.mjs engine\out\blood-browser.exe` | scripts can't make the engine hang |
+| `node test\tls.mjs engine\out\blood-browser.exe` | encryption, with AWS-LC and with the built-in code |
+| `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `quick.ps1`, `media.ps1`, `pieces.ps1`, `telex.ps1` | the real window; set `ARTERY_ENGINE` to the new engine first |
+
+Keep the old engine as a copy until the new one has been used for a while.

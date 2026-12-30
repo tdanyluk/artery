@@ -1,7 +1,7 @@
 namespace app
 
 test "evaluate waits for visual resources that scripts can measure" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
         let o = render(Job {
             what: .Evaluate
             html: .Some("<img src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='>")

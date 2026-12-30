@@ -20,7 +20,7 @@ pub struct Issuer {
 
 /// A handshake failed for want of the certificate at `url`. `true` when the connection has been dropped and its
 /// requests wait for another try; `false` when there is nothing left to try.
-pub fn Io.issuer_wanted(mut io: Io, ci: u32, url: str) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Poll } {
+pub fn Io.issuer_wanted(mut io: Io, ci: u32, url: str) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Poll, awstls.Native } {
     let c = ci.to_u64()
     let g = io.conns[c].group
     if g == NONE { return false }
@@ -56,11 +56,11 @@ pub fn Io.issuer_wanted(mut io: Io, ci: u32, url: str) -> bool needs { std.sys.F
 }
 
 /// The answer to such a request, or nothing. Whoever waited tries again; without the certificate that fails for good.
-pub fn Io.issuer_came(mut io: Io, j: u32, der: [u8]) {
+pub fn Io.issuer_came(mut io: Io, j: u32, der: [u8]) needs { awstls.Native } {
     let ji = j.to_u64()
     let url = io.jobs[ji].req.url.clone()
     io.job_free(j)
-    if der.len() > 0 && der.len() <= ISSUER_BYTES && !io.roots.is_empty() { let _ = io.roots[0].add_intermediate(der) }
+    if der.len() > 0 && der.len() <= ISSUER_BYTES && !io.roots.is_empty() { io.roots[0].add_intermediate(der) }
     for i in 0..io.issuers.len() {
         if io.issuers[i].url != url { continue }
         io.issuers[i].done_ns = std.num.max(io.now, 1)

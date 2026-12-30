@@ -1,0 +1,22 @@
+# To do
+
+- [ ] Test in WSL (Linux), Ubuntu only. The user allowed WSL for this on 2026-12-30; other systems there stay untouched. The compiler on Windows can write Linux code (`--target x86_64-unknown-linux-gnu --emit ir`), a tiny program needs only the C library then. `app/media_linux.c` is written, not compiled yet.
+- [ ] **Next engine build**, collect first:
+  - `hang.mjs`: endless calls (4.7 s) and heavy text work (6.5 s) still hold up leaving a page. The change for it (`LONG_NATIVE`) is built in, but has no effect.
+  - A picture of a large page takes about a second while it loads (telex.hu), as the whole page is laid out again. The window asks for fewer then (`app/pace.blood`), which is only half a cure.
+  - Memory: names in functions that never run are kept, about 7 bytes per byte of script; script text is held twice.
+- [ ] An address typed one second after opening a tab was lost once, while YouTube played and the PC was on battery.
+- [ ] Scrolling up quickly on Wikipedia shows its side bar twice for a moment (a bar that stays in place is drawn into a strip).
+- [ ] See-through pictures over a video can't be blended with it; YouTube's channel sign is left out for that reason.
+- [ ] `test/telex.ps1` waits 25 s for the cookie window, too short on battery. Six quick clicks on telex.hu aren't measured with the newest window.
+- [ ] Try HLS video on a real page. A smaller FFmpeg, its files take 122 MB (needs a download: ask first).
+- [x] YouTube plays (`MediaSource` in the window), 2026-12-30. Test: `test/pieces.ps1`.
+- [x] Memory with 10 tabs: 4,985 MB at first, now 2,563 MB, Chrome 2,175 MB. With the six sites that are the same for both 2,007 against 1,542 MB. Hidden tabs rest (`test/rest.mjs`).
+- [x] AWS-LC, TLS 1.2 and 1.3, on by default, with the built-in code as the other choice in the settings.
+- [x] Tab names stay on one line. Quick clicks never show an empty page (waits 0.5 s before it believes a page is empty).
+- [x] Engine with the JavaScript fix built (20:25, from an empty folder), tested: `serve.mjs` 0 failed; `hang.mjs` 20 failures before, now 2 (endless calls, heavy text work).
+- [x] The guard only pauses and asks, tried with a stand-in program; no fixed cap; lets a build that is down to 1 GB run until 700 MB. `progress.cmd` shows steps, usual times, memory, pauses.
+- [x] Build strategies measured, see `BUILD.md`. The biggest group of functions that call each other has 1,463 members, below the limit of 4,096, so `REPLAY_RING_LIMIT` stays as it is.
+- [x] Bookmarks (star, bar, Ctrl+D) and the settings panel: built, tested and installed on 2026-12-30.
+- [ ] Bring the window's code within the guidelines in CLAUDE.md (functions up to 30 lines, files up to 400).
+- [ ] Find out why one test window stopped responding to the scroll test on 2026-12-30 (seen once, not reproduced in 153 bursts of scrolling).

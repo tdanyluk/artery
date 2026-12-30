@@ -126,7 +126,7 @@ const MAX_FRAME: u64 = 0xF000_0000
 
 /// Serves jobs until the pool closes the other end. `args` are the output limit and the hard memory
 /// limit in bytes.
-pub fn worker_main(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, std.sys.Env, Sys, jsjit.Native } {
+pub fn worker_main(args: Vec<str>) -> u8 needs { std.sys.Host, std.tasks.Tasks, std.sys.Env, Sys, jsjit.Native, awstls.Native } {
     let max_output = if args.len() > 1 { std.num.parse_u64(args[1]) ?? 0 } else { 0 }
     let hard = if args.len() > 2 { std.num.parse_u64(args[2]) ?? 0 } else { 0 }
     if max_output == 0 {

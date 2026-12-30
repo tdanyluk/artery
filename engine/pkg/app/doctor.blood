@@ -1,11 +1,12 @@
 namespace app
 
-priv fn doctor() -> u8 needs { std.sys.Host, Sys, WinProcInfo } fails { std.sys.IoError } {
+priv fn doctor() -> u8 needs { std.sys.Host, Sys, WinProcInfo, awstls.Native } fails { std.sys.IoError } {
     let mac = std.os.target() is .MacOs
     let fedora = !mac && (std.sys.Fs.exists("/etc/fedora-release") ?? false)
     let (fonts, roots) = net.system_resources()
     let rss = resident(std.sys.Process.pid().to_i32(), if std.os.target() is .Windows { 4096u64 } else { Sys.getpagesize().to_u64() })
     let out = "blood-browser $VERSION\nsystem font files: $fonts\ntrusted roots: $roots\nresident memory (bytes): $rss\n"
+    out.push("TLS: ${net.tls_words(std.sys.Env.var("BLOOD_BROWSER_TLS") ?? "")}\n")
     if rss == 0 {
         out.push(if mac { "RSS unavailable: check access to proc_pidinfo.\n" } else if std.os.target() is .Windows { "RSS unavailable: OpenProcess failed.\n" } else { "RSS unavailable: mount procfs at /proc.\n" })
     }

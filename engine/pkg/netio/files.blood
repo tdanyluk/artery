@@ -16,9 +16,18 @@ priv fn read_local_file(path: str, sample: Option<FileSample>) -> std.bytes.Byte
     move data
 }
 
+/// Who encrypts, and whom to trust beside the system's roots, from the environment.
+pub fn tls_settings(mut c: Config) needs { std.sys.Env } {
+    if c.tls.is_empty() { c.tls = std.sys.Env.var("BLOOD_BROWSER_TLS") ?? "" }
+    if c.ca_files.is_empty() && std.sys.Env.var("BLOOD_BROWSER_CA_FILE") is .Some(path) {
+        if !path.is_empty() { c.ca_files.push(path.clone()) }
+    }
+}
+
 /// Capture host defaults on the owning thread before calling run or run_cycle.
 pub fn host_paths(config: Config) -> Config needs { std.sys.Env } {
     let c = config.clone()
+    tls_settings(mut c)
     if std.os.target() is .Windows {
         if c.home.is_empty() { c.home = std.sys.Env.var("USERPROFILE") ?? "" }
         let local = std.sys.Env.var("LOCALAPPDATA") ?? ""

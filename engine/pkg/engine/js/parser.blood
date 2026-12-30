@@ -232,6 +232,11 @@ priv fn finish(move p: Parser) -> js.ast.Program {
     funcs = fitted(move funcs)
     scopes = fitted(move scopes)
     bindings = fitted(move bindings)
+    refs = fitted(move refs)
+    strs = fitted(move strs)
+    extra = fitted(move extra)
+    classes = fitted(move classes)
+    members = fitted(move members)
     if lazy {
         // Room was made for everything. What was never touched costs nothing, but what is left is small.
         nodes = fitted(move nodes)
@@ -253,7 +258,8 @@ priv fn finish(move p: Parser) -> js.ast.Program {
 }
 
 priv fn fitted<T: Copy>(move v: Vec<T>) -> Vec<T> {
-    if v.cap() < v.len() * 2 + 1024 { return move v }
+    // Room that is never touched still counts as used memory on Windows.
+    if v.cap() < v.len() + v.len() / 4 + 1024 { return move v }
     let out = Vec.with_capacity<T>(v.len() + v.len() / 8 + 8)
     out.append_copy(v)
     move out

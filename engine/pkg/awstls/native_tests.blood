@@ -1,0 +1,23 @@
+namespace awstls
+
+test "a client and a connection of it end in either order, and one without roots trusts nobody" {
+    provide { Native } {
+        let built = name()
+        let cl = Native.client(0)
+        // No library is vendored here: nothing may look as if it worked.
+        if built.is_empty() { assert cl == 0 && Native.open(cl, 0, b"example.com", b"", 0) == 0; return }
+        assert built.starts_with("AWS-LC ") && cl != 0 && Native.roots(cl) == 1
+        assert Native.anchor(cl, b"not a certificate", 1) == 0 && Native.extra(cl, b"nor this") == 0
+        assert Native.open(cl, 0, b"", b"", 0) == 0 && Native.open(cl, 4, b"abc", b"", 0) == 0
+        let c = Native.open(cl, 0, b"example.com", b"\x02h2", 1_700_000_000)
+        assert c != 0
+        Native.client_free(cl)
+        let hello = take(c, WIRE, look(c).wire)
+        assert hello.len() > 100 && hello.byte(0) == 22 && look(c).wire == 0
+        assert Native.seal(c, b"too early") == SHAKING && look(c).wire == 0
+        assert Native.feed(c, b"HTTP/1.1 400 Bad Request\r\n\r\n") == FAILED
+        let i = look(c)
+        assert i.why != 0 && i.why != WHY_CERT && take(c, TEXT, i.text).len() == i.text
+        Native.release(c)
+    }
+}

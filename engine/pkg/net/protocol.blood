@@ -357,6 +357,8 @@ pub struct Config {
     pub ca_files: Vec<str> = []
     /// The Windows CLI implements the bounded system root lookup helper.
     pub windows_roots: bool = false
+    /// Who encrypts: "aws-lc" or "builtin". "" for this system's default (`tls_choice` in `pkg/netio`).
+    pub tls: str = ""
     /// Allow loopback, private, link-local and other non-public addresses.
     pub allow_private: bool = true
     pub allow_file: bool = true
@@ -399,6 +401,8 @@ pub linear struct Handle {
     pub seed: [u8; 32]
     /// What automation sees of the traffic. Off unless a DevTools client asked: see `tap.blood`.
     pub tap: Tap = Tap {}
+    /// Commands of a DevTools client that wait: `Caller`.
+    pub calls: Option<std.sync.Channel<Vec<u8>>> = .None
 }
 
 /// What the I/O thread tells the page thread once, when it is ready.
@@ -452,9 +456,12 @@ pub fn Handle.start(mut h: Handle, move req: Request) -> ReqId {
 }
 
 /// The next event, waiting up to `timeout_ns`. `None` when nothing came or the thread has gone.
-pub fn Handle.next(mut h: Handle, timeout_ns: u64) -> Option<Event> {
+/// With `calls` also the commands of `Caller`, before anything else. Without, one that comes ends the wait.
+pub fn Handle.next(mut h: Handle, timeout_ns: u64, calls: bool = false) -> Option<Event> {
+    if calls && move h.call() is .Some(bytes) { return .Some(.WsMessage { id: WIRE, text: false, bytes: move bytes }) }
     if !(h.tap.mode is .Off) {
         let .Some(ev) = gate_next(mut h, timeout_ns) else { return .None }
+        if rings(h, ev) { return .None }
         tapped_event(mut h, ev)
         match move ev {
             .Head { id, head } => {
@@ -466,18 +473,18 @@ pub fn Handle.next(mut h: Handle, timeout_ns: u64) -> Option<Event> {
         }
     }
     match move h.rx.recv_timeout(timeout_ns) {
-        .Ok(ev) => .Some(move ev)
+        .Ok(ev) => if rings(h, ev) { .None } else { .Some(move ev) }
         .Err(_) => .None
     }
 }
 
 /// The next event before `until`, for whoever waits for one answer. Under a tap `next` also comes back
 /// with nothing when it kept an event to itself (a preflight, a redirect), long before time is up.
-pub fn Handle.next_until(mut h: Handle, until: u64) -> Option<Event> {
+pub fn Handle.next_until(mut h: Handle, until: u64, calls: bool = false) -> Option<Event> {
     loop {
         let t = std.perf.now_ns()
         if t >= until { return .None }
-        if move h.next(until - t) is .Some(ev) { return .Some(move ev) }
+        if move h.next(until - t, calls) is .Some(ev) { return .Some(move ev) }
         // Without a tap nothing is kept back. A closed channel has nothing more to wait for.
         if h.tap.mode is .Off || h.rx.is_closed() { return .None }
     }
@@ -490,7 +497,8 @@ pub fn Handle.now_ms(h: Handle) -> f64 {
 
 pub fn Handle.close(move h: Handle) {
     h.send(.Quit)
-    let Handle { tx, rx, waker, .. } = move h
+    let Handle { tx, rx, waker, calls, .. } = move h
+    drop_calls(move calls)
     tx.release()
     rx.release()
     if move waker is .Some(w) { w.release() }

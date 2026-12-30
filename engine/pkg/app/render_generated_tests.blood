@@ -1,7 +1,7 @@
 namespace app
 
 test "inline generated URL content uses the loaded image size and advances the following box" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
         let o = render(Job {
             width: 70, height: 40
             html: .Some("""

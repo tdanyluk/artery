@@ -142,7 +142,7 @@ priv fn release_turn(move t: NetworkTurn) {
 }
 
 priv fn network_thread(starts: std.sync.Channel<NetworkTurn>, boots: std.sync.Channel<net.Boot>, done: std.sync.Channel<bool>)
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, awstls.Native } {
     while move (try starts.recv()) is .Ok(t) {
         let ok = net.run_cycle(t.config, t.cmds, t.events, boots, std.mem.replace(mut t.bell, .None))
         release_turn(move t)
@@ -155,12 +155,12 @@ priv fn network_thread(starts: std.sync.Channel<NetworkTurn>, boots: std.sync.Ch
 /// (typically a header and its body, sometimes several commands) in a
 /// single syscall. Complete split frames exactly; reject extra bytes at
 /// the retirement barrier instead of saving them for the next client.
-priv fn read_commands(to: std.sync.Sink<net.Event>, begun: [u8], wire: i32) -> u64 needs { std.sys.Net, Sys } {
+priv fn read_commands(to: net.Caller, begun: [u8], wire: i32) -> u64 needs { std.sys.Net, Sys } {
     if !begun.is_empty() {
         // A ticket comes in one piece, so this is a command.
         let first = finish_command(begun, wire)
         let gone = first.is_none()
-        let _ = to.send(.WsMessage { id: net.WIRE, text: false, bytes: first ?? [] })
+        let _ = to.send(first ?? [])
         if gone { return 0 }
     }
     let buf = std.bytes.Bytes.zeroed(16384)
@@ -194,14 +194,14 @@ priv fn read_commands(to: std.sync.Sink<net.Event>, begun: [u8], wire: i32) -> u
         let end = bytes[0] == FRAME_RETIRE
         if end && (n != 13 || at != size) { break }
         let ticket = if end { std.bytes.load_u64_le(bytes, 5) } else { 0 }
-        let _ = to.send(.WsMessage { id: net.WIRE, text: false, bytes: move bytes })
+        let _ = to.send(move bytes)
         if end { return ticket }
     }
-    let _ = to.send(.WsMessage { id: net.WIRE, text: false, bytes: [] })
+    let _ = to.send([])
     0
 }
 
-priv fn command_thread(sinks: std.sync.Channel<std.sync.Sink<net.Event>>, rest: std.sync.Channel<Vec<u8>>, done: std.sync.Channel<u64>, wire: i32) needs { Sys , std.sys.Net} {
+priv fn command_thread(sinks: std.sync.Channel<net.Caller>, rest: std.sync.Channel<Vec<u8>>, done: std.sync.Channel<u64>, wire: i32) needs { Sys , std.sys.Net} {
     while move (try sinks.recv()) is .Ok(to) {
         let ticket = read_commands(to, begun_command(rest), wire)
         to.release()
@@ -214,7 +214,7 @@ priv linear struct Crew {
     starts: std.sync.Channel<NetworkTurn>
     boots: std.sync.Channel<net.Boot>
     stopped: std.sync.Channel<bool>
-    sinks: std.sync.Channel<std.sync.Sink<net.Event>>
+    sinks: std.sync.Channel<net.Caller>
     read: std.sync.Channel<u64>
     /// At most one entry: the beginning of a command (`line_read`).
     rest: std.sync.Channel<Vec<u8>>
@@ -322,7 +322,7 @@ priv fn at_baseline(q: Crew, baseline: Vec<str>) -> bool needs { std.sys.Fs } {
     !baseline.is_empty() && open_descriptors() == baseline
 }
 
-priv fn page_with_seed(mut seed: web.WindowSeed, wire: i32) -> u8 needs { std.sys.Host, std.tasks.Tasks, Sys, jsjit.Native } {
+priv fn page_with_seed(mut seed: web.WindowSeed, wire: i32) -> u8 needs { std.sys.Host, std.tasks.Tasks, Sys, jsjit.Native, awstls.Native } {
     worker_limits(0)
     let line = Line.open(wire) ?? return 1
     let baseline = open_descriptors()
@@ -337,10 +337,10 @@ priv fn page_with_seed(mut seed: web.WindowSeed, wire: i32) -> u8 needs { std.sy
 }
 
 priv fn run_threads(mut seed: web.WindowSeed, mut line: Line, baseline: Vec<str>, q: Crew,
-    sinks: std.sync.Channel<std.sync.Sink<net.Event>>, rest: std.sync.Channel<Vec<u8>>, read: std.sync.Channel<u64>,
+    sinks: std.sync.Channel<net.Caller>, rest: std.sync.Channel<Vec<u8>>, read: std.sync.Channel<u64>,
     writes: std.sync.Channel<Vec<u8>>, starts: std.sync.Channel<NetworkTurn>,
     boots: std.sync.Channel<net.Boot>, stopped: std.sync.Channel<bool>)
-    needs { std.sys.Host, std.tasks.Tasks, Sys, jsjit.Native } {
+    needs { std.sys.Host, std.tasks.Tasks, Sys, jsjit.Native, awstls.Native } {
     let out = writes.sink()
     let wire = line.wire
     // Each page holds a sender and drops it. Without one of ours the channel would close behind the first

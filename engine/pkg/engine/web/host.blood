@@ -159,6 +159,8 @@ pub struct View {
     pub phone: Option<Phone> = .None
     pub phone_dirty: bool = true
     pub scripts: Scripts = Scripts {}
+    /// Tasks here that ran out of time: `task_limit`.
+    pub runaways: u32 = 0
     /// The debugger of this document's target needs script source records.
     pub debug_evals: bool = false
     pub autofocus: FocusQueue = FocusQueue {}

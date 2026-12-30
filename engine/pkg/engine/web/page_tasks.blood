@@ -99,6 +99,38 @@ pub struct Scheduler {
 
 priv const FRAME_NS: u64 = 16_666_667
 
+/// How far off a frame is that nobody will see. `Page.rest` brings it forward.
+priv const PARKED_NS: u64 = 3_600_000_000_000
+priv const REST_NS: u64 = 1_000_000_000
+
+/// When a timer due at `at` runs in a page that rests: with the others, on the next whole second.
+priv fn rest_slot(h: Host, at: u64) -> u64 {
+    if !h.tools.resting || h.scheduler.virtual_ns != 0 { return at }
+    let since = at.saturating_sub(h.scheduler.epoch)
+    at + (REST_NS - since % REST_NS) % REST_NS
+}
+
+/// The page is out of sight, or back. Out of sight it lets go of what it doesn't need.
+pub fn Page.rest(mut p: Page, on: bool) {
+    if p.host.tools.resting == on { return }
+    p.host.tools.resting = on
+    p.host.tools.minimized = on
+    if !on {
+        let t = p.host.page_now()
+        for a in mut p.host.scheduler.alarms { if a.kind is .Animation && a.at > t { a.at = t } }
+    }
+    for doc in 0..p.host.documents() {
+        if frame_view(p.host, doc).scripts.realm == NO_SLOT { continue }
+        let .Some(h) = p.open_heap(doc) else { continue }
+        let root = p.runtimes[h.ix].host.doc.root
+        let target = node_target(p.runtimes[h.ix].host.doc, root)
+        let _ = fire_event(mut p.runtimes[h.ix], target, "visibilitychange", true, false, false)
+        p.close_heap(h)
+        if on { p.collect_garbage(doc) }
+    }
+    if on { let _ = std.mem.trim_heap() }
+}
+
 /// When a frame that the current document asks for at `t` is due. Ticks come at the rate of a screen, and each has room
 /// for one frame. As in Chrome, a page that had none since the last tick gets that one at once, with the tick's time
 /// stamp: only a page that already draws has to wait for the next, and one that is still being parsed.
@@ -138,6 +170,8 @@ pub fn Host.schedule(mut h: Host, kind: Callback, handle: u32, delay_ms: u32, re
         _ => t + delay_ms.to_u64() * 1_000_000
     }
     if kind is .Animation { at = worker_frame_after(h, at) }
+    if kind is .Animation && h.tools.resting { at = t + PARKED_NS }
+    if kind is .Timer && delay_ms >= 4 { at = rest_slot(h, at) }
     let interval: u64 = if repeat && kind is .Timer { std.num.max(delay_ms, 1).to_u64() * 1_000_000 } else { 0 }
     let rank = if turn != 0 && kind is .Timer {
         turn + delay_ms.to_u64() * 1_000_000
@@ -284,8 +318,14 @@ priv fn checkpoint(mut p: Page) {
     p.host.scheduler.checking = true
     let back = p.host.at
     let i: u64 = 0
+    // They keep the thread together, like one task.
+    let limit = task_limit(p.host)
+    let stop = if limit == 0 { p.host.deadline } else { std.num.min(limit, p.host.deadline) }
     while i < p.host.scheduler.micro.len() {
-        if i >= 100_000 || now() >= p.host.deadline {
+        let t = now()
+        if t >= p.host.tools.look_at && script_away(mut p.host, t) { break }
+        if i >= 100_000 || t >= stop {
+            if limit != 0 && t >= stop { p.host.view.runaways += 1 }
             p.host.note("microtask limit")
             break
         }
@@ -402,7 +442,7 @@ priv fn next_task(mut p: Page, until: u64) -> u64 {
         return 0
     }
     if a.interval > 0 {
-        a.at = t + a.interval
+        a.at = rest_slot(p.host, t + a.interval)
         a.rank = 0
         p.host.scheduler.alarms.push(move a)
     }

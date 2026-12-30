@@ -1,7 +1,17 @@
-# Builds the engine inside a hard memory limit, at low priority. If the compiler needs more
-# than the limit, the build fails. It also stops itself when the rest of the PC runs short.
-param([int]$LimitMB = 18000, [int]$RamMB = 8000, [int]$Jobs = 2,
-  [int]$MinRamMB = 1200, [int]$MinTotalMB = 4000, [string]$Process = 'blood')
+# Builds the engine at low priority without starving the PC, whatever its size. The build may use all RAM
+# but the last $KeepFreeMB, and what doesn't fit goes to the swap file. The RAM it may hold is worked out again
+# every few seconds, so it shrinks when other programs need more. It pauses when free RAM still falls below
+# $PauseRamMB, and also when swap or disk space run out or the graphics
+# driver has a problem. It is never ended from here: a pause that lasts writes a line with ASK into the output.
+# -Compiler 21f is the unchanged compiler 21 with a memory allocator whose threads don't wait for each other
+# and with a higher type limit, which the engine needs (compiler\helper.c, made by compiler\make.cmd).
+# -Compiler 21 is the unchanged one: it refuses this engine.
+# -Db is where the compiler keeps its results, so that a small change needs only a small rebuild. An empty folder
+# makes a full build. Never run `blood check` with the same folder: the next build would take many times longer.
+# -Attach watches a build that already runs (the number of its cmd.exe), -Instead freezes the watcher it had until the build ends.
+# -RamMB and -LimitMB set fixed limits instead. -Show only prints the limits.
+param([int]$LimitMB = 0, [int]$RamMB = 0, [int]$Jobs = 0, [int]$KeepFreeMB = 1200, [switch]$Show,
+  [int]$PauseRamMB = 1200, [int]$ResumeRamMB = 2000, [int]$NeedRamMB = 900, [int]$MinTotalMB = 1300, [int]$MinDiskGB = 6, [int]$Every = 30, [string]$Process = 'blood', [switch]$Dev, [string]$Compiler = '21f', [string]$Db = '../.work/db2', [int]$Attach = 0, [int]$Instead = 0)
 $ErrorActionPreference = 'Stop'
 Add-Type @'
 using System; using System.ComponentModel; using System.Runtime.InteropServices;
@@ -16,6 +26,19 @@ public static class Cap {
   [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetProcessWorkingSetSizeEx(IntPtr p, UIntPtr min, UIntPtr max, uint f);
   // Most RAM one process may hold; the rest of its memory goes to the swap file.
   public static string Ram(IntPtr p, long mb) { return SetProcessWorkingSetSizeEx(p, (UIntPtr)1048576, (UIntPtr)(ulong)(mb * 1048576), 2 | 4) ? "" : new Win32Exception().Message; }
+  [DllImport("ntdll.dll")] static extern int NtSuspendProcess(IntPtr p);
+  [DllImport("ntdll.dll")] static extern int NtResumeProcess(IntPtr p);
+  [DllImport("psapi.dll")] static extern bool EmptyWorkingSet(IntPtr p);
+  // Pausing also hands the process's RAM back; Windows writes it to the swap file meanwhile.
+  public static void Pause(IntPtr p) { NtSuspendProcess(p); EmptyWorkingSet(p); }
+  [StructLayout(LayoutKind.Sequential)] struct Mem { public uint Size, Load; public ulong Ram, FreeRam, Total, FreeTotal, V, FreeV, X; }
+  [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref Mem m);
+  // Free RAM and free RAM plus swap, in MB. Much quicker than asking WMI.
+  public static int[] Free() { var m = new Mem(); m.Size = (uint)Marshal.SizeOf(m); GlobalMemoryStatusEx(ref m); return new[] { (int)(m.FreeRam / 1048576), (int)(m.FreeTotal / 1048576) }; }
+  // Waits, but no longer than until free RAM falls below this.
+  public static void Watch(int ms, int below) { for (int i = 0; i < ms; i += 40) { if (Free()[0] < below) return; System.Threading.Thread.Sleep(40); } }
+  public static void Freeze(IntPtr p) { NtSuspendProcess(p); }
+  public static void Resume(IntPtr p) { NtResumeProcess(p); }
   static IntPtr job;
   public static void Self(long mb) {
     job = CreateJobObjectW(IntPtr.Zero, IntPtr.Zero); if (job == IntPtr.Zero) throw new Win32Exception();
@@ -26,29 +49,86 @@ public static class Cap {
   public static long PeakMB() { var x = new Ext(); QueryInformationJobObject(job, 9, ref x, Marshal.SizeOf(x), IntPtr.Zero); return (long)((ulong)x.PeakJob / 1048576); }
 }
 '@
-[Cap]::Self($LimitMB)
-$env:BLOOD_JOBS = "$Jobs"; $env:BLOOD_THREADS = "$Jobs"
+$o = Get-CimInstance Win32_OperatingSystem
+$free = [int]($o.FreePhysicalMemory / 1024); $total = [int]($o.FreeVirtualMemory / 1024)
+if (!$LimitMB) { $LimitMB = $total - $MinTotalMB }
+# Aim a little above the RAM to keep, so that the pause is for sudden needs of other programs.
+$aim = $KeepFreeMB + 300
+function Get-RamCap($held, $free) { if ($RamMB) { $RamMB } else { [Math]::Max(1000, $held + $free - $aim) } }
+"PC: $([int]($o.TotalVisibleMemorySize / 1024)) MB RAM, $([int]($o.TotalVirtualMemorySize / 1024)) MB with swap. The build may use $(Get-RamCap 0 $free) MB of RAM now and $LimitMB MB with swap."
+if ($LimitMB -lt 18500 -and !$Dev) { 'A full build needed 18400 MB last time: close something, or allow a larger swap file, if this one runs out.' }
+if ($Show) { exit 0 }
+if (!$Attach) { [Cap]::Self($LimitMB) }
+$env:PERF_HEAP = 'nt'; $env:BLOOD_QUERY_PROFILE = '1' # the helper's quick allocator, and numbers for progress.ps1
+if ($Jobs) { $env:BLOOD_JOBS = "$Jobs"; $env:BLOOD_THREADS = "$Jobs" } # 0: as many workers as the compiler wants
 Set-Location "$PSScriptRoot\engine"
 $t = Get-Date
-$build = Start-Process cmd -ArgumentList '/c ..\.tools\env.cmd 21 blood build app.main --dev -o out/blood-browser.exe' -NoNewWindow -PassThru
+$mode = if ($Dev) { ' --dev' } else { '' } # --dev compiles sooner, but pages run about ten times slower
+$dbFlag = if ($Db) { " --db $Db" } else { '' } # no spaces in it: env.cmd passes the words on one by one
+$build = if ($Attach) { Get-Process -Id $Attach } else { Start-Process cmd -ArgumentList "/c ..\.tools\env.cmd $Compiler blood$dbFlag build app.main$mode -o out/blood-browser.exe --self-profile" -NoNewWindow -PassThru }
 $null = $build.Handle
-$low = 0; $n = 0; $held = @{}
-function Stop-Build($why) {
-  "STOPPED to protect the PC: $why; build peak $([Cap]::PeakMB()) MB"
-  [Environment]::Exit(3) # closing the job ends every process of the build
+$n = 0; $held = @{}; $lowRam = [int]::MaxValue; $lowAt = ''; $ram = $free; $capNow = Get-RamCap 0 $free
+$paused = @(); $why = ''; $asked = $false; $since = $null; $pauses = 0; $pausedSec = 0
+$goOn = "$PSScriptRoot\.work\build-continue"; Remove-Item $goOn -ErrorAction SilentlyContinue
+# Only this project's own compiler, never another program of the same name.
+function Get-Build { Get-Process $Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$PSScriptRoot\.tools\$(if ($Compiler -match '^21') { 'b21' })*" } }
+# The build is never ended from here: closing it is up to the user. A paused build uses no processor and gives its RAM back.
+function Suspend-Build($reason) { $script:paused = @(Get-Build); $paused | ForEach-Object { [Cap]::Pause($_.Handle) }; $script:why = $reason; $script:asked = $false; $script:since = Get-Date; $script:pauses++ }
+function Resume-Build {
+  $paused | ForEach-Object { if ($ram -le $ResumeRamMB) { $null = [Cap]::Ram($_.Handle, 1000); $held[$_.Id] = $script:capNow = 1000 }; [Cap]::Resume($_.Handle) }
+  $script:paused = @(); $script:pausedSec += ((Get-Date) - $since).TotalSeconds
+  if ($asked) { "$(Get-Date -f HH:mm:ss) goes on" }
 }
-while (!$build.WaitForExit(1000)) {
-  foreach ($p in Get-Process $Process -ErrorAction SilentlyContinue) {
-    if (!$held[$p.Id]) { $held[$p.Id] = $true; $e = [Cap]::Ram($p.Handle, $RamMB); if ($e) { Stop-Build "could not limit RAM: $e" } else { "RAM limit of $RamMB MB set on $($p.Name) $($p.Id)" } }
-  }
-  $o = Get-CimInstance Win32_OperatingSystem
-  $ram = [int]($o.FreePhysicalMemory / 1024); $commit = [int]($o.FreeVirtualMemory / 1024)
-  if ($n % 30 -eq 0) { "$(Get-Date -f HH:mm:ss) build peak $([Cap]::PeakMB()) MB; PC has $ram MB RAM and $commit MB in total left" }
+# Pausing a build that may hold only about 1 GB gives little back, and reading that in again costs time: then only in need.
+function Get-PauseAt { if ($capNow -le 1100) { $NeedRamMB } else { $PauseRamMB } }
+# What is wrong now, or nothing.
+function Get-Trouble {
+  if ($commit -lt $MinTotalMB) { return 'swap' }
+  if ($n % 10 -eq 0 -and (Get-PSDrive C).Free / 1GB -lt $MinDiskGB) { return 'disk' }
   # A graphics driver reset during an earlier, unlimited build came minutes before a blue screen.
-  if ($n++ % 5 -eq 4 -and (Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'nvlddmkm', 'Display'; StartTime = $t } -MaxEvents 1 -ErrorAction SilentlyContinue)) { Stop-Build 'the graphics driver reported a problem' }
-  if ($ram -lt $MinRamMB -or $commit -lt $MinTotalMB) { $low++ } else { $low = 0 }
-  if ($low -ge 4) { Stop-Build "only $ram MB RAM and $commit MB in total left" }
+  if ($n % 8 -eq 7 -and (Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'nvlddmkm', 'Display'; StartTime = $t } -MaxEvents 1 -ErrorAction SilentlyContinue)) { return 'graphics driver' }
+  if ($ram -lt (Get-PauseAt)) { return 'RAM' }
 }
+function Test-Over {
+  if (Test-Path $goOn) { Remove-Item $goOn; $script:t = Get-Date; return $true }
+  switch ($why) {
+    # Other programs may keep the RAM for good, so after a while the build goes on with little of it.
+    'RAM' { $ram -gt $ResumeRamMB -or ((Get-Date) - $since).TotalSeconds -gt 90 -and $ram -gt $PauseRamMB + 100 -or $capNow -le 1100 -and $ram -gt $PauseRamMB }
+    'swap' { $commit -gt $MinTotalMB + 1500 }
+    'disk' { (Get-PSDrive C).Free / 1GB -gt $MinDiskGB + 1 }
+    default { $false }
+  }
+}
+function Update-Caps {
+  foreach ($p in @(Get-Build)) { if (!$held[$p.Id]) { $held[$p.Id] = Get-RamCap 0 $ram; $e = [Cap]::Ram($p.Handle, $held[$p.Id]); if ($e -and !$p.HasExited) { "could not limit RAM: $e" } } }
+  if ($paused -or $RamMB -or ($n % 4 -ne 3 -and $ram -gt $ResumeRamMB + 500)) { return }
+  # Several compilers at once share what there is: the biggest one gets what the others leave.
+  $all = @(Get-Build | Sort-Object WorkingSet64 -Descending); if (!$all) { return }
+  $sum = [int](($all | Measure-Object WorkingSet64 -Sum).Sum / 1MB); $big = $all[0]
+  $cap = [Math]::Max(1000, (Get-RamCap $sum $ram) - ($sum - [int]($big.WorkingSet64 / 1MB)))
+  if ([Math]::Abs($cap - $held[$big.Id]) -gt 150 -and ![Cap]::Ram($big.Handle, $cap)) { $held[$big.Id] = $script:capNow = $cap }
+}
+if ($Instead) { [Cap]::Freeze((Get-Process -Id $Instead).Handle) }
+$begun = $t # $t moves on when the user lets the build go on after a driver problem
+while (!$build.WaitForExit(20)) {
+  if ($paused) { Start-Sleep -Milliseconds 400 } else { [Cap]::Watch(400, (Get-PauseAt)) }
+  $w = (@(Get-Build) | Measure-Object CPU -Sum).Sum; if ($w) { $lastWork = $w }
+  $ram, $commit = [Cap]::Free()
+  if ($ram -lt $lowRam) { $lowRam = $ram; $lowAt = Get-Date -f HH:mm:ss }
+  Update-Caps
+  if ($n % $Every -eq 0) { "$(Get-Date -f HH:mm:ss) work $([int]$w) s, $pauses pauses ($([int]$pausedSec) s); build peak $([Cap]::PeakMB()) MB, may hold $capNow MB of RAM; PC has $ram MB RAM and $commit MB in total left" }
+  $n++
+  if ($paused) {
+    if (Test-Over) { Resume-Build }
+    elseif (!$asked -and ($why -ne 'RAM' -or ((Get-Date) - $since).TotalSeconds -gt 180)) { $asked = $true
+      "$(Get-Date -f HH:mm:ss) ASK: the build is paused because of too little or a problem with: $why ($ram MB RAM and $commit MB in total left). It goes on by itself when that is over; to go on now, make the file $goOn" }
+  } else { $trouble = Get-Trouble; if ($trouble) { Suspend-Build $trouble } }
+}
+$t = $begun
+if ($Instead) { [Cap]::Resume((Get-Process -Id $Instead).Handle) }
 $code = $build.ExitCode
+if ($code -eq 0 -and $lastWork) { "$(Get-Date -f 'yyyy-MM-dd HH:mm'),$(if ($Dev) { 'dev' } else { 'full' }),$([int]$lastWork),$([int]((Get-Date) - $t).TotalSeconds)" | Add-Content "$PSScriptRoot\.work\build-times.csv" }
+"lowest free RAM $lowRam MB at $lowAt (pause below $PauseRamMB, resume above $ResumeRamMB)"
+"$(Get-Date -f 'yyyy-MM-dd HH:mm'),$(if ($Dev) { 'dev' } else { 'full' }),$code,$lowRam,$pauses,$([int]$pausedSec),$PauseRamMB,$ResumeRamMB" | Add-Content "$PSScriptRoot\.work\build-ram.csv"
 "exit $code after $([int]((Get-Date) - $t).TotalSeconds) s, peak $([Cap]::PeakMB()) MB of $LimitMB MB"
 exit $code

@@ -1,0 +1,160 @@
+/// Tabs. Each one is a page of its own in the engine; only the one on screen sends pictures.
+namespace artery
+
+/// Everything that belongs to one page.
+pub struct Tab {
+    url: str = ""
+    title: str = ""
+    status: str = ""
+    loading: bool = false
+    target: str = ""
+    session: str = ""
+    /// The questions whose answers are this tab's target and session.
+    create_id: u64 = 0
+    attach_id: u64 = 0
+    /// To be opened once the page exists.
+    first_url: str = ""
+    history_at: i64 = 0
+    history_len: i64 = 0
+    /// Where Back stops: 1 when the page began empty.
+    history_first: i64 = 0
+    /// The answer that has to come before anything else that can wait is sent. 0 for none.
+    waiting: u64 = 0
+    waiting_ms: u64 = 0
+    /// The newest picture of the page, as base64 JPEG, and where the page was scrolled to in it.
+    frame: str = ""
+    /// An empty picture of a page that is still coming, and when the first one came: blank.blood.
+    blank: Vec<image.Image> = []
+    blank_ms: u64 = 0
+    frame_y: f32 = 0.0
+    /// The picture that was shown last, still packed: all that a hidden tab keeps to come back with.
+    packed: str = ""
+    packed_y: f32 = 0.0
+    scroll: Scroll = Scroll {}
+    pace: Pace = Pace {}
+}
+
+/// Make `a.p` the page of tab `i`.
+pub fn App.enter(mut a: App, i: u64) {
+    if i == a.at || i >= a.tabs.len() { return }
+    let next = std.mem.replace(mut a.tabs[i], Tab {})
+    let last = std.mem.replace(mut a.p, move next)
+    a.tabs[a.at] = move last
+    a.at = i
+}
+
+fn App.fresh_id(mut a: App) -> u64 { a.next_id += 1; a.next_id }
+
+/// Ask the engine for the current tab's page.
+pub fn App.create_page(mut a: App) {
+    let id = a.fresh_id()
+    a.p.create_id = id
+    a.command(id, "", "Target.createTarget", "{\"url\":\"about:blank\"}")
+}
+
+pub fn App.attach_page(mut a: App) {
+    let id = a.fresh_id()
+    a.p.attach_id = id
+    let target = a.p.target.clone()
+    a.command(id, "", "Target.attachToTarget", "{\"targetId\":${std.json.encode(target)},\"flatten\":true}")
+}
+
+/// Open a tab and show it.
+pub fn App.new_tab(mut a: App) {
+    a.tabs.push(Tab {})
+    let last = a.tabs.len() - 1
+    a.show_tab(last)
+    a.create_page()
+}
+
+pub fn App.start_pictures(mut a: App) {
+    a.send_size()
+    a.page_command("Page.startScreencast", "{\"format\":\"jpeg\",\"quality\":90,\"maxFramesInFlight\":2}")
+    a.p.pace.pictures.clear()
+}
+
+pub fn App.show_tab(mut a: App, i: u64) {
+    if i == a.front || i >= a.tabs.len() { return }
+    let front = a.front
+    a.enter(front)
+    a.page_command("Page.stopScreencast", "{}")
+    a.rest(true)
+    a.p.scroll.pieces.clear()
+    a.p.scroll.small.clear()
+    a.new_page()
+    a.front = i
+    a.enter(i)
+    a.new_page()
+    a.buttons = 0u32
+    a.unpack()
+    a.rest(false)
+    a.start_pictures()
+    a.redraw = true
+    a.editing = false
+    let url = a.p.url.clone()
+    a.address.set(url)
+    if a.in_address { a.select_due = true }
+}
+
+/// A page nobody sees does as little as it can: the engine slows its timers down and gives memory back. Not while it plays.
+pub fn App.rest(mut a: App, on: bool) {
+    let session = a.p.session.clone()
+    if on && a.media.find_index({ x => x.playing && x.session == session }).is_some() { return }
+    let state = if on { "frozen" } else { "active" }
+    a.page_command("Page.setWebLifecycleState", "{\"state\":\"$state\"}")
+}
+
+/// Show the picture the tab was left with until the engine sends a new one, if it still has the right width.
+fn App.unpack(mut a: App) {
+    if a.p.packed.is_empty() { return }
+    let y = a.p.packed_y
+    if move decode(a.p.packed) is .Some(pic) {
+        if (pic.w.to_f32() - a.page_w * a.scale).abs() > 2.0 { return }
+        let h = pic.h.to_f32() / a.scale
+        a.p.scroll.shown = y
+        a.p.scroll.target = y
+        a.p.scroll.pieces = [Piece { y, h, strip: -1, at_ms: a.now_ms, pic: move pic }]
+    }
+}
+
+/// `tell` is false when the engine already closed the page itself.
+pub fn App.close_tab(mut a: App, i: u64, tell: bool) {
+    let n = a.tabs.len()
+    if i >= n { return }
+    if n == 1 { a.quit = true; return }
+    let front = a.front
+    a.enter(i)
+    if tell && !a.p.target.is_empty() { a.close_page(a.p.target.clone()) }
+    a.enter(front)
+    if i == front { a.show_tab(if i + 1 < n { i + 1 } else { i - 1 }) }
+    let _ = try a.tabs.remove(i)
+    if a.front > i { a.front -= 1; a.at -= 1 }
+}
+
+pub fn App.close_page(mut a: App, target: str) {
+    let id = a.fresh_id()
+    a.command(id, "", "Target.closeTarget", "{\"targetId\":${std.json.encode(target)}}")
+}
+
+pub fn App.step_tab(mut a: App, by: u64) { let n = a.tabs.len(); let to = (a.front + n + by - 1) % n; a.show_tab(to) }
+
+/// The tab for which `is` holds, or `None`.
+pub fn App.find_tab(a: App, is: |Tab| -> bool) -> Option<u64> {
+    if is(a.p) { return .Some(a.at) }
+    for i in 0..a.tabs.len() { if i != a.at && is(a.tabs[i]) { return .Some(i) } }
+    .None
+}
+
+/// What a tab is called.
+pub fn App.tab_name(a: App, i: u64) -> str {
+    let (title, url) = if i == a.at { (a.p.title.clone(), a.p.url.clone()) } else { (a.tabs[i].title.clone(), a.tabs[i].url.clone()) }
+    if !title.is_empty() { title } else if !url.is_empty() { url } else { "New tab" }
+}
+
+/// The page with id `opener` opened a window of its own: show it as a tab.
+pub fn App.page_opened(mut a: App, target: str, url: str) {
+    a.tabs.push(Tab { target: target.clone(), url: url.clone(), loading: true })
+    let last = a.tabs.len() - 1
+    a.show_tab(last)
+    a.attach_page()
+}

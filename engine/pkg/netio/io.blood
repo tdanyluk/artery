@@ -112,7 +112,7 @@ pub linear struct Io {
     open: u64
     dns: Dns
     lookups: Vec<DnsWait>
-    roots: Vec<tls12.Client>
+    roots: Vec<TlsClient>
     roots_loaded: i64 = 0
     roots_insecure: bool = false
     roots_custom_ca: bool = false
@@ -164,14 +164,14 @@ pub fn Io.random4(mut io: Io) -> [u8; 4] needs { std.sys.Random } {
 /// Start the I/O thread, run `body` with the page's end of it, and join. `body` must close the
 /// handle, which the compiler checks.
 pub fn with_io<R>(config: net.Config, body: (move net.Handle) -> R) -> R
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Env, std.tasks.Tasks, std.sys.Process } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Env, std.tasks.Tasks, std.sys.Process, awstls.Native } {
     with_io_prepared(config, { => () }, { move io, move empty => body(move io) })
 }
 
 /// Run independent page setup on the main thread while the poller boots.
 /// The job still receives only the ordinary linear handle, after boot.
 pub fn with_io_prepared<T,R>(config: net.Config, prepare: () -> T, body: (move net.Handle,move T) -> R) -> R
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Env, std.tasks.Tasks, std.sys.Process } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Env, std.tasks.Tasks, std.sys.Process, awstls.Native } {
     let settings = host_paths(config)
     let cmds: std.sync.Channel<net.Cmd> = std.sync.Channel.unbounded()
     let evs: std.sync.Channel<net.Event> = std.sync.Channel.unbounded()
@@ -200,7 +200,7 @@ pub fn with_io_prepared<T,R>(config: net.Config, prepare: () -> T, body: (move n
 
 /// The thread's body: answer commands until `Quit`.
 pub fn run(config: net.Config, cmds: std.sync.Channel<net.Cmd>, events: std.sync.Sink<net.Event>, boot: std.sync.Channel<net.Boot>)
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, awstls.Native } {
     let _ = run_cycle(config, cmds, events, boot, .None)
 }
 
@@ -208,7 +208,7 @@ pub fn run(config: net.Config, cmds: std.sync.Channel<net.Cmd>, events: std.sync
 /// Report failed boot or poller shutdown to the process supervisor.
 /// `bell` is for a page that waits on a poller of its own.
 pub fn run_cycle(config: net.Config, cmds: std.sync.Channel<net.Cmd>, events: std.sync.Sink<net.Event>, boot: std.sync.Channel<net.Boot>, move bell: Option<net.Bell>) -> bool
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, awstls.Native } {
     match move (try io_open(config, events, boot)) {
         .Ok(io) => {
             let left = io
@@ -298,8 +298,9 @@ priv fn refuse_all(cmds: std.sync.Channel<net.Cmd>, events: std.sync.Sink<net.Ev
     }
 }
 
-pub fn Io.close(move io: Io) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process } {
+pub fn Io.close(move io: Io) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, awstls.Native } {
     for i in 0..io.conns.len_linear() { io.conn_shut(i.to_u32(), true) }
+    io.drop_roots()
     let Io { events, bell, poller, conns, lookups, root_checks, font_lock, .. } = move io
     Vec.drain_with(move font_lock, { move fd => std.sys.Fs.close_quiet(move fd) })
     Vec.drain_with(move root_checks, { move item => { let RootCheck { child, .. } = move item; child.abort() } })
@@ -311,7 +312,7 @@ pub fn Io.close(move io: Io) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.
 }
 
 priv fn io_loop(mut io: Io, cmds: std.sync.Channel<net.Cmd>)
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, awstls.Native } {
     let evs: Vec<std.sys.PollEvent> = []
     while true {
         if !io.root_checks.is_empty_linear() { io.poll_roots() }
@@ -357,7 +358,7 @@ pub fn Io.soon(mut io: Io, at: u64) { if at < io.next { io.next = at } }
 
 /// Give waiting jobs their connections until nothing changes.
 priv fn Io.settle(mut io: Io)
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots, awstls.Native } {
     let rounds: u64 = 0
     while !io.dirty.is_empty() && rounds < 10_000 {
         rounds += 1
@@ -381,7 +382,7 @@ pub fn Io.emit(io: Io, move e: net.Event) {
 }
 
 /// Everything whose time has come, and when to look next.
-priv fn Io.tick(mut io: Io) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots } {
+priv fn Io.tick(mut io: Io) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots, awstls.Native } {
     io.next = std.u64.MAX
     if !io.font_lock.is_empty_linear() {
         if io.now >= io.font_expiry { io.release_fonts() }
@@ -452,7 +453,7 @@ priv fn Io.request_fonts(mut io: Io, id: ReqId, until: u64) needs { std.sys.Fs }
 }
 
 priv fn Io.command(mut io: Io, move c: net.Cmd)
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots } {
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots, awstls.Native } {
     match move c {
         .ParkPage(ticket) => park_page(mut io,ticket)
         .BeginPage {id,previous,config} => begin_page(mut io,id,previous,move config)
@@ -535,7 +536,7 @@ priv fn Io.command(mut io: Io, move c: net.Cmd)
                     io.conn_fail(i.to_u32(), .Aborted, "certificate policy changed")
                 }
             }
-            io.roots.clear()
+            io.drop_roots()
             io.cache = Cache.new(io.config.cache_bytes, "")
             io.config.insecure = ignore
         }
@@ -554,7 +555,7 @@ priv fn Io.dns_ids(mut io: Io) -> [u16; 2] needs { std.sys.Random } {
 }
 
 /// Begin a lookup of `host`, or join the one under way.
-pub fn Io.dns_ask(mut io: Io, host: str) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+pub fn Io.dns_ask(mut io: Io, host: str) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let slot = io.lookups.len_linear()
     let gen: u32 = 0
     for i in 0..io.lookups.len_linear() {
@@ -580,7 +581,7 @@ pub fn Io.dns_drop_socket(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll 
 }
 
 /// Ask the next server, or give the name up.
-priv fn Io.dns_send(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+priv fn Io.dns_send(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     while true {
         io.dns_drop_socket(i)
         let q = io.lookups[i].look.ask(io.dns, io.now)
@@ -611,7 +612,7 @@ priv fn Io.dns_send(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll, std.s
     }
 }
 
-priv fn Io.dns_done(mut io: Io, i: u64, addrs: Vec<std.sys.IpAddr>) needs { std.sys.Net, std.sys.Random, std.sys.Poll } {
+priv fn Io.dns_done(mut io: Io, i: u64, addrs: Vec<std.sys.IpAddr>) needs { std.sys.Net, std.sys.Random, std.sys.Poll, awstls.Native } {
     io.dns_drop_socket(i)
     io.lookups[i].live = false
     let host = io.lookups[i].look.host.clone()
@@ -622,7 +623,7 @@ priv fn Io.dns_done(mut io: Io, i: u64, addrs: Vec<std.sys.IpAddr>) needs { std.
     }
 }
 
-priv fn Io.dns_event(mut io: Io, i: u64, gen: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+priv fn Io.dns_event(mut io: Io, i: u64, gen: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     if i >= io.lookups.len_linear() || !io.lookups[i].live || io.lookups[i].look.gen != gen { return }
     if io.lookups[i].look.stream { io.dns_stream_event(i); return }
     for _ in 0..32 {
@@ -640,7 +641,7 @@ priv fn Io.dns_event(mut io: Io, i: u64, gen: u32) needs { std.sys.Net, std.sys.
 }
 
 /// Ask the same server over TCP. When that can't start, the next server is asked.
-priv fn Io.dns_stream(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+priv fn Io.dns_stream(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     io.dns_drop_socket(i)
     let .Some((addr, tx)) = io.lookups[i].look.ask_stream(io.dns, io.now) else { io.dns_send(i); return }
     io.lookups[i].tx = move tx
@@ -659,7 +660,7 @@ priv fn Io.dns_stream(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll, std
     io.soon(io.lookups[i].look.deadline_ns)
 }
 
-priv fn Io.dns_stream_event(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+priv fn Io.dns_stream_event(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     if io.lookups[i].fd.is_empty_linear() { return }
     if io.lookups[i].tx_at < io.lookups[i].tx.len() {
         if io.lookups[i].tx_at == 0 && (try std.sys.Net.connect_finish(io.lookups[i].fd[0])) is .Err(_) { io.dns_send(i); return }
@@ -697,7 +698,7 @@ priv fn Io.dns_stream_event(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Pol
     }
 }
 
-priv fn Io.dns_finish(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+priv fn Io.dns_finish(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     let addrs = io.lookups[i].look.addrs()
     if addrs.is_empty() {
         let ids = io.dns_ids()
@@ -706,7 +707,7 @@ priv fn Io.dns_finish(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll, std
     io.dns_done(i, addrs)
 }
 
-priv fn Io.dns_tick(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Random } {
+priv fn Io.dns_tick(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     if !io.lookups[i].live { return }
     if io.now < io.lookups[i].look.deadline_ns { io.soon(io.lookups[i].look.deadline_ns); return }
     match io.lookups[i].look.expired() {

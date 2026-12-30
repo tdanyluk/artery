@@ -1,7 +1,7 @@
 namespace app
 
 test "static screenshot samples the final keyframe before sizing and painting the clip" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
         let o = render(Job {
             width:80, height:50, selector:"#card"
             html:.Some("""
@@ -32,7 +32,7 @@ test "a static shot neither seeks a script animation nor changes a later live la
 }
 
 test "one-shot finish lets the end of an entrance transition dismiss a cover" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
         let o = render(Job {
             width:80,height:60
             html:.Some("""
@@ -54,7 +54,7 @@ test "one-shot finish lets the end of an entrance transition dismiss a cover" {
 }
 
 test "one-shot finish delivers frame-started animations and promise chains but not endless motion" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
         let job = Job { width:80,height:60,html:.Some("""
             <!doctype html><title>waiting</title><div id=card></div><script>
             let spin=card.animate({opacity:[0,1]},{duration:60000,iterations:Infinity});
@@ -73,7 +73,7 @@ test "one-shot finish delivers frame-started animations and promise chains but n
 }
 
 test "export runs a font readiness frame using the document's own bindings" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
         let o = render(Job {
             width:80,height:60,until:.Load
             html:.Some("""
@@ -87,7 +87,7 @@ test "export runs a font readiness frame using the document's own bindings" {
 }
 
 test "the image revealed by a completion handler loads before the one-shot paint" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
         let o = render(Job {
             width:80,height:60,until:.Load
             html:.Some("""
@@ -106,7 +106,7 @@ test "the image revealed by a completion handler loads before the one-shot paint
 }
 
 test "ready callbacks behind a burst and a throwing timer still start the entrance" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
         let o = render(Job {
             width:80,height:60,until:.Load
             html:.Some("""
@@ -125,7 +125,7 @@ test "ready callbacks behind a burst and a throwing timer still start the entran
 }
 
 test "one-shot finish delivers both zero-duration and paused CSS animation endings once" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
         for timing in ["0s both","30s both paused"] {
             let o = render(Job {
                 width:80,height:60,until:.Load
@@ -146,7 +146,7 @@ test "one-shot finish delivers both zero-duration and paused CSS animation endin
 }
 
 test "finishing the document does not seek a detached animation" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
         let o = render(Job {
             width:80,height:60,until:.Load
             html:.Some("""

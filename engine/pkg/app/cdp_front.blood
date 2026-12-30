@@ -129,6 +129,8 @@ priv struct CdpConfig {
     /// Chrome shares one, and so do we when started with Chrome's flags.
     private_clients: bool = false
     max_clients: u64 = 256
+    /// Who encrypts, as `net.Config.tls`. "" leaves it to BLOOD_BROWSER_TLS.
+    tls: str = ""
     page: CdpPageConfig
 }
 
@@ -980,6 +982,8 @@ priv fn serve_profile(move cfg: CdpConfig, profile:str) -> u8 needs { std.sys.Ho
     for e in std.sys.inherited_env() {
         if !env_hidden(e) && !cfg.tool_policy.enabled { env.push(e.clone()) }
     }
+    let encrypts = tls_choice_of(cfg.tls)
+    set_tls(mut env, cfg.tls)
     let f = Front {
         cfg: move cfg, poller: std.sys.Poll.open()?, port, browser_id: uuid(), by_sid: Map.new(), env
         scratch: std.bytes.Bytes.zeroed(262_144)
@@ -1055,6 +1059,7 @@ priv fn serve_profile(move cfg: CdpConfig, profile:str) -> u8 needs { std.sys.Ho
             if f.cfg.standalone { driver_start_log(std.os.args(),port)? }
             std.sys.Stdio.eprintln("WebDriver listening on http://$host:$port")
         }
+        std.sys.Stdio.eprintln("TLS: $encrypts")
     }
     let end = try front_loop(mut f, profile, listeners, signals)
     profile_save(f,profile)
@@ -1064,4 +1069,27 @@ priv fn serve_profile(move cfg: CdpConfig, profile:str) -> u8 needs { std.sys.Ho
 
 /// No inherited host strings for MCP, run or agent pages. The explicit
 /// local opt-out prevents an empty environment from selecting native code.
-priv fn tool_worker_env() -> Vec<str> { ["BLOOD_JS_JIT=0"] }
+priv fn tool_worker_env() -> Vec<str> needs { std.sys.Env } {
+    let env: Vec<str> = ["BLOOD_JS_JIT=0"]
+    for name in ["BLOOD_BROWSER_TLS", "BLOOD_BROWSER_CA_FILE"] {
+        if std.sys.Env.var(name) is .Some(v) { env.push("$name=$v") }
+    }
+    env
+}
+
+/// Who encrypts for the pages of this process, by flag, environment or default.
+priv fn tls_choice_of(flag: str) -> str needs { std.sys.Env } {
+    net.tls_choice(if flag.is_empty() { std.sys.Env.var("BLOOD_BROWSER_TLS") ?? "" } else { flag })
+}
+
+/// Hand a flag's choice to page processes. Without one they read the variable they inherit.
+priv fn set_tls(mut env: Vec<str>, flag: str) {
+    if flag.is_empty() { return }
+    env.retain { e => !lower_ascii(e).starts_with("blood_browser_tls=") }
+    env.push("BLOOD_BROWSER_TLS=$flag")
+}
+
+priv fn tls_flag(value: str) -> str fails { ApiError } {
+    if !(value is "aws-lc" | "builtin") { fail bad("--tls must be aws-lc or builtin") }
+    base.own(value)
+}

@@ -162,7 +162,7 @@ priv fn contact_action(mut c: Cdp, mut p: web.Page, i: u64, kind: str, a: std.js
         finger.pressure = j_num(a,"pressure",0.5).to_f32()
     }
     c.driver.input.contacts[i] = finger.clone()
-    let h = p.open_heap(finger.doc) ?? fail no_frame()
+    let h = p.open_events(finger.doc) ?? fail no_frame()
     if finger.node.ix >= p.runtimes[h.ix].host.doc.nodes.len() {
         p.close_heap(h)
         c.driver.input.contacts[i].active = false

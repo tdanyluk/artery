@@ -262,6 +262,8 @@ priv fn script_tasks(mut p: Page) -> bool {
         while p.host.view.scripts.blocking != NO_SLOT && !blocked(p.host) {
             let ix = p.host.view.scripts.blocking
             if !runnable(mut p.host.view.scripts, ix) { break }
+            // Everything here is found again by the next call.
+            if p.host.gives_way() { p.host.enter(back); return true }
             p.host.view.scripts.blocking = NO_SLOT
             if p.host.view.scripts.suspended && !p.host.view.parser.is_empty() {
                 p.host.view.parser[0].resume_script()
@@ -291,6 +293,7 @@ priv fn script_tasks(mut p: Page) -> bool {
                 if order is .Ordered { waiting = true }
                 continue
             }
+            if p.host.gives_way() { p.host.enter(back); return true }
             run_script(mut p, i.to_u32())
             changed = true
         }
@@ -306,6 +309,7 @@ priv fn script_tasks(mut p: Page) -> bool {
             while p.host.view.scripts.opens == opens && p.host.view.scripts.next < p.host.view.scripts.deferred.len() && !blocked(p.host) {
                 let ix = p.host.view.scripts.deferred[p.host.view.scripts.next]
                 if !runnable(mut p.host.view.scripts, ix) { break }
+                if p.host.gives_way() { p.host.enter(back); return true }
                 p.host.view.scripts.next += 1
                 run_script(mut p, ix)
                 changed = true

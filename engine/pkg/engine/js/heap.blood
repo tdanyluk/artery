@@ -699,7 +699,7 @@ priv fn heap_pressure(rt: Runtime) -> bool {
 }
 
 /// Syntax beyond this goes with a full collection. Whatever runs later is parsed again on its own.
-priv const SYNTAX_KEPT: u64 = 16_777_216
+priv const SYNTAX_KEPT: u64 = 8_388_608
 
 priv fn shed_syntax(mut rt: Runtime) {
     if rt.metadata_bytes < SYNTAX_KEPT && !rt.gc_stress { return }
@@ -925,9 +925,33 @@ priv fn compact_text(mut rt: Runtime) {
 
 const NO_WORDS: [u64; 256] = [0; 256]
 
+/// Give back the room beyond what is in use and a little more. On Windows it counts as used memory.
+pub fn Runtime.cut_to_size(mut rt: Runtime) {
+    rt.heap = snug(std.mem.take(mut rt.heap))
+    rt.latin = snug(std.mem.take(mut rt.latin))
+    rt.wide = snug(std.mem.take(mut rt.wide))
+}
+
+priv fn snug<T: Copy>(move v: Vec<T>) -> Vec<T> {
+    let room = v.len() / 8 + 8192
+    if v.cap() < v.len() + room * 2 { return move v }
+    let out = Vec.with_capacity<T>(v.len() + room)
+    out.append_copy(v)
+    move out
+}
+
+/// Words up to which the heap doubles: 16 MB.
+priv const HEAP_DOUBLES: u64 = 2_097_152
+
 priv fn grow_words(mut rt: Runtime, n: u64) {
     let len = rt.heap.len()
-    if len + n > rt.heap.cap() { rt.heap.reserve(std.num.max(n, len)) }
+    if len + n > rt.heap.cap() {
+        // Room that is never touched still counts as used memory on Windows, so a large heap grows by a quarter.
+        let more = std.num.max(n, if len < HEAP_DOUBLES { len } else { len / 4 })
+        let words = Vec.with_capacity<u64>(len + more)
+        words.append_copy(rt.heap)
+        rt.heap = move words
+    }
     let i: u64 = 0
     while i < n {
         std.buf.copy_from_slice<u64>(mut rt.heap.items, len + i, NO_WORDS, 0, std.num.min(256, n - i))

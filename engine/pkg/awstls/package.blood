@@ -1,0 +1,16 @@
+/// TLS 1.2 and 1.3 by AWS-LC, for the I/O thread: `awstls.c` over the static libraries in `vendor/`, which
+/// `tools/vendor-awslc.ps1` puts there. Where none are built in (see `awstls.c`) `awstls.name()` is "".
+/// Only host entry points wire the native service.
+Package {
+    name: "awstls"
+    caps: []
+    ffi: Ffi {
+        symbols: ["awstls_version", "awstls_client", "awstls_client_free", "awstls_roots", "awstls_anchor", "awstls_deny", "awstls_extra", "awstls_forget", "awstls_open", "awstls_feed", "awstls_seal", "awstls_bye", "awstls_state", "awstls_take", "awstls_free"]
+        common: Link { c_sources: ["awstls.c"], c_flags: ["-std=c11", "-O2", "-Wall", "-Wextra"] }
+        windows: Link {
+            include_dirs: ["vendor/windows-x64/include"]
+            lib_dirs: ["vendor/windows-x64/lib"]
+            libs: ["anomaly_awslc_ssl", "anomaly_awslc_crypto", "ws2_32", "advapi32", "bcrypt", "user32"]
+        }
+    }
+}

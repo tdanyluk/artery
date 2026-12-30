@@ -5,6 +5,7 @@ Package {
     deps: [
         Dep { name: "engine" }
         Dep { name: "net" }
+        Dep { name: "awstls", allow_ffi: true }
         Dep { name: "netio", caps: [.Clock, .Fs, .Net, .Process, .Env, .Random, .Scheduler] }
     ]
 }

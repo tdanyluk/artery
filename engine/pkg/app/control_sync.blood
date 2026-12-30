@@ -126,7 +126,7 @@ priv fn drive_sync(mut c: Cdp, mut p: web.Page, raw: u64, until: u64) {
         let t = std.perf.now_ns()
         if t >= until { break }
         if !p.host.io.tap.notes.is_empty() { continue }
-        let .Some(e) = p.host.io.next(until - t) else { continue }
+        let .Some(e) = p.host.io.next(until - t, true) else { continue }
         match move e {
             .WsMessage { id, text, bytes } if id == net.WIRE => {
                 if bytes.is_empty() { p.host.tools.wire.push(move bytes); break }

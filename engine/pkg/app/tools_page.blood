@@ -211,7 +211,7 @@ priv fn tool_eval(mut c:Cdp,mut p:web.Page,f:u32,args:std.json.Value) -> Option<
     let h = open_context(c,mut p,ctx) ?? fail no_frame()
     p.runtimes[h.ix].set_deadline(c.tools.deadline)
     let r = try tool_js(mut p.runtimes[h.ix],mut c.tools.waiting,ctx,args)
-    p.close_heap(h)
+    p.close_heap(h, true)
     match r {
         .Ok(.Some(text)) => .Some(tool_sliced(text,args))
         .Ok(.None) => .None

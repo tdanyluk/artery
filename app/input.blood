@@ -31,15 +31,36 @@ pub fn named_key(k: ui.KeyIn) -> Option<(str, u32, str)> {
     }
 }
 
+/// Where the engine has the thing that is on screen at `y`. They differ while the picture slides.
+fn App.engine_y(a: App, y: f32) -> f32 { std.f32.max(0.0, std.f32.min(y + a.p.scroll.shown - a.p.scroll.target, a.page_h - 1.0)) }
+
+/// Tell the engine where the pointer is now.
+pub fn App.flush_move(mut a: App) {
+    let x = a.move_x ?? return
+    a.move_x = .None
+    a.touch()
+    let y = a.engine_y(a.move_y)
+    let mods = a.move_mods
+    let buttons = a.buttons
+    a.page_command("Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\",\"x\":$x,\"y\":$y,\"modifiers\":$mods,\"buttons\":$buttons}")
+    let id = a.next_id
+    a.wait_for(id)
+}
+
+/// A click or key goes out at once, after the wheel and pointer movement that came before it.
 fn App.mouse(mut a: App, kind: str, e: ui.InputEvent, more: str) {
+    a.flush_wheel()
+    a.flush_move()
+    a.touch()
     let mods = modifier_bits(e.mods)
     let buttons = a.buttons
     let x = e.x
-    let y = e.y
+    let y = a.engine_y(e.y)
     a.page_command("Input.dispatchMouseEvent", "{\"type\":\"$kind\",\"x\":$x,\"y\":$y,\"modifiers\":$mods,\"buttons\":$buttons$more}")
 }
 
 fn App.key_event(mut a: App, kind: str, key: str, code: str, vk: u32, text: str, mods: u32) {
+    a.touch()
     a.page_command("Input.dispatchKeyEvent", "{\"type\":\"$kind\",\"key\":${std.json.encode(key)},\"code\":${std.json.encode(code)},\"windowsVirtualKeyCode\":$vk,\"text\":${std.json.encode(text)},\"modifiers\":$mods}")
 }
 
@@ -51,7 +72,8 @@ fn App.press(mut a: App, key: str, code: str, vk: u32, text: str, mods: u32) {
 /// Keys the window keeps for itself even when the page has the keyboard.
 pub fn is_window_key(k: ui.KeyIn, m: ui.Mods) -> bool {
     match k {
-        .Char { ch } => m.cmd && (ch == 'l' || ch == 'r')
+        .Char { ch } => m.cmd && (ch == 'l' || ch == 'r' || ch == 't' || ch == 'w' || ch == 'd')
+        .Tab => m.cmd
         .Left | .Right => m.opt
         .F { n } => n == 5
         _ => false
@@ -61,6 +83,10 @@ pub fn is_window_key(k: ui.KeyIn, m: ui.Mods) -> bool {
 pub fn App.page_input(mut a: App, e: ui.InputEvent) {
     match e.kind {
         .Down { button, clicks } => {
+            a.move_x = .Some(e.x)
+            a.move_y = e.y
+            a.flush_wheel()
+            a.flush_move()
             a.buttons |= button_bit(button)
             a.mouse("mousePressed", e, ",\"button\":\"${button_name(button)}\",\"clickCount\":$clicks")
         }
@@ -71,12 +97,13 @@ pub fn App.page_input(mut a: App, e: ui.InputEvent) {
         .Cancel => a.buttons = 0u32
         .Move => {
             // Only the newest position matters.
-            if a.last_is_move && !a.outbox.is_empty() { let _ = try a.outbox.pop() }
-            a.mouse("mouseMoved", e, "")
-            a.last_is_move = !a.outbox.is_empty()
+            a.move_x = .Some(e.x)
+            a.move_y = e.y
+            a.move_mods = modifier_bits(e.mods)
         }
-        .Wheel { dx, dy, .. } => a.mouse("mouseWheel", e, ",\"deltaX\":$dx,\"deltaY\":$dy")
+        .Wheel { dx, dy, .. } => a.wheel(e.x, e.y, dx, dy, modifier_bits(e.mods))
         .Text { text } => {
+            a.flush_wheel()
             for c in text.chars() {
                 let one: str = ""
                 std.text.push_char(mut one, c)
@@ -84,6 +111,7 @@ pub fn App.page_input(mut a: App, e: ui.InputEvent) {
             }
         }
         .Key { key, .. } => {
+            a.flush_wheel()
             let mods = modifier_bits(e.mods)
             if named_key(key) is .Some((name, vk, text)) {
                 let code = if name == " " { "Space" } else { name.clone() }
@@ -92,7 +120,7 @@ pub fn App.page_input(mut a: App, e: ui.InputEvent) {
             } else if key is .Char { ch } {
                 if e.mods.cmd && ch == 'v' { a.want_paste = true; return }
                 if e.mods.cmd && ch == 'c' {
-                    let session = a.session.clone()
+                    let session = a.p.session.clone()
                     if !session.is_empty() {
                         a.command(ID_COPY, session, "Runtime.evaluate", "{\"expression\":\"String(getSelection())\",\"returnByValue\":true}")
                     }

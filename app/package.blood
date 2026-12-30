@@ -6,6 +6,13 @@ Package {
     version: "0.1.0"
     entry: "artery.main"
     toolchain: "0.0.28"
+    // Blood has no call for the colour of the title bar, and none for sound and video.
+    ffi: Ffi {
+        common: Link { c_sources: ["media.c", "media_player.c", "media_read.c", "media_track.c", "media_feed.c", "media_store.c", "media_draw.c", "media_sound.c", "media_source.c", "media_ff.c"], include_dirs: ["ffmpeg"] }
+        windows: Link { c_sources: ["title_bar.c", "media_win.c"], libs: ["dwmapi", "user32", "ole32"] }
+        linux: Link { c_sources: ["media_linux.c"], libs: ["m", "dl"], ld_flags: ["-pthread"] }
+        symbols: ["artery_title_bar", "artery_media_*"]
+    }
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.tokens", source: .Blood }
@@ -18,5 +25,5 @@ Package {
         Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
         Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
     ]
-    windows: Windows { product: "Artery", description: "Artery browser" }
+    windows: Windows { icon: "icon.ico", product: "Artery", description: "Artery browser" }
 }

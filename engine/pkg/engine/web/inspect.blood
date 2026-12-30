@@ -61,6 +61,8 @@ pub linear struct Tools {
     pub window_y: i32 = 0
     pub minimized: bool = false
     pub force_focus: bool = false
+    /// Nobody looks at the page (`Page.rest`): it draws nothing and its timers run once a second.
+    pub resting: bool = false
     /// Emulated delay in ms and bytes per second down, for `navigator.connection`. 0 is no limit.
     pub net_delay: f64 = 0.0
     pub net_down: f64 = 0.0
@@ -147,6 +149,18 @@ pub linear struct Tools {
     pub downloads: Vec<(str, str, Option<Vec<u8>>)> = []
     /// What came from the front process and hasn't been handled.
     pub wire: Vec<Vec<u8>> = []
+    /// How many of those at its start leave no page.
+    pub harmless: u64 = 0
+    /// When the page loop last began a turn, 0 without that loop, and whether it is for the answer to a command.
+    pub turn: u64 = 0
+    pub answering: bool = false
+    /// Windows that are on their way elsewhere.
+    pub going: Vec<Going> = []
+    /// Since when the script runs, and when it looks for commands: give_way.blood.
+    priv began: u64 = 0
+    pub look_at: u64 = std.u64.MAX
+    /// A script had to end because its page is left. So has every other until the page loop gets to that.
+    pub cut: bool = false
     /// The controller waits, not the engine (`Page.pump_ready`), and until when it may.
     priv outside: bool = false
     priv wake: u64 = 0
@@ -169,24 +183,29 @@ pub linear struct ToolWriter {
 
 /// Until a script sends something, the page thread reads the client's commands itself between tasks.
 /// From then on the answer may be needed while that script still stands, so a reader thread takes
-/// over for good: `to` hands it `events`, the page's channel.
-pub linear struct Relay { priv to: std.sync.Sink<std.sync.Sink<net.Event>>, priv events: std.sync.Sink<net.Event> }
+/// over for good: `to` hands it `caller`, the way into the page. So it does once a script takes long.
+pub linear struct Relay { priv to: std.sync.Sink<net.Caller>, priv caller: net.Caller }
 
-pub fn Relay.new(move to: std.sync.Sink<std.sync.Sink<net.Event>>, move events: std.sync.Sink<net.Event>) -> Relay {
-    Relay { to: move to, events: move events }
+pub fn Relay.new(move to: std.sync.Sink<net.Caller>, move caller: net.Caller) -> Relay {
+    Relay { to: move to, caller: move caller }
 }
 
 priv fn start_relay(relay: Option<Relay>) {
     if relay is .Some(r) {
-        match move r.to.send(r.events.share()) {
+        match move r.to.send(r.caller.share()) {
             .Ok(_) => {}
             .Err(e) => match move e { .Full { item } => item.release(), .Closed { item } => item.release() }
         }
     }
 }
 
-pub fn ToolWriter.send(w: ToolWriter, move bytes: Vec<u8>) -> bool {
+/// Have the reader thread take the client's commands from now on.
+pub fn ToolWriter.listen(w: ToolWriter) {
     if w.queued.with({ a => a.swap(1, .Relaxed) }) == 0 { start_relay(w.relay) }
+}
+
+pub fn ToolWriter.send(w: ToolWriter, move bytes: Vec<u8>) -> bool {
+    w.listen()
     w.sink.send(move bytes).is_ok()
 }
 
@@ -204,9 +223,9 @@ priv fn drop_sink(move out: Option<ToolSink>) {
             let ToolSink { tx } = move s
             let ToolWriter { sink, queued, relay } = move tx
             if move relay is .Some(r) {
-                let Relay { to, events } = move r
+                let Relay { to, caller } = move r
                 to.release()
-                events.release()
+                caller.release()
             }
             queued.release_atomic()
             sink.release()
@@ -244,10 +263,19 @@ pub fn Page.open_heap(mut p: Page, doc: u32) -> Option<Heap> {
         return .None
     }
     p.runtimes[0].set_deadline(0)
+    watch_script(mut p.runtimes[0].host)
     // Nothing outside of the heap holds bare values now.
     p.runtimes[0].tidy()
     p.runtimes[0].no_gc += 1
     .Some(Heap { ix: 0, doc, back, realm: ix })
+}
+
+/// `open_heap` to tell the page's scripts of something: their handlers get the time that a task gets.
+pub fn Page.open_events(mut p: Page, doc: u32) -> Option<Heap> {
+    let h = p.open_heap(doc)?
+    let limit = task_limit(p.runtimes[h.ix].host)
+    p.runtimes[h.ix].set_deadline(limit)
+    .Some(h)
 }
 
 /// Open the heap of document `doc` in the world with this key, which is made when it's new. What runs
@@ -261,12 +289,13 @@ pub fn Page.open_world(mut p: Page, doc: u32, key: str) -> Option<Heap> {
     }
 }
 
-/// Run the promise jobs that came up, and give the page its state back.
-pub fn Page.close_heap(mut p: Page, h: Heap) {
+/// Run the promise jobs that came up, and give the page its state back. The jobs get the time of a task, unless they are
+/// the client's own.
+pub fn Page.close_heap(mut p: Page, h: Heap, own: bool = false) {
     p.runtimes[h.ix].no_gc -= 1
     p.runtimes[h.ix].tidy()
     p.runtimes[h.ix].realm = 0
-    tools_jobs(mut p.runtimes[h.ix])
+    closing_jobs(mut p.runtimes[h.ix], own)
     after_task(mut p.runtimes[h.ix])
     p.runtimes[h.ix].safepoint()
     return_peers(mut p, h.realm)
@@ -462,6 +491,19 @@ pub fn Page.unroot(mut p: Page, doc: u32, r: js.Root) {
 }
 
 /// Run promise jobs, and report what nobody caught.
+priv fn closing_jobs(mut rt: js.Runtime, own: bool) {
+    if rt.host.tools.cut { rt.drop_jobs(); return }
+    if !rt.host.tools.on || rt.out_of_memory { tools_jobs(mut rt); return }
+    let late = rt.terminated
+    if late { rt.host.view.runaways += 1 }
+    rt.set_deadline(if late { deadline_in(1000) } else if own { 0 } else { task_limit(rt.host) })
+    tools_jobs(mut rt)
+    if rt.terminated {
+        rt.drop_jobs()
+        if !late && !rt.host.tools.cut { rt.host.view.runaways += 1 }
+    }
+}
+
 priv fn tools_jobs(mut rt: js.Runtime) {
     rt.run_jobs() catch { js.Throw { v } => report_event_error(mut rt, v) }
     event_rejections(mut rt)
@@ -469,7 +511,7 @@ priv fn tools_jobs(mut rt: js.Runtime) {
 
 /// Tell clients of an exception that nobody caught and no script prevented.
 pub fn tools_exception(mut rt: js.Runtime, v: js.Value, promise: bool) {
-    if !rt.host.tools.on { return }
+    if !rt.host.tools.on || rt.host.tools.cut { return }
     let text = rt.format_uncaught(v)
     let value = rt.root(v)
     let at = rt.host.io.now_ms()
@@ -731,7 +773,7 @@ pub fn ask_dialog(mut h: Host, kind: str, message: str, fallback: str) -> Dialog
     let answered = false
     let preloads: u64 = 0
     while !answered {
-        let ev = match move h.io.next_until(now() + 3_600_000_000_000) { .Some(e) => move e, .None => break }
+        let ev = match move h.io.next_until(now() + 3_600_000_000_000, true) { .Some(e) => move e, .None => break }
         match move ev {
             .WsMessage { id, text, bytes } => {
                 if id != net.WIRE { h.backlog.push(.WsMessage { id, text, bytes: move bytes }); continue }
@@ -800,6 +842,7 @@ pub fn Page.collect_garbage(mut p: Page, doc: u32) {
     let .Some(h) = p.open_heap(doc) else { return }
     p.runtimes[h.ix].kept_clear()
     p.runtimes[h.ix].collect()
+    p.runtimes[h.ix].cut_to_size()
     p.close_heap(h)
 }
 
@@ -851,7 +894,7 @@ priv fn hold_window(mut h: Host, window: u32) {
     if !announce_window(mut h, window) { return }
     let preloads: u64 = 0
     loop {
-        let ev = match move h.io.next_until(now() + 3_600_000_000_000) { .Some(e) => move e, .None => break }
+        let ev = match move h.io.next_until(now() + 3_600_000_000_000, true) { .Some(e) => move e, .None => break }
         match move ev {
             .WsMessage { id, text, bytes } => {
                 if id != net.WIRE { h.backlog.push(.WsMessage { id, text, bytes: move bytes }); continue }

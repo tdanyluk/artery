@@ -1,0 +1,31 @@
+// Colours the title bar of this thread's windows. Takes 0xRRGGBB; Windows wants 0xBBGGRR.
+#include <windows.h>
+#include <dwmapi.h>
+
+static COLORREF turned(unsigned int c) { return RGB((c >> 16) & 255, (c >> 8) & 255, c & 255); }
+
+// The tests name another icon here, so their windows can be told from the user's own.
+static void other_icon(HWND w) {
+    WCHAR path[MAX_PATH];
+    DWORD n = GetEnvironmentVariableW(L"ARTERY_ICON", path, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return;
+    for (int big = 0; big < 2; big++) {
+        HANDLE icon = LoadImageW(NULL, path, IMAGE_ICON, GetSystemMetrics(big ? SM_CXICON : SM_CXSMICON), GetSystemMetrics(big ? SM_CYICON : SM_CYSMICON), LR_LOADFROMFILE);
+        if (icon) SendMessageW(w, WM_SETICON, big ? ICON_BIG : ICON_SMALL, (LPARAM)icon);
+    }
+}
+
+static BOOL CALLBACK tint(HWND w, LPARAM p) {
+    const COLORREF *c = (const COLORREF *)p;
+    if (!(GetWindowLongW(w, GWL_STYLE) & WS_CAPTION)) return TRUE;
+    DwmSetWindowAttribute(w, 35 /* DWMWA_CAPTION_COLOR */, &c[0], sizeof c[0]);
+    DwmSetWindowAttribute(w, 36 /* DWMWA_TEXT_COLOR */, &c[1], sizeof c[1]);
+    DwmSetWindowAttribute(w, 34 /* DWMWA_BORDER_COLOR */, &c[2], sizeof c[2]);
+    other_icon(w);
+    return TRUE;
+}
+
+int artery_title_bar(unsigned int back, unsigned int text) {
+    COLORREF c[3] = { turned(back), turned(text), turned(0x2A2E38) };
+    return EnumThreadWindows(GetCurrentThreadId(), tint, (LPARAM)c) ? 0 : 1;
+}

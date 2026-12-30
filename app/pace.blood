@@ -1,0 +1,54 @@
+/// Leaves a busy page time for its own work. The engine draws and packs every picture on the thread that also runs the
+/// page's scripts. While a large page loads one picture can take a second, and asking for the next one at once would
+/// keep the scripts waiting for as long again.
+namespace artery
+
+/// How long after it began to load a page may still be busy starting.
+const STARTING_MS: u64 = 20_000
+/// A picture that takes longer than this is a costly one.
+const COSTLY_MS: u64 = 400
+/// The longest wait for the next picture, and how soon after a click, key or wheel there is none.
+const LONGEST_REST_MS: u64 = 1_000
+const TOUCHED_MS: u64 = 1_500
+
+pub struct Pace {
+    /// The engine sends more pictures once it hears that these came.
+    pictures: Vec<u64> = []
+    due_ms: u64 = 0
+    /// When the engine was last told to go on.
+    went_ms: u64 = 0
+    /// When this page began, and how long the last strip took.
+    began_ms: u64 = 0
+    strip_took: u64 = 0
+    strip_came: u64 = 0
+}
+
+pub fn App.touch(mut a: App) { a.touched_ms = a.now_ms }
+fn App.touched(a: App) -> bool { a.touched_ms > 0 && a.now_ms < a.touched_ms + TOUCHED_MS }
+fn App.starting(a: App) -> bool { a.p.loading || a.p.pace.began_ms > 0 && a.now_ms < a.p.pace.began_ms + STARTING_MS }
+
+/// Picture `n` has come. Rest for about as long as it took, so that at least half of the time is the page's.
+pub fn App.picture_came(mut a: App, n: u64) {
+    let took = if a.p.pace.went_ms == 0 { 0 } else { a.now_ms - std.num.min(a.now_ms, a.p.pace.went_ms) }
+    a.p.pace.pictures.push(n)
+    a.p.pace.due_ms = a.now_ms + (if took < COSTLY_MS { 0 } else { std.num.min(took, LONGEST_REST_MS) })
+    a.next_picture()
+}
+
+/// Tell the engine to go on, if it's time.
+pub fn App.next_picture(mut a: App) {
+    if a.p.pace.pictures.is_empty() || a.at == a.front && a.starting() && !a.touched() && a.now_ms < a.p.pace.due_ms { return }
+    a.p.pace.went_ms = a.now_ms
+    for n in std.mem.replace(mut a.p.pace.pictures, []) { a.page_command("Page.screencastFrameAck", "{\"sessionId\":$n}") }
+}
+
+pub fn App.strip_came(mut a: App) {
+    a.p.pace.strip_came = a.now_ms
+    a.p.pace.strip_took = a.now_ms - std.num.min(a.now_ms, a.p.waiting_ms)
+}
+
+/// Whether the parts of the page that aren't on screen should wait. They took long and nobody has touched the page.
+pub fn App.strips_rest(a: App) -> bool {
+    let p = a.p.pace
+    a.starting() && !a.touched() && a.now_ms < p.strip_came + std.num.min(p.strip_took * 3, 4 * LONGEST_REST_MS)
+}

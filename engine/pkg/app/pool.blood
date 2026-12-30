@@ -13,6 +13,8 @@ pub struct PoolConfig {
     pub memory: u64 = 1_073_741_824
     /// A worker is replaced after this many pages.
     pub max_pages: u64 = 200
+    /// Who encrypts, as `net.Config.tls`. "" leaves it to BLOOD_BROWSER_TLS.
+    pub tls: str = ""
 }
 
 /// The interpreter weighs the whole process, including retained allocator
@@ -115,6 +117,7 @@ pub fn Pool.new(move config: PoolConfig) -> Pool needs { std.sys.ProcSys, std.sy
             if !env_hidden(e) { env.push(e.clone()) }
         }
     }
+    set_tls(mut env, config.tls)
     let workers: Vec<Worker> = []
     for _i in 0..config.size { workers.push(Worker { tx: std.bytes.Bytes.new(), rx: std.bytes.Bytes.new() }) }
     Pool {

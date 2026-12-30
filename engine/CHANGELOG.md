@@ -4,6 +4,13 @@ All notable changes to Blood Browser are documented in this file.
 
 ## Unreleased
 
+### Added
+
+- TLS 1.2 and 1.3 by AWS-LC on Windows, now the default there. `BLOOD_BROWSER_TLS`
+  or `--tls` chooses `aws-lc` or `builtin`, and `BLOOD_BROWSER_CA_FILE` names more
+  certificate authorities to trust. Building on Windows needs
+  `tools/vendor-awslc.ps1` once.
+
 ### Changed
 
 - Sped up case-insensitive attribute selector matching by comparing without
@@ -37,6 +44,11 @@ All notable changes to Blood Browser are documented in this file.
 
 ### Fixed
 
+- Scripts can't hang a page of the DevTools server any more. `Page.navigate`,
+  `Page.reload`, `Page.navigateToHistoryEntry` and `Page.close` end a script of the
+  old document that keeps running, commands no longer wait behind network traffic
+  or a row of scripts, and event handlers for input have the time limit of other
+  tasks. A document whose tasks keep running out of time gets less for the next.
 - PowerShell tab completion lists the commands again. It reads the sections of the new
   command-line help.
 - `Page.addScriptToEvaluateOnNewDocument` with `runImmediately` and a `worldName`

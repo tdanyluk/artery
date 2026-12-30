@@ -2,31 +2,47 @@
 /// Nothing here touches a socket or a window, so all of it can be tested alone.
 namespace artery
 
+pub const TABS_H: f32 = 38.0
 pub const TOOLBAR_H: f32 = 48.0
+/// The bookmarks bar, which is there once there are bookmarks.
+pub const MARKS_H: f32 = 32.0
 pub const STATUS_H: f32 = 26.0
 
 /// Answers to these commands matter. Everything else is sent with a higher id and forgotten.
-pub const ID_CREATE: u64 = 1
-pub const ID_ATTACH: u64 = 2
 pub const ID_HISTORY: u64 = 3
 pub const ID_NAVIGATE: u64 = 4
 pub const ID_COPY: u64 = 5
+pub const ID_SCROLL: u64 = 6
+pub const ID_STRIP: u64 = 7
 const ID_REST: u64 = 100
 
 pub struct App {
     address: ui.TextField = ui.TextField {}
     /// The user is editing the address, so a navigation must not overwrite it.
     editing: bool = false
-    url: str = ""
-    title: str = ""
-    status: str = "Starting the engine..."
-    loading: bool = false
+    in_address: bool = false
+    /// The old address is to be selected as soon as the mouse button is up. The field ignores it before.
+    select_due: bool = false
+    address_held: bool = false
+    address_ms: u64 = 0
     image: ui.ImageId = ui.ImageId.none()
 
-    target: str = ""
-    session: str = ""
-    history_at: i64 = 0
-    history_len: i64 = 0
+    /// The tab that commands and answers are about. It is out of `tabs` while it's here.
+    p: Tab = Tab { status: "Starting the engine..." }
+    tabs: Vec<Tab> = [Tab {}]
+    at: u64 = 0
+    /// The tab on screen.
+    front: u64 = 0
+    /// Show the page again although nothing on it changed.
+    redraw: bool = false
+    /// Counts pages and sizes shown, for `Scroll.turn`.
+    turns: u64 = 0
+    /// The last tab was closed.
+    quit: bool = false
+    settings: Settings = Settings {}
+    changes: Vec<Change> = []
+    /// The settings are on screen in place of the page.
+    panel: bool = false
 
     /// Size of the page area in points, and pixels per point.
     page_w: f32 = 0.0
@@ -37,39 +53,48 @@ pub struct App {
 
     next_id: u64 = 100
     outbox: Vec<str> = []
-    /// The last command in `outbox` is a mouse move a newer one may replace.
-    last_is_move: bool = false
-    /// The newest picture of the page, as base64 JPEG.
-    frame: str = ""
+    now_ms: u64 = 0
+    /// The last click, key, pointer or wheel movement over the page.
+    touched_ms: u64 = 0
+    /// The newest pointer position the engine hasn't been told about.
+    move_x: Option<f32> = .None
+    move_y: f32 = 0.0
+    move_mods: u32 = 0
+    /// What the window shows, when no single picture has it all.
+    canvas: Vec<u8> = []
+    /// Players, what the page's elements asked of them, and the script's secret name. Without a name there are none.
+    media: Vec<Player> = []
+    asks: Vec<MediaAsk> = []
+    /// Addresses whose cookies the engine was asked for.
+    opening: Vec<Opening> = []
+    media_name: str = ""
     want_paste: bool = false
     copied: Option<str> = .None
-    first_url: str = ""
 }
 
 /// Queue a command with a chosen id. An empty `session` addresses the browser itself.
 pub fn App.command(mut a: App, id: u64, session: str, method: str, params: str) {
     let to = if session.is_empty() { "" } else { ",\"sessionId\":${std.json.encode(session)}" }
     a.outbox.push("{\"id\":$id,\"method\":\"$method\",\"params\":$params$to}")
-    a.last_is_move = false
 }
 
 /// Queue a command for the page. Does nothing before the page exists.
 pub fn App.page_command(mut a: App, method: str, params: str) {
-    if a.session.is_empty() { return }
+    if a.p.session.is_empty() { return }
     a.next_id += 1
     let id = a.next_id
-    let session = a.session.clone()
+    let session = a.p.session.clone()
     a.command(id, session, method, params)
 }
 
 pub fn App.navigate(mut a: App, url: str) {
-    a.url = url.clone()
-    a.address.set(url)
+    a.show_url(url)
     a.editing = false
-    a.loading = true
-    a.status = "Loading $url"
-    if a.session.is_empty() { a.first_url = url.clone(); return }
-    let session = a.session.clone()
+    if a.at == a.front { a.address.set(url) }
+    a.p.loading = true
+    a.p.status = "Loading $url"
+    if a.p.session.is_empty() { a.p.first_url = url.clone(); return }
+    let session = a.p.session.clone()
     a.command(ID_NAVIGATE, session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")
 }
 
@@ -110,6 +135,8 @@ pub fn App.resize(mut a: App, w: f32, h: f32, scale: f32) {
     a.page_w = w
     a.page_h = h
     a.scale = scale
+    // Everything drawn so far has the wrong width.
+    a.new_page()
     a.send_size()
 }
 
@@ -121,24 +148,63 @@ pub fn App.send_size(mut a: App) {
     a.page_command("Emulation.setDeviceMetricsOverride", "{\"width\":$w,\"height\":$h,\"deviceScaleFactor\":$scale,\"mobile\":false}")
 }
 
-pub fn App.can_back(a: App) -> bool { a.history_at > 0 }
-pub fn App.can_forward(a: App) -> bool { a.history_at + 1 < a.history_len }
+pub fn App.can_back(a: App) -> bool { a.p.history_at > a.p.history_first }
+pub fn App.can_forward(a: App) -> bool { a.p.history_at + 1 < a.p.history_len }
 
 pub fn App.go_history(mut a: App, step: i64) {
-    let to = a.history_at + step
-    if to < 0 || to >= a.history_len { return }
-    a.loading = true
+    let to = a.p.history_at + step
+    if to < a.p.history_first || to >= a.p.history_len { return }
+    a.p.loading = true
     a.page_command("Page.navigateToHistoryEntry", "{\"entryId\":$to}")
 }
 
 pub fn App.reload(mut a: App) {
-    if a.url.is_empty() { return }
-    a.loading = true
+    if a.p.url.is_empty() { return }
+    a.p.loading = true
     a.page_command("Page.reload", "{}")
 }
 
+/// The address was edited. Typing before the old address could be selected replaces it all the same.
+pub fn App.edit_address(mut a: App, move change: ui.FieldChange) {
+    a.editing = true
+    let first = std.mem.replace(mut a.select_due, false)
+    if first && !(change.operation is .Select) { change.selection = ui.doc.Selection { anchor: 0, caret: a.address.value.len } }
+    let _ = a.address.apply_change(change)
+}
+
+pub fn App.stop(mut a: App) {
+    a.p.loading = false
+    a.p.status = "Stopped"
+    a.page_command("Page.stopLoading", "{}")
+}
+
+/// Whether the address box has the keyboard, and whether the mouse button is down on it.
+/// Getting the keyboard selects the old address, so typing replaces it.
+pub fn App.address_focus(mut a: App, now: bool, held: bool) {
+    if held && !a.address_held {
+        // A second fast click means the same as the first.
+        if a.in_address && a.now_ms < a.address_ms + 500 { a.select_due = true }
+        a.address_ms = a.now_ms
+    }
+    a.address_held = held
+    if now && a.in_address && a.select_due && !held {
+        a.select_due = false
+        // The field only notices a selection that differs from the last one, so turn it around each time.
+        let end = a.address.value.len
+        if a.address.selection.anchor == 0 { a.address.select(end, 0) } else { a.address.select(0, end) }
+    }
+    if now == a.in_address { return }
+    a.in_address = now
+    a.editing = now
+    a.select_due = now
+    if !now {
+        let url = a.p.url.clone()
+        a.address.set(url)
+    }
+}
+
 pub fn App.ask_history(mut a: App) {
-    if a.session.is_empty() { return }
-    let session = a.session.clone()
+    if a.p.session.is_empty() { return }
+    let session = a.p.session.clone()
     a.command(ID_HISTORY, session, "Page.getNavigationHistory", "{}")
 }

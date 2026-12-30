@@ -1,7 +1,7 @@
 namespace app
 
 test "buttons and rows of a list are as high as the fonts that their labels need" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
         // The font has one letter only and is not the first of the text, like the one that draws Japanese on an English
         // page. Rows are a pixel higher than the highest label, and at least 1.2 times the font size.
         let j = Job {
@@ -21,7 +21,7 @@ test "buttons and rows of a list are as high as the fonts that their labels need
 }
 
 test "a file field is 34 digits wide, and a hidden option leaves a list as it is" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
         let j = Job {
             width:900,height:300,what:.Evaluate
             html:.Some("""

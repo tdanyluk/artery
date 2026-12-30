@@ -526,7 +526,7 @@ pub fn Page.follow_tab(mut p: Page, doc: u32, reverse: bool) {
     let from = base.NO_NODE
     let first = true
     for _i in 0..32 {
-        let h = p.open_heap(at) ?? return
+        let h = p.open_events(at) ?? return
         let ix = h.ix
         if !first { input_tab(mut p.runtimes[ix], from, reverse) }
         first = false

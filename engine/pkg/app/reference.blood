@@ -9,6 +9,7 @@ WebDriver HTTP and WebDriver BiDi server. Keep it private.
   --port=N  Listen on port N (9222; 0 picks a port)
   --host=IP  Default 127.0.0.1; non-loopback requires a token
   --max-clients=N  Shared WebSocket limit (256); also caps WebDriver sessions
+  --tls=aws-lc|builtin  Who encrypts connections; overrides BLOOD_BROWSER_TLS
   --block-request=HOST,METHOD,TYPE  Block matching requests (* for any field, repeatable)
   --max-sessions=N  WebDriver session limit (16; range 1 to 128)
   --url-base=PATH  Prefix WebDriver routes, not DevTools routes
@@ -26,6 +27,7 @@ Browser control server, separate from the rendering API.
   --host=IP, --remote-debugging-address=IP  Default 127.0.0.1
   --token=TEXT  Prefer BLOOD_BROWSER_TOKEN. Required off loopback.
   --max-clients=N  Shared WebSocket limit (256); also caps WebDriver sessions
+  --tls=aws-lc|builtin  Who encrypts connections; overrides BLOOD_BROWSER_TLS
   --block-request=HOST,METHOD,TYPE  Block matching requests (* for any field, repeatable)
   --page-memory-mb=N  CDP page memory budget in MiB (768 to 1536, default 768)
   --process-per-page  Start a fresh process for every independent page; disable reuse
@@ -70,6 +72,8 @@ priv fn reference_json() -> str {
     }
     let environment: Vec<Pair> = [
         Pair { name: "BLOOD_BROWSER_TOKEN", value: "Bearer token for HTTP, DevTools and WebDriver. A token file (HTTP only) or explicit token takes precedence." },
+        Pair { name: "BLOOD_BROWSER_TLS", value: "Who encrypts connections: aws-lc (default on Windows) or builtin (Blood's own unaudited code, the only one elsewhere). Neither replaces the other when it fails. --tls overrides it." },
+        Pair { name: "BLOOD_BROWSER_CA_FILE", value: "PEM file of certificate authorities to trust beside the system's." },
         Pair { name: "TZ", value: "Default time zone for command-line and HTTP page jobs when no timezone field or --timezone is supplied. Named zones need host zoneinfo; UTC and numeric offsets work without it." },
         Pair { name: "BLOOD_TRACE_CLI", value: "Set to 1 with --timings for CLI start and finish timestamps in nanoseconds on stderr (one page)." },
         Pair { name: "BLOOD_LOAD_TRACE", value: "Set to 1 with --timings to list the order of page tasks and network turns, for diagnosis." },

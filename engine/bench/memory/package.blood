@@ -7,6 +7,7 @@ Package {
         Dep { name: "net" }
         Dep { name: "base" }, Dep { name: "raster" }
         Dep { name: "fonts" }, Dep { name: "layout" }, Dep { name: "paint" }, Dep { name: "image", source: .Blood }
+        Dep { name: "awstls", allow_ffi: true }
         Dep { name: "netio", caps: [.Clock, .Fs, .Net, .Process, .Env, .Random, .Scheduler] }
     ]
 }

@@ -258,3 +258,16 @@ test "CDP detach drops only its own wait before a shared promise resolves" {
     assert c.waits.is_empty() && c.objects.len() == 1
     assert c.objects.get_view(c.next_object) is .Some(r) && r.session == 2
 }
+
+test "--tls takes a known name and replaces the variable a page process would inherit" {
+    assert cdp_config(["serve", "--cdp"], "")?.tls == ""
+    assert cdp_config(["serve", "--cdp", "--tls", "builtin"], "")?.tls == "builtin"
+    assert cdp_config(["--remote-debugging-port=0", "--tls=aws-lc"], "")?.tls == "aws-lc"
+    assert driver_config(["serve", "--webdriver", "--tls=builtin"], "")?.tls == "builtin"
+    for wrong in ["", "openssl", "AWS-LC"] { assert (try cdp_config(["serve", "--cdp", "--tls=$wrong"], "")).is_err() }
+    let env: Vec<str> = ["A=1", "Blood_Browser_Tls=aws-lc", "BLOOD_BROWSER_TLS=aws-lc", "B=2"]
+    set_tls(mut env, "")
+    assert env.len() == 4
+    set_tls(mut env, "builtin")
+    assert env == ["A=1", "B=2", "BLOOD_BROWSER_TLS=builtin"]
+}

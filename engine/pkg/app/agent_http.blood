@@ -103,13 +103,13 @@ priv fn model_receive(move io:net.Handle,req:net.Request,signals:std.sys.SignalW
     reply
 }
 
-priv fn agent_http(req:net.Request,signals:std.sys.SignalWatcher,timeout:u64,show:bool,raw:bool,note:str) -> ModelAnswer needs { std.sys.Host,std.tasks.Tasks } {
+priv fn agent_http(req:net.Request,signals:std.sys.SignalWatcher,timeout:u64,show:bool,raw:bool,note:str) -> ModelAnswer needs { std.sys.Host,std.tasks.Tasks, awstls.Native } {
     let u = std.url.parse(req.url) ?? return ModelAnswer { error:"Invalid endpoint URL" }
     let local = is_loopback_name(u.host)
     if !(u.scheme == "https" || local && u.scheme == "http") || !u.userinfo.is_empty() {
         return ModelAnswer { error:"Use HTTPS or a loopback HTTP endpoint without credentials in its URL" }
     }
-    let config = net.Config { allow_private:local,allow_file:false,http2:false,max_body:8388608,timeout_ms:timeout,max_time_ms:timeout }
+    let config = net.host_paths(net.Config { allow_private:local,allow_file:false,http2:false,max_body:8388608,timeout_ms:timeout,max_time_ms:timeout })
     let cmds:std.sync.Channel<net.Cmd> = std.sync.Channel.unbounded()
     let evs:std.sync.Channel<net.Event> = std.sync.Channel.unbounded()
     let sink = evs.sink()

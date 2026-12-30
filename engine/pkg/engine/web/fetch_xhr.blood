@@ -328,11 +328,12 @@ priv fn xhr_next(mut host: Host, id: u64, until: u64) -> Option<net.Event> {
         if event_id(host.backlog[i]) == id { return (try host.backlog.remove(i)).ok() }
     }
     loop {
-        match move host.io.next_until(until) {
+        match move await_event(mut host, until) {
             .None => return .None
             .Some(e) => {
                 if e is .CookieBatch(batch) { host.drain_cookie_batches(); host.publish_cookie_batch(batch); continue }
                 if event_id(e) == id { return .Some(move e) }
+                note_arrival(mut host, e)
                 host.backlog.push(move e)
             }
         }

@@ -162,7 +162,7 @@ pub fn Page.load_cookies(mut p: Page, move list: Vec<net.Cookie>) {
     p.host.io.send(.ClearCookies)
     p.host.io.send(.LoadCookies(move list))
     for x in heard {
-        let h = p.open_heap(x.0) ?? continue
+        let h = p.open_events(x.0) ?? continue
         let after = cookies(mut p.runtimes[h.ix].host, "")
         let store = win_object(mut p.runtimes[h.ix], CLS_COOKIE_STORE)
         cookies_changed(mut p.runtimes[h.ix], store, x.1, after)
