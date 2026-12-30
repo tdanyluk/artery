@@ -6,8 +6,9 @@ from report_charts import bars, legend, lines
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.join(HERE, "..", ".work")
 CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-BOTH = ["Artery", "Chrome"]
-NAME = {"ours": "Artery", "Chrome": "Chrome"}
+ENGINES = ["Blood Browser", "Chrome"]
+WINDOWS = ["Artery", "Chrome"]
+NAME = {"ours": "Blood Browser", "Chrome": "Chrome"}
 SETS = [("small-on", "Small pages, scripts on"), ("small-off", "Small pages, scripts off"), ("big-off", "Big pages, scripts off"), ("big-on", "Big pages, scripts on")]
 
 
@@ -21,7 +22,7 @@ TIMES = {(r["pages"], r["photos"], r["measure"], r["part"], NAME[r["browser"]]):
 
 
 def pair(pages, photos, measure, part="everything"):
-    return {n: TIMES[pages, photos, measure, part, n] for n in BOTH if (pages, photos, measure, part, n) in TIMES}
+    return {n: TIMES[pages, photos, measure, part, n] for n in ENGINES if (pages, photos, measure, part, n) in TIMES}
 
 
 def ms(v): return f"{v / 1000:.1f} s" if v >= 1000 else f"{v:.0f} ms"
@@ -34,7 +35,7 @@ def speed_panels():
     out = []
     for key, title in SETS:
         rows = [(f"photos {p}", pair(key, p, "HTML from both, 8 at once")) for p in ("off", "on")]
-        out.append(f"<div><h4>{title}</h4>{bars(rows, BOTH, rate, 340, 66)}</div>")
+        out.append(f"<div><h4>{title}</h4>{bars(rows, ENGINES, rate, 340, 66)}</div>")
     return f'<div class="grid">{"".join(out)}</div>'
 
 
@@ -42,7 +43,7 @@ def memory_panels():
     out = []
     for part, title in (("everything", "The whole browser"), ("only the engine", "Only what draws the pages")):
         rows = [(t.replace(" pages", ""), pair(k, "on", "Highest memory", part)) for k, t in SETS]
-        out.append(f"<div><h4>{title}</h4>{bars(rows, BOTH, mb, 340, 104)}</div>")
+        out.append(f"<div><h4>{title}</h4>{bars(rows, ENGINES, mb, 340, 104)}</div>")
     return f'<div class="grid">{"".join(out)}</div>'
 
 
@@ -58,7 +59,7 @@ def window_rows():
 
 def tabs():
     new, plain = read_csv("ten-new.csv"), read_csv("ten-novideo.csv")
-    return {"Artery": plain, "Artery with videos": [r for r in new if r["browser"] == "Artery"], "Chrome": [r for r in new if r["browser"] == "Chrome"]}
+    return {"Artery with videos": [r for r in new if r["browser"] == "Artery"], "Artery without videos": plain, "Chrome": [r for r in new if r["browser"] == "Chrome"]}
 
 
 def table(head, rows):
@@ -72,8 +73,8 @@ def all_numbers():
         for p in ("off", "on"):
             for m, (name, f) in show.items():
                 a = pair(key, p, m)
-                rows.append([title, p, name, f(a["Artery"]), f(a["Chrome"])])
-    return table(["Pages", "Photos", "Measure", "Artery", "Chrome"], rows)
+                rows.append([title, p, name, f(a["Blood Browser"]), f(a["Chrome"])])
+    return table(["Pages", "Photos", "Measure", "Blood Browser", "Chrome"], rows)
 
 
 def tab_table(t):
@@ -86,9 +87,9 @@ def fill(template):
     with open(os.path.join(HERE, "report_words.json"), encoding="utf-8") as f: words = json.load(f)
     parts = {
         **words,
-        "start": bars([("Start to picture", pair("start", "", "From start to picture, small page"))], BOTH, ms),
-        "speed": speed_panels(), "memory": memory_panels(), "legend": legend(BOTH), "legend3": legend(list(t)),
-        "sites": bars(site_rows("big-on", "on"), BOTH, ms), "windows": bars(window_rows(), BOTH, ms),
+        "start": bars([("Start to picture", pair("start", "", "From start to picture, small page"))], ENGINES, ms),
+        "speed": speed_panels(), "memory": memory_panels(), "legend": legend(ENGINES), "legendwindows": legend(WINDOWS),
+        "sites": bars(site_rows("big-on", "on"), ENGINES, ms), "windows": bars(window_rows(), WINDOWS, ms),
         "tabs": lines({n: [float(r["reserved_mb"]) for r in rows] for n, rows in t.items()}, [str(i) for i in range(1, 11)] + ["at rest"], lambda v: f"{v:,.0f}", unit=" MB"),
         "tabtable": tab_table(t), "all": all_numbers(),
     }

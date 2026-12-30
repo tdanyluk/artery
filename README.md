@@ -30,11 +30,11 @@ Right-click the title bar for the task manager, which shows memory, processor us
 
 ## Speed and memory against Chrome
 
-All results with charts: [docs/artery-vs-chrome.pdf](docs/artery-vs-chrome.pdf), measured on 2026-12-30 and 31 on one laptop.
+All results with charts: [docs/artery-vs-chrome.pdf](docs/artery-vs-chrome.pdf), measured on 2026-12-30 and 31 on one laptop. Blood Browser is the engine, without a window; Artery is this window with Blood Browser inside it. The first four rows time Blood Browser alone, the last three Artery.
 
-| | Artery | Chrome |
+| | Blood Browser or Artery | Chrome |
 |---|---|---|
-| Start to the picture of a small page, engine only | 113 ms | 777 ms |
+| Start to the picture of a small page | 113 ms | 777 ms |
 | Small pages, scripts and photos on, 8 at once | 580 a second | 16 a second |
 | Big pages, scripts off, photos on, 8 at once | 118 a second | 6.2 a second |
 | Big pages, scripts and photos on, 8 at once | 3.3 a second | 3.3 a second |

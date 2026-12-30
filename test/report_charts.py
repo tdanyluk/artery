@@ -1,7 +1,10 @@
-"""Bar and line charts as SVG text for report.py. Colours and shapes follow one scheme: ours blue, Chrome orange."""
+"""Bar and line charts as SVG text for report.py. One colour scheme: Blood Browser and our window around it red, Chrome blue."""
 from html import escape
 
-COLOUR = {"Artery": "#257de0", "Chrome": "#f47230", "Artery with videos": "#00b894"}
+RED, BLUE = "#d62839", "#257de0"
+PLAIN = "Artery without videos"  # the same program in another state: same colour, dashed
+COLOUR = {"Blood Browser": RED, "Artery": RED, "Artery with videos": RED, PLAIN: RED, "Chrome": BLUE}
+DASH = ' stroke-dasharray="6 4"'
 INK, DIM, GRID = "#191919", "#666666", "#e4e4e4"
 
 
@@ -32,9 +35,9 @@ def bars(rows, names, show, width=700, left=150, thick=13):
     return f'<svg viewBox="0 0 {width} {h}" width="100%">{"".join(out)}{axis}</svg>'
 
 
-def lines(series, labels, show, width=700, height=230, unit=""):
+def lines(series, labels, show, width=700, height=250, unit=""):
     """Lines over the same steps. `series`: {name: [values]}. Each line is named at its end."""
-    left, right, low = 52, 165, 24
+    left, right, low = 52, 175, 24
     top = max(v for s in series.values() for v in s)
     tick = next(t for t in (100, 200, 500, 1000, 2000, 5000) if top / t <= 5)
     high = (int(top / tick) + 1) * tick
@@ -46,7 +49,7 @@ def lines(series, labels, show, width=700, height=230, unit=""):
     out += [text(px(i), height - 6, l, DIM, 10, "middle") for i, l in enumerate(labels)]
     for n, s in series.items():
         pts = " ".join(f"{px(i):.1f},{py(v):.1f}" for i, v in enumerate(s))
-        out.append(f'<polyline points="{pts}" fill="none" stroke="{COLOUR[n]}" stroke-width="2" stroke-linejoin="round"/>')
+        out.append(f'<polyline points="{pts}" fill="none" stroke="{COLOUR[n]}" stroke-width="2" stroke-linejoin="round"{DASH if n == PLAIN else ""}/>')
         out.append(f'<circle cx="{px(len(s) - 1):.1f}" cy="{py(s[-1]):.1f}" r="4" fill="{COLOUR[n]}" stroke="#fff" stroke-width="2"/>')
         out += [text(px(len(s) - 1) + 10, py(s[-1]) + 1, n, weight="600"), text(px(len(s) - 1) + 10, py(s[-1]) + 14, show(s[-1]) + unit, DIM)]
     return f'<svg viewBox="0 0 {width} {height}" width="100%">{"".join(out)}</svg>'

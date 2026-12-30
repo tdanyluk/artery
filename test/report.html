@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><title>Artery and Chrome compared</title>
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Blood Browser, Artery and Chrome compared</title>
 <style>
 @page { size: A4; margin: 16mm 17mm }
 body { font: 10.5pt/1.45 "Segoe UI", sans-serif; color: #191919; margin: 0 }
@@ -10,30 +10,14 @@ p, ul { margin: 0 0 2.5mm } ul { padding-left: 5mm } li { margin-bottom: 1.2mm }
 table { border-collapse: collapse; width: 100%; font-size: 9.5pt; font-variant-numeric: tabular-nums } th, td { text-align: left; padding: 1.1mm 2mm; border-bottom: 1px solid #e4e4e4 } th { color: #666; font-weight: 600 } tr { break-inside: avoid }
 td:nth-last-child(-n+2), th:nth-last-child(-n+2) { text-align: right } .tabs td:not(:first-child), .tabs th:not(:first-child) { text-align: right }
 .new { break-before: page }
+.who { border-left: 3px solid #d62839; padding: 0.5mm 0 0.5mm 4mm; margin: 3mm 0 4mm } .who h4 { margin-top: 0 } .who p:last-child { margin: 0 }
 </style>
 <h1>{{headline}}</h1>
 <p class="sub">Measured on 30 and 31 December 2026 on one laptop: Intel i7-11800H with 8 cores, 16 GB of memory, Windows 11, charger in.</p>
+<div class="who"><h4>Two names: Blood Browser is the engine, Artery is the browser window</h4>{{who}}</div>
 {{summary}}
-{{legend}}
 
-<figure><h2>Start-up: from starting the program to a picture of a small page</h2>{{start}}</figure>
-
-<figure><h2>Pages per second, eight at once</h2>{{speed}}
-<p class="note">Longer is faster. Each panel has its own scale. {{speednote}}</p></figure>
-
-<figure class="new"><h2>Big pages one by one, scripts and photos on: time to a finished picture</h2>{{sites}}
-<p class="note">Shorter is faster. The engine alone, without the Artery window; Chrome also without a window. {{sitenote}}</p></figure>
-
-<figure><h2>The same kind of page in the real windows: time until it has loaded</h2>{{windows}}
-<p class="note">Shorter is faster. The Artery window you use against an ordinary Chrome window. {{windownote}}</p></figure>
-
-<figure><h2>Highest memory while eight pages load at once, photos on</h2>{{memory}}
-<p class="note">Chrome keeps part of its memory in helper programs, so the right side counts only the programs that draw pages.</p></figure>
-
-<figure class="new"><h2>Ten popular sites in ten tabs, real windows</h2>{{legend3}}{{tabs}}
-<p class="note">Memory of everything the browser runs, in MB, after each new tab and after 20 seconds of rest.</p>
-<div class="tabs">{{tabtable}}</div></figure>
-{{tabnote}}
+<figure><h2>Start-up: from starting the program to a picture of a small page</h2>{{legend}}{{start}}</figure>
 
 <h2>How it was measured</h2>
 <ul>
@@ -43,6 +27,23 @@ td:nth-last-child(-n+2), th:nth-last-child(-n+2) { text-align: right } .tabs td:
 <li>Except for the real windows and the ten tabs, both browsers ran without a visible window.</li>
 </ul>
 
-<h2 class="new">All numbers</h2>
+<figure class="new"><h2>Pages per second, eight at once</h2>{{legend}}{{speed}}
+<p class="note">Longer is faster. Each panel has its own scale. {{speednote}}</p></figure>
+
+<figure><h2>Big pages one by one, scripts and photos on: time to a finished picture</h2>{{sites}}
+<p class="note">Shorter is faster. Both without a visible window. {{sitenote}}</p></figure>
+
+<figure><h2>Highest memory while eight pages load at once, photos on</h2>{{memory}}
+<p class="note">Chrome keeps part of its memory in helper programs, so the right side counts only the programs that draw pages.</p></figure>
+
+<figure class="new"><h2>The same kind of page in the real windows: time until it has loaded</h2>{{legendwindows}}{{windows}}
+<p class="note">Shorter is faster. Artery, the window you use, against an ordinary Chrome window. {{windownote}}</p></figure>
+
+<figure><h2>Ten popular sites in ten tabs, real windows</h2>{{tabs}}
+<p class="note">Memory of everything the browser runs, in MB, after each new tab and after 20 seconds of rest.</p>
+<div class="tabs">{{tabtable}}</div></figure>
+{{tabnote}}
+
+<h2 class="new">All numbers of the test without windows</h2>
 {{all}}
 </html>
