@@ -17,6 +17,8 @@ TWO = f"<!doctype html><title>Page two</title>{STYLE}{REPORT}<h1>Page two</h1><s
 LINKS = f"<!doctype html><title>Links</title>{STYLE}{REPORT}<a style='top:60px;background:#cfc' target=_blank href='/two'>Page two in a new tab</a><button style='top:140px' onclick=\"window.open('/two?script')\">Open from a script</button><script>say('links')</script>"
 
 OWN = f"<!doctype html><title>Mine</title>{STYLE}{REPORT}<script>addEventListener('contextmenu', e => {{ e.preventDefault(); document.title = 'Own menu' }})</script>"
+# Goes back in the history when it's clicked, and says so when it is still there afterwards.
+STAY = "<!doctype html><title>Stay</title><p>Click anywhere.</p><script>addEventListener('click', () => { history.back(); setTimeout(() => document.title = 'Still here', 300) })</script>"
 
 ANIM = f"""<!doctype html><title>Animation</title>{REPORT}<body style="margin:0"><div id=b style="width:300px;height:200px"></div>
 <p style="font:16px sans-serif">{'Some ordinary text to draw. ' * 150}</p>
@@ -30,6 +32,25 @@ def quick(n):
     return f"""<!doctype html><title>Quick {n}</title><link rel=stylesheet href="/slow.css?{n}">
 <body style="margin:0;background:{color}"><a href="/quick/{n + 1}" style="display:block;height:160px;background:#357;color:#fff;font:40px sans-serif">Page {n}: click for the next one</a>{rows}"""
 
+# Two columns of coloured bands that spell out how far down the page they are (scroll.cs reads them), a header and a side box that stay in place.
+def bands():
+    level, out = (30, 95, 165, 235), []
+    for i in range(3000):
+        a, b = i % 64, i // 64
+        out.append("".join(f"<b style='left:{x}px;background:rgb({level[n % 4]},{level[n // 4 % 4]},{level[n // 16]})'></b>" for x, n in ((100, a), (140, b))) + f"<i>Line {i} of the long page</i>")
+    return """<!doctype html><title>Scroll 0</title><style>body{margin:0;font:12px sans-serif;background:#eee}p{margin:0;height:16px;position:relative}b{position:absolute;width:40px;height:16px}i{position:absolute;left:220px}
+#top{position:fixed;top:0;left:0;right:0;height:32px;background:#f0f}#side{position:fixed;right:40px;top:200px;width:120px;height:120px;background:#0aa}</style><div id=top></div><div id=side></div><script>onscroll=()=>{document.title='Scroll '+Math.round(scrollY)}</script>""" + "".join(f"<p>{x}</p>" for x in out)
+
+def bar(dark):
+    """A long page that writes into its title where it is and what it heard of the mouse."""
+    colors = "#16181d;color:#ddd" if dark else "#fff;color:#222"
+    lines = "".join(f"<h2>Part {n}</h2><p>{'Some text to scroll past. ' * 24}</p>" for n in range(60))
+    return f"""<!doctype html><title>0 heard 0</title><body style="background:{colors};font:16px sans-serif;margin:24px 40px">{lines}<script>
+let heard = 0; const tell = () => document.title = Math.round(100 * scrollY / (document.documentElement.scrollHeight - innerHeight)) + ' heard ' + heard;
+addEventListener('scroll', tell); for (const k of ['mousedown', 'mouseup', 'click']) addEventListener(k, () => {{ heard++; tell(); }}, true);
+</script>"""
+
+
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
         from urllib.parse import unquote
@@ -38,12 +59,15 @@ class H(BaseHTTPRequestHandler):
         elif self.path in ("/two", "/two?script"): body = TWO
         elif self.path == "/links": body = LINKS
         elif self.path == "/own": body = OWN
+        elif self.path == "/stay": body = STAY
         elif self.path == "/anim": body = ANIM
+        elif self.path in ("/bar?light", "/bar?dark"): body = bar(self.path.endswith("dark"))
         elif self.path.startswith("/say?"): LOG.append(unquote(self.path[5:]))
         elif self.path.startswith("/slow.css"): time.sleep(0.25); kind = "text/css"
         elif self.path.startswith("/quick/"):
             n = int(self.path[7:]); body = quick(n)
             if n % 3 == 0: time.sleep(0.5)
+        elif self.path == "/bands": body = bands()
         elif self.path == "/log": kind, body = "application/json", json.dumps(LOG)
         data = body.encode()
         self.send_response(200); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(data))); self.end_headers()

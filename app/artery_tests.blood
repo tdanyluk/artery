@@ -63,6 +63,13 @@ test "history decides what Back and Forward do" {
     assert a.outbox[0].contains("\"entryId\":1")
 }
 
+test "the first page takes the place of the empty one" {
+    let a = ready()
+    a.receive("{\"id\":3,\"sessionId\":\"S1\",\"result\":{\"currentIndex\":1,\"entries\":[{\"id\":0,\"url\":\"about:blank\"},{\"id\":1,\"url\":\"https://a.test/\"}]}}")
+    assert a.outbox[0].contains("Page.resetNavigationHistory")
+    assert !a.can_back() && !a.can_forward()
+}
+
 test "every picture is acknowledged" {
     let a = ready()
     a.receive("{\"method\":\"Page.screencastFrame\",\"sessionId\":\"S1\",\"params\":{\"data\":\"QUJD\",\"sessionId\":7}}")
@@ -70,14 +77,30 @@ test "every picture is acknowledged" {
     assert a.outbox[0].contains("Page.screencastFrameAck") && a.outbox[0].contains("\"sessionId\":7")
 }
 
+fn move_to(mut a: App, x: f32) { let e = event(.Move, ui.Mods {}); e.x = x; a.page_input(e) }
+
+test "a resting pointer is told once" {
+    let a = ready()
+    a.p.scroll.fresh = false
+    move_to(mut a, 5.0)
+    a.flush_move()
+    move_to(mut a, 5.0)
+    a.flush_move()
+    assert a.outbox.len() == 1
+    a.new_page()
+    move_to(mut a, 5.0)
+    a.flush_move()
+    assert a.outbox.len() == 2
+}
+
 test "only the newest mouse move is sent, and one at a time" {
     let a = ready()
     a.p.scroll.fresh = false
     a.p.scroll.length = 100.0
-    a.page_input(event(.Move, ui.Mods {}))
-    a.page_input(event(.Move, ui.Mods {}))
+    move_to(mut a, 1.0)
+    move_to(mut a, 2.0)
     a.pump(1_000)
-    a.page_input(event(.Move, ui.Mods {}))
+    move_to(mut a, 3.0)
     a.pump(1_010)
     assert a.outbox.len() == 1
     // The engine answered, so the next one may go.
@@ -86,172 +109,10 @@ test "only the newest mouse move is sent, and one at a time" {
     a.pump(1_020)
     assert a.outbox.len() == 2
     // A click doesn't wait for answers, but comes after the movement before it.
-    a.page_input(event(.Move, ui.Mods {}))
+    move_to(mut a, 4.0)
     a.page_input(event(.Down { button: .Left, clicks: 1 }, ui.Mods {}))
     assert a.outbox.len() == 4
     assert a.outbox[2].contains("mouseMoved") && a.outbox[3].contains("mousePressed") && a.outbox[3].contains("\"buttons\":1")
-}
-
-fn long_page() -> App {
-    let a = ready()
-    a.page_w = 10.0
-    a.page_h = 100.0
-    a.now_ms = 1_000
-    a.start_page(0.0)
-    a.p.scroll.asks = 1
-    a.scroll_answer(0.0, 1000.0)
-    a.outbox.clear()
-    a
-}
-
-fn piece(y: f32, strip: i64) -> Piece { Piece { y, h: 100.0, strip, at_ms: 5_000, pic: image.Image { w: 10, h: 100, pixels: Vec.filled(4000, 7u8) } } }
-
-fn wheel(mut a: App, dy: f32) { a.page_input(event(.Wheel { dx: 0.0, dy, precise: false }, ui.Mods {})) }
-
-test "the wheel moves the picture at once and the engine's answer corrects it" {
-    let a = long_page()
-    wheel(mut a, 60.0)
-    wheel(mut a, 60.0)
-    assert a.p.scroll.target == 120.0
-    assert a.slide(16.0) && a.p.scroll.shown > 0.0 && a.p.scroll.shown < 120.0
-    a.pump(1_010)
-    // Two turns of the wheel are one message, followed by the question where the page is.
-    assert a.outbox.len() == 2 && a.outbox[0].contains("\"deltaY\":120")
-    a.receive("{\"id\":6,\"sessionId\":\"S1\",\"result\":{\"result\":{\"value\":[110,1000]}}}")
-    assert a.p.scroll.target == 110.0
-    // The end of the page stops it.
-    wheel(mut a, 5000.0)
-    assert a.p.scroll.target == 900.0
-}
-
-test "a wheel the page keeps for itself stops the sliding" {
-    let a = long_page()
-    wheel(mut a, 60.0)
-    a.pump(1_010)
-    a.receive("{\"id\":6,\"sessionId\":\"S1\",\"result\":{\"result\":{\"value\":[0,1000]}}}")
-    assert a.p.scroll.target == 0.0 && !a.slides()
-    wheel(mut a, 60.0)
-    assert a.p.scroll.target == 0.0
-}
-
-test "a click while the picture slides lands on what was clicked" {
-    let a = long_page()
-    wheel(mut a, 60.0)
-    a.p.scroll.shown = 30.0
-    a.page_input(event(.Down { button: .Left, clicks: 1 }, ui.Mods {}))
-    let n = a.outbox.len()
-    assert a.outbox[0].contains("mouseWheel") && a.outbox[n - 1].contains("mousePressed")
-    // The engine will be at 60, the window shows 30, so the thing at 20 is at -10 there: the edge.
-    assert a.outbox[n - 1].contains("\"y\":0")
-}
-
-test "strips are drawn ahead, several at once, away from the engine's own window" {
-    let a = long_page()
-    a.keep(piece(0.0, -1))
-    // The small picture of the whole page comes first.
-    a.p.scroll.frames_seen = a.p.scroll.frames
-    a.pump(1_500)
-    assert a.outbox[0].contains("captureScreenshot") && a.outbox[0].contains("\"height\":1000")
-    assert a.next_strips() == (1, 2)
-    a.keep(piece(200.0, 2))
-    assert a.next_strips() == (1, 1)
-    for k in 1i64..10 { a.keep(piece(k.to_f32() * 100.0, k)) }
-    assert a.next_strips() == (0, 0)
-    // The newest frame stays on top.
-    assert a.p.scroll.pieces[a.p.scroll.pieces.len() - 1].strip == -1
-    a.new_page()
-    assert a.next_strips() == (0, 0)
-}
-
-fn nines(n: u64) -> Vec<image.Image> {
-    let out: Vec<image.Image> = []
-    for _ in 0..n { out.push(image.Image { w: 10, h: 100, pixels: Vec.filled(4000, 9u8) }) }
-    out
-}
-
-test "strips of an earlier page are dropped" {
-    let a = long_page()
-    a.keep(piece(0.0, -1))
-    let turn = a.p.scroll.turn
-    assert a.take_strips(Decoded { turn, strip: 3, at_ms: 5_000, pics: nines(2) })
-    assert a.covers(300.0) && a.covers(400.0) && !a.covers(450.0)
-    a.new_page()
-    a.start_page(0.0)
-    a.p.scroll.length = 1000.0
-    a.keep(piece(0.0, -1))
-    assert !a.take_strips(Decoded { turn, strip: 3, at_ms: 5_000, pics: nines(2) })
-    assert !a.covers(300.0)
-}
-
-test "only so many strips are kept, the ones ahead first" {
-    let a = long_page()
-    a.p.scroll.length = 100_000.0
-    a.keep(piece(0.0, -1))
-    let room = a.room()
-    a.p.scroll.target = 10_000.0
-    a.p.scroll.shown = 10_000.0
-    for k in 60i64..180 { a.keep(piece(k.to_f32() * 100.0, k)) }
-    let n = 0i64
-    for p in a.p.scroll.pieces { if p.strip >= 0 { n += 1 } }
-    assert n <= room + 1
-    assert a.covers(10_000.0) && a.covers(10_000.0 + (room / 2).to_f32() * 100.0) && !a.covers(6_000.0)
-}
-
-test "the small picture fills in where nothing else is" {
-    let a = long_page()
-    a.keep(piece(0.0, -1))
-    let _ = a.take_strips(Decoded { turn: a.p.scroll.turn, strip: SMALL, at_ms: 5_000, pics: [image.Image { w: 5, h: 500, pixels: Vec.filled(10_000, 3u8) }] })
-    a.p.scroll.shown = 50.0
-    a.compose(10, 100)
-    assert a.canvas[49 * 40] == 7u8 && a.canvas[50 * 40] == 3u8 && a.canvas[99 * 40 + 36] == 3u8
-}
-
-fn picture(shows: bool) -> image.Image {
-    let pic = image.Image { w: 10, h: 100, pixels: Vec.filled(4000, 255u8) }
-    if shows { pic.pixels[2000] = 0u8 }
-    pic
-}
-
-test "the old page stays until the new one shows something" {
-    let a = long_page()
-    a.take_frame(picture(true))
-    let was = a.p.scroll.pieces[0].at_ms
-    a.new_page()
-    a.p.loading = true
-    a.now_ms = 2_000
-    assert !a.take_frame(picture(false)) && !a.take_blank()
-    assert a.p.scroll.fresh && a.p.scroll.pieces[0].at_ms == was
-    assert a.take_frame(picture(true)) && !a.p.scroll.fresh
-    assert a.p.scroll.pieces.len() == 1 && a.p.scroll.pieces[0].at_ms == 2_000
-    assert !a.take_blank()
-}
-
-test "a page that is really empty is shown once it has loaded, or took too long" {
-    for loaded in [true, false] {
-        let a = long_page()
-        a.take_frame(picture(true))
-        a.new_page()
-        a.p.loading = !loaded
-        a.p.scroll.stale_ms = 1_900
-        a.now_ms = 2_000
-        assert !a.take_frame(picture(false)) && !a.take_blank()
-        a.now_ms = if loaded { 2_600 } else { 12_100 }
-        assert a.take_blank() && !a.p.scroll.fresh && a.p.blank.is_empty()
-    }
-}
-
-test "pictures join without gaps" {
-    let a = long_page()
-    a.keep(piece(0.0, -1))
-    assert a.covers(0.0) && !a.covers(50.0)
-    a.keep(piece(100.0, 1))
-    assert a.covers(50.0) && !a.covers(150.0)
-    a.p.scroll.shown = 150.0
-    a.compose(10, 100)
-    assert a.canvas[0] == 7u8 && a.canvas[49 * 40] == 7u8 && a.canvas[50 * 40] == 255u8
-    a.p.scroll.shown = 50.0
-    a.compose(10, 100)
-    assert a.canvas[99 * 40 + 39] == 7u8
 }
 
 test "typing, keys and shortcuts" {

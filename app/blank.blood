@@ -47,5 +47,5 @@ priv fn App.show_frame(mut a: App, move pic: image.Image) {
     a.p.blank.clear()
     if a.p.scroll.fresh { a.start_page(a.p.frame_y) }
     let h = pic.h.to_f32() / a.scale
-    a.keep(Piece { y: a.p.frame_y, h, strip: -1, at_ms: a.now_ms, pic: move pic })
+    a.keep(Piece { y: a.p.frame_y, h, strip: -1, at_ms: a.now_ms, pic: move pic, still: a.p.frame_still.clone() })
 }

@@ -51,6 +51,7 @@ fn App.page_made(mut a: App, id: u64, v: std.json.Value) {
     a.page_command("Page.enable", "{}")
     a.start_media()
     if !a.settings.photos { a.limit_photos() }
+    if a.settings.as_chrome { a.identify() }
     if a.at == a.front { a.start_pictures() } else { a.send_size(); a.rest(true) }
     if !a.p.first_url.is_empty() {
         let url = std.mem.replace(mut a.p.first_url, "")
@@ -77,13 +78,7 @@ fn App.reply(mut a: App, id: u64, v: std.json.Value) {
 
 fn App.answer(mut a: App, id: u64, r: std.json.Value) {
     match id {
-        ID_HISTORY => {
-            a.p.history_at = field_num(r, "currentIndex").to_i64()
-            if r.get_view("entries") is .Some(e) { if e is .List { items } {
-                a.p.history_len = items.len().to_i64()
-                a.p.history_first = if items.len() > 0 && field_str(items[0], "url") == "about:blank" { 1 } else { 0 }
-            } }
-        }
+        ID_HISTORY => a.history_came(r)
         ID_NAVIGATE => {
             let why = field_str(r, "errorText")
             if !why.is_empty() { a.p.loading = false; a.p.status = "Could not open ${a.p.url}: $why" }
@@ -97,21 +92,7 @@ fn App.answer(mut a: App, id: u64, r: std.json.Value) {
         ID_MENU => a.menu_came(r)
         ID_USE => a.use_came(r)
         ID_PAGES => a.pages_came(r)
-        ID_SCROLL => {
-            let y: f32 = 0.0
-            let length: f32 = 0.0
-            if r.get_view("result") is .Some(x) {
-                if x.get_view("value") is .Some(both) {
-                    if both is .List { items } {
-                        if items.len() == 2 {
-                            y = (items[0].as_f64() ?? 0.0).to_f32()
-                            length = (items[1].as_f64() ?? 0.0).to_f32()
-                        }
-                    }
-                }
-            }
-            a.scroll_answer(y, length)
-        }
+        ID_SCROLL => a.scroll_came(r)
         ID_STRIP => {
             // -1 when the page changed while it was drawn.
             a.p.scroll.data_strip = std.mem.replace(mut a.p.scroll.strip, -1)
@@ -121,40 +102,82 @@ fn App.answer(mut a: App, id: u64, r: std.json.Value) {
     }
 }
 
+fn App.history_came(mut a: App, r: std.json.Value) {
+    a.p.history_at = field_num(r, "currentIndex").to_i64()
+    if r.get_view("entries") is .Some(e) { if e is .List { items } {
+        a.p.history_len = items.len().to_i64()
+        a.p.history_first = if items.len() > 0 && field_str(items[0], "url") == "about:blank" { 1 } else { 0 }
+    } }
+    if a.p.history_first == 1 && a.p.history_len == 2 && a.p.history_at == 1 { a.forget_blank() }
+}
+
+/// The first page of a tab takes the place of the empty one, as in other browsers. Otherwise a site that goes back
+/// by itself (telex.hu does when its cookie window closes) would leave the tab empty.
+fn App.forget_blank(mut a: App) {
+    a.page_command("Page.resetNavigationHistory", "{}")
+    a.p.history_first = 0
+    a.p.history_at = 0
+    a.p.history_len = 1
+}
+
+/// The position and the length of the page, or nothing when it couldn't say.
+fn App.scroll_came(mut a: App, r: std.json.Value) {
+    let y: f32 = 0.0
+    let length: f32 = 0.0
+    if r.get_view("result") is .Some(x) {
+        if x.get_view("value") is .Some(both) {
+            if both is .List { items } {
+                if items.len() == 2 {
+                    y = (items[0].as_f64() ?? 0.0).to_f32()
+                    length = (items[1].as_f64() ?? 0.0).to_f32()
+                }
+            }
+        }
+    }
+    a.scroll_answer(y, length)
+}
+
+fn App.navigated(mut a: App, session: str, p: std.json.Value) {
+    if p.get_view("frame") is .Some(f) {
+        if session == a.p.session && field_str(f, "parentId").is_empty() {
+            a.new_page()
+            a.p.pace = Pace { began_ms: a.now_ms, went_ms: a.now_ms, pictures: a.p.pace.pictures.clone() }
+            a.show_url(field_str(f, "url"))
+            a.ask_history()
+        }
+    }
+}
+
+fn App.loaded(mut a: App) {
+    a.p.loading = false
+    a.load_ended()
+    a.p.status = "Done"
+    if a.at != a.front { a.page_command("HeapProfiler.collectGarbage", "{}") }
+    a.p.scroll.stale_ms = a.now_ms
+    a.ask_history()
+}
+
 fn App.event(mut a: App, method: str, session: str, p: std.json.Value) {
     match method {
         "Page.screencastFrame" => {
             a.picture_came(field_num(p, "sessionId").to_u64())
             if a.at != a.front { return }
             a.p.frame = field_str(p, "data")
-            if p.get_view("metadata") is .Some(m) { a.frame_at(field_num(m, "scrollOffsetY").to_f32()) }
-        }
-        "Page.frameNavigated" => {
-            if p.get_view("frame") is .Some(f) {
-                if session == a.p.session && field_str(f, "parentId").is_empty() {
-                    a.new_page()
-                    a.p.pace = Pace { began_ms: a.now_ms, went_ms: a.now_ms, pictures: a.p.pace.pictures.clone() }
-                    a.show_url(field_str(f, "url"))
-                    a.ask_history()
-                }
+            if p.get_view("metadata") is .Some(m) {
+                let y = field_num(m, "scrollOffsetY").to_f32()
+                a.p.frame_still = stills_in(m)
+                a.p.veil = veil_in(m, y)
+                a.frame_at(y)
             }
         }
+        "Page.frameNavigated" => a.navigated(session, p)
         "Runtime.bindingCalled" | "Runtime.executionContextDestroyed" | "Runtime.executionContextsCleared" => a.media_event(method, session, p)
         "Fetch.requestPaused" => a.refuse_photo(session, p)
         "Page.navigatedWithinDocument" => {
             if session == a.p.session { a.show_url(field_str(p, "url")); a.ask_history() }
         }
         "Page.frameStartedLoading" => if session == a.p.session { if !a.p.loading { a.load_begins() }; a.p.loading = true }
-        "Page.loadEventFired" | "Page.frameStoppedLoading" => {
-            if session == a.p.session && a.p.loading {
-                a.p.loading = false
-                a.load_ended()
-                a.p.status = "Done"
-                if a.at != a.front { a.page_command("HeapProfiler.collectGarbage", "{}") }
-                a.p.scroll.stale_ms = a.now_ms
-                a.ask_history()
-            }
-        }
+        "Page.loadEventFired" | "Page.frameStoppedLoading" => if session == a.p.session && a.p.loading { a.loaded() }
         "Target.targetCreated" | "Target.targetInfoChanged" => {
             if p.get_view("targetInfo") is .Some(t) { a.target_info(t) }
         }

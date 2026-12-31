@@ -1,0 +1,53 @@
+/// Turns the pictures of strips into pixels, on a thread of its own.
+namespace artery
+
+/// What the picture thread gets, and what it makes of it.
+pub struct Undecoded { data: str, turn: u64, strip: i64, at_ms: u64, strip_px: f32 }
+pub struct Decoded { turn: u64, strip: i64, at_ms: u64, pics: Vec<image.Image> }
+
+pub fn decode(data: str) -> Option<image.Image> {
+    let bytes: buf<u8> = std.buf.new<u8>()
+    let _ = std.enc.base64_decode(data, .Standard, mut bytes) catch { _ => return .None }
+    .Some(image.decode(bytes.view_of(), image.Caps.default()) catch { _ => return .None })
+}
+
+/// Decode a picture and cut it into strips.
+pub fn decode_strips(move u: Undecoded) -> Decoded {
+    let out = Decoded { turn: u.turn, strip: u.strip, at_ms: u.at_ms, pics: [] }
+    let pic = decode(u.data) ?? return move out
+    if u.strip == SMALL || pic.h.to_f32() <= u.strip_px + 1.0 { out.pics.push(move pic); return move out }
+    let row = pic.w.to_u64() * 4
+    let h = pic.h.to_u64()
+    let at = 0u64
+    let i = 1u64
+    while at < h {
+        let end = std.num.min(h, (u.strip_px * i.to_f32()).round().to_u64())
+        // A leftover of a row or two is rounding, not a strip.
+        if end > at + 2 {
+            let pixels = Vec.filled((end - at) * row, 255u8)
+            pixels.copy_from_slice(0, pic.pixels.view_of(), at * row, (end - at) * row)
+            out.pics.push(image.Image { w: pic.w, h: (end - at).to_u32(), pixels: move pixels })
+        }
+        at = std.num.max(end, at + 1)
+        i += 1
+    }
+    move out
+}
+
+/// Take in what the picture thread made, unless the page changed meanwhile.
+pub fn App.take_strips(mut a: App, move d: Decoded) -> bool {
+    if d.turn != a.p.scroll.turn || a.p.scroll.fresh || a.p.scroll.pieces.is_empty() { return false }
+    let bare = !a.covers(a.p.scroll.shown)
+    if d.strip == SMALL { a.p.scroll.small = std.mem.replace(mut d.pics, []); return bare }
+    let k = d.strip
+    while !d.pics.is_empty() {
+        let pic = d.pics.remove(0) catch { _ => return bare }
+        // Only a strip of today's width fits.
+        if (pic.w.to_f32() - a.page_w * a.scale).abs() < 2.0 {
+            let h = pic.h.to_f32() / a.scale
+            a.keep(Piece { y: k.to_f32() * a.page_h, h, strip: k, at_ms: d.at_ms, pic: move pic })
+        }
+        k += 1
+    }
+    true
+}

@@ -67,9 +67,9 @@ fn save_changes(mut a: App) needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
     let bytes = std.bytes.Bytes.new()
     bytes.push_str(s.text())
     std.sys.Fs.write(settings_path(), std.bytes.Bytes.into_vec(move bytes)) catch { _ => { a.p.status = "Not saved: settings.json can't be written."; return } }
-    let photos = a.settings.photos
-    a.settings = move s
-    if photos != a.settings.photos { a.limit_all() }
+    let old = std.mem.replace(mut a.settings, move s)
+    if old.photos != a.settings.photos { a.limit_all() }
+    if old.as_chrome != a.settings.as_chrome { a.identify_all() }
 }
 
 /// Entries chosen in the menu of the title bar.
@@ -81,6 +81,8 @@ fn tend_title_menu(mut a: App) needs { Caption } {
         2 => a.on_choice(.Allow { kind: .Photos, on: !s.photos })
         3 => a.on_choice(.Allow { kind: .Audio, on: !s.audio })
         4 => a.on_choice(.Allow { kind: .Video, on: !s.video })
+        5 => a.copy_here()
+        6 => a.want_paste = true
         _ => {}
     }
 }
@@ -157,38 +159,85 @@ fn tend(mut a: App, mut link: Link, move conn: Option<http.WsConn>) -> Option<ht
     .Some(move fresh)
 }
 
-fn run(first: str) -> u8 needs { std.sys.Threads, Caption, Processes, Media, Feeds, ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
-    let sh = ui.Window.open(1200.0, 800.0, "Artery", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
-    if !sh.is_open() { std.sys.Stdio.eprintln("artery: could not open a window"); return 2 }
-    defer sh.close()
-    tint_title_bar()
+/// The state at the start: the settings are read, and the first page is asked for.
+fn begin(first: str) -> App needs { std.sys.Host } {
     let a = App {}
     a.settings = read_settings() ?? Settings {}
-    tick_title_menu(a.settings)
+    a.chrome = chrome_version()
     // Pages must not guess the name their players listen to. Without one there is no sound or video.
     a.media_name = random_token() catch { _ => "" }
-    defer end_media()
     let start = if first.is_empty() { a.settings.home.clone() } else { to_url(first) }
     if !start.is_empty() { a.navigate(start) }
+    a
+}
 
+/// Follow the size of the window and what has the keyboard.
+fn fit_window(mut a: App, w: ui.Scene<Msg>, sh: ui.Window) needs { ui.WindowHost } {
+    let box = address_id()
+    a.address_focus(w.focused() == box, w.pressed() == box)
+
+    let vp = w.vp()
+    let scale = (sh.window_display() ?? ui.DisplayMetrics.zero()).scale * sh.ui_scale()
+    a.resize(vp.w, vp.h - a.top_h() - STATUS_H, if scale > 0.0 { scale } else { 1.0 })
+}
+
+fn tend_clipboard(mut a: App, mut sh: ui.Window) needs { ui.WindowHost } {
+    if a.want_paste {
+        a.want_paste = false
+        if sh.clipboard_read() is .Some(s) { a.paste_here(s) }
+    }
+    if std.mem.replace(mut a.copied, .None) is .Some(s) { let _ = sh.clipboard_write(s) }
+}
+
+/// Start the engine.
+fn launch(mut a: App) -> (Link, Option<std.sys.IoChild>) needs { std.sys.Host } {
     let exe = engine_path()
     // Without a secret token the engine must not run at all.
     let token = random_token() catch { _ => "" }
     let port = free_port() catch { _ => 0u16 }
     let child: Option<std.sys.IoChild> = if token.is_empty() || port == 0 { .None } else { try { .Some(start_engine(exe, port, token, a.settings.aws)?) } catch { _ => .None } }
-    defer { if move child is .Some(c) { std.sys.IoChild.abort(move c) } }
     if child.is_none() { a.p.status = "Could not start the engine at $exe" }
-    let conn: Option<http.WsConn> = .None
     let link = Link { port, token, lost: child.is_none(), give_up: std.sys.Clock.now() + 20_000 * MS }
+    (move link, move child)
+}
+
+/// What the window showed last, and when.
+struct Seen { title: str = "", status: str = "", at: u64 }
+
+/// Take in what changed since the last turn, and show it.
+fn refresh(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut work: Option<std.sys.Thread<Decoded>>, mut seen: Seen, played: bool)
+    needs { std.sys.Threads, std.sys.Host, Caption, Media, ui.WindowHost } {
+    let line = a.looks()
+    let came = take_pictures(mut a, mut work)
+    let tick = std.sys.Clock.now()
+    let slid = a.slide(std.f32.min(50.0, (tick - seen.at).to_f32() / 1_000_000.0))
+    seen.at = tick
+    let again = std.mem.replace(mut a.redraw, false)
+    if came || slid || again || played { show_page(mut a, mut sh) }
+    if !a.changes.is_empty() { save_changes(mut a); tick_title_menu(a.settings) }
+    let moved = came || slid || again || played
+    if moved || line != seen.status { seen.status = line; w.invalidate() }
+    if a.p.title != seen.title { seen.title = a.p.title.clone(); show_title(a, sh) }
+}
+
+fn run(first: str) -> u8 needs { std.sys.Threads, Caption, Processes, Media, Feeds, ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
+    let sh = ui.Window.open(1200.0, 800.0, "Artery", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
+    if !sh.is_open() { std.sys.Stdio.eprintln("artery: could not open a window"); return 2 }
+    defer sh.close()
+    tint_title_bar()
+    let a = begin(first)
+    tick_title_menu(a.settings)
+    defer end_media()
+    let (link, child) = move launch(mut a)
+    defer { if move child is .Some(c) { std.sys.IoChild.abort(move c) } }
+    let conn: Option<http.WsConn> = .None
 
     let w = ui.Scene.open<Msg>(64, 1200.0, 800.0)
     let ev = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
     let text = ui.OutlineText {}
     let work: Option<std.sys.Thread<Decoded>> = .None
-    let title = ""
-    let status = ""
     let open = true
-    let last = std.sys.Clock.now()
+    let seen = Seen { at: std.sys.Clock.now() }
     while open {
         open = {
             let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 32u64)
@@ -196,35 +245,18 @@ fn run(first: str) -> u8 needs { std.sys.Threads, Caption, Processes, Media, Fee
         }
         if !open || a.quit { break }
 
-        let box = address_id()
-        a.address_focus(w.focused() == box, w.pressed() == box)
-
-        let vp = w.vp()
-        let scale = (sh.window_display() ?? ui.DisplayMetrics.zero()).scale * sh.ui_scale()
-        a.resize(vp.w, vp.h - a.top_h() - STATUS_H, if scale > 0.0 { scale } else { 1.0 })
+        fit_window(mut a, w, sh)
 
         a.pump(std.sys.Clock.now() / MS)
         conn = tend(mut a, mut link, move conn)
         let played = a.tend_media()
+        a.tend_bar()
         tend_title_menu(mut a)
         a.tend_tasks()
 
-        if a.want_paste {
-            a.want_paste = false
-            if sh.clipboard_read() is .Some(s) { a.page_command("Input.insertText", "{\"text\":${std.json.encode(s)}}") }
-        }
-        if std.mem.replace(mut a.copied, .None) is .Some(s) { let _ = sh.clipboard_write(s) }
+        tend_clipboard(mut a, mut sh)
 
-        let line = a.looks()
-        let came = take_pictures(mut a, mut work)
-        let tick = std.sys.Clock.now()
-        let slid = a.slide(std.f32.min(50.0, (tick - last).to_f32() / 1_000_000.0))
-        last = tick
-        let again = std.mem.replace(mut a.redraw, false)
-        if came || slid || again || played { show_page(mut a, mut sh) }
-        if !a.changes.is_empty() { save_changes(mut a); tick_title_menu(a.settings) }
-        if came || slid || again || played || line != status { status = line; w.invalidate() }
-        if a.p.title != title { title = a.p.title.clone(); show_title(a, sh) }
+        refresh(mut a, mut sh, mut w, mut work, mut seen, played)
 
         let kind = w.step_host_with(a, mut sh, draw)
         if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut w, kind, w.wants_frame()) }

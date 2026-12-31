@@ -22,7 +22,7 @@ try {
   [W]::Click($h, 1167, 139); Wait-Marks 'the bin removes the second' 1; [W]::Key($h, 27); Start-Sleep -Milliseconds 200
   # Another window changed the file meanwhile: its bookmark stays.
   $s = Get-Content $settings -Raw | ConvertFrom-Json; $s.bookmarks = @($s.bookmarks) + [pscustomobject]@{ title = 'Elsewhere'; url = "$base/two" }
-  [IO.File]::WriteAllText($settings, ($s | ConvertTo-Json -Depth 5)); [W]::RightClick($h, 139, 61); Start-Sleep -Milliseconds 400
+  [IO.File]::WriteAllText($settings, ($s | ConvertTo-Json -Depth 5)); [W]::RightClick($h, 139, 61); Start-Sleep -Milliseconds 400; [W]::Click($h, 200, 101); Start-Sleep -Milliseconds 400
   Wait-Marks 'a favorite added elsewhere is kept' 2
   [W]::Click($h, 192 + 8, 22); if ($app.WaitForExit(4000)) { } else { [W]::Click($h, 192, 22); $null = $app.WaitForExit(4000) }
   if (!$app.HasExited) { Stop-Process -Id $app.Id -Force; $app.WaitForExit() }

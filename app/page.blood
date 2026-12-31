@@ -49,6 +49,10 @@ pub struct App {
     favorites: bool = false
     renaming: Option<str> = .None
     name: ui.TextField = ui.TextField {}
+    /// The homepage as it is typed in the settings.
+    home: ui.TextField = ui.TextField {}
+    /// The version of the installed Chrome, "" without one.
+    chrome: str = ""
     /// The menu that is open, and where one was asked for.
     menu: Option<Menu> = .None
     menu_x: f32 = 0.0

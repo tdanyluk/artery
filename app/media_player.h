@@ -89,4 +89,4 @@ void frames_drop(Player *p);                // Locked
 
 // media_draw.c
 int player_fresh(Player *p);
-int player_draw(Player *p, unsigned char *out, int ow, int oh, const int *rects, size_t n, int controls);
+int player_draw(Player *p, unsigned char *out, int ow, int oh, const int *rects, const unsigned char *open, int controls);

@@ -16,7 +16,7 @@ pub enum Icon { Back, Forward, Reload, Stop, Plus, Home, Star { full: bool }, Fa
 /// Draw an icon as strokes on a 24 by 24 grid.
 fn draw_icon(mut c: ui.canvas.Ctx, icon: Icon, ink: ui.Color, px: f32) {
     let st = ui.canvas.StrokeStyle { width: 1.5, ink }
-    if icon is .Home { draw_badge(mut c); return }
+    if icon is .Home { draw_badge(mut c, px, C_BAR); return }
     if icon is .Star { full } { draw_star(mut c, full, ink); return }
     let k: f32 = px / 24.0
     let lines: Vec<(f32, f32, f32, f32)> = match icon {
@@ -36,16 +36,16 @@ fn draw_icon(mut c: ui.canvas.Ctx, icon: Icon, ink: ui.Color, px: f32) {
     if icon is .Reload { c.arc(ui.canvas.Pt { x: 12.0 * k, y: 12.0 * k }, 7.0 * k, 0.0, 5.47, st) }
 }
 
-fn badge(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt { x: (x - 512.0) * 0.0228 + 10.0, y: (y - 502.0) * 0.0228 + 10.0 } }
+fn badge(x: f32, y: f32, px: f32) -> ui.canvas.Pt { ui.canvas.Pt { x: ((x - 512.0) * 0.00114 + 0.5) * px, y: ((y - 502.0) * 0.00114 + 0.5) * px } }
 
-/// The program's own icon: see icon/make.py for the shape.
-fn draw_badge(mut c: ui.canvas.Ctx) {
+/// The program's own icon on a ground of the colour `ground`: see icon/make.py for the shape.
+pub fn draw_badge(mut c: ui.canvas.Ctx, px: f32, ground: u32) {
     let red = rgb(C_RED)
     let tris: Vec<(f32, f32, f32, f32, f32, f32)> = [(216.0, 216.0, 808.0, 216.0, 808.0, 808.0), (216.0, 216.0, 808.0, 808.0, 216.0, 808.0)]
-    for (x0, y0, x1, y1, x2, y2) in tris { c.tri_solid(badge(x0, y0), badge(x1, y1), badge(x2, y2), red, 0u32) }
-    let st = ui.canvas.StrokeStyle { width: 1.1, ink: rgb(C_BAR) }
+    for (x0, y0, x1, y1, x2, y2) in tris { c.tri_solid(badge(x0, y0, px), badge(x1, y1, px), badge(x2, y2, px), red, 0u32) }
+    let st = ui.canvas.StrokeStyle { width: 0.055 * px, ink: rgb(ground) }
     let door: Vec<(f32, f32, f32, f32)> = []
-    for (x0, y0, x1, y1) in door { c.line(badge(x0, y0), badge(x1, y1), st) }
+    for (x0, y0, x1, y1) in door { c.line(badge(x0, y0, px), badge(x1, y1, px), st) }
 }
 
 fn star(i: u64) -> ui.canvas.Pt {
@@ -61,13 +61,6 @@ fn draw_star(mut c: ui.canvas.Ctx, full: bool, ink: ui.Color) {
         if full { c.tri_solid(mid, star(i), star((i + 1) % 10), rgb(C_RED), 0u32) }
         c.line(star(i), star((i + 1) % 10), st)
     }
-}
-
-/// A favorite on the start page.
-pub fn draw_mark(a: App, mut v: ui.View<Msg>, i: u64, w: f32, most: u64) {
-    let style = v.style(ui.Style { hover_bg: .Some(rgb(0x2B303B)), color: .Some(rgb(0xC3C8D4)), radius: 7.0, pad: ui.Insets.xy(10.0, 3.0), clip_children: true })
-    v.row("mark$i", ui.Box { w: .Fixed(w), h: .Fixed(26.0), align: .Center, style }) { mut v => label_line(mut v, short(a.settings.marks[i].title, most)) }
-    v.on_click(.OpenMark { i })
 }
 
 /// Text that is cut off at the edge of what it is in. By itself it would go on in a second line.

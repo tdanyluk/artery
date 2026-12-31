@@ -90,18 +90,25 @@ static void picture_row(const Player *p, uint32_t *to, int c, int end, int r, co
     if (from < stop) memcpy(to + (from - c), f->data[0] + (size_t)y * f->linesize[0] + (size_t)(from - x) * 4, (size_t)(stop - from) * 4);
 }
 
-// How far row r is free from c on, up to `end`. When something lies over c itself, c moves behind it.
-static int free_until(const int *rects, size_t n, int r, int *c, int end) {
-    for (size_t i = 8; i + 3 < n; i += 4) {
-        int a = rects[i], b = a + rects[i + 2];
-        if (r < rects[i + 1] || r >= rects[i + 1] + rects[i + 3] || b <= *c || a >= end) continue;
-        if (a <= *c) { *c = b; return 0; }
-        end = a;
-    }
-    return end;
+// Row r of the picture of what shows through, from pixel x on, or 0 when it has none there.
+static const unsigned char *open_at(const unsigned char *open, const int *at, int x, int r) {
+    if (!open || r < at[1] || r >= at[1] + at[3] || x < at[0] || x >= at[0] + at[2]) return 0;
+    return open + ((size_t)(r - at[1]) * at[2] + (x - at[0])) * 4;
 }
 
-int player_draw(Player *p, unsigned char *out, int ow, int oh, const int *rects, size_t n, int controls) {
+// Put n pixels of the video under the page, which has black where the video goes: page + video * open.
+static void lay_under(unsigned char *page, const unsigned char *video, const unsigned char *open, int n) {
+    for (int i = 0; i < n * 4; i += 4) {
+        // The packed picture is a little off, so nearly open is open and nearly closed is closed.
+        int t = open[i];
+        if (t > 247) memcpy(page + i, video + i, 4);
+        else if (t > 7) for (int k = 0; k < 3; k++) page[i + k] = (unsigned char)least(255, page[i + k] + video[i + k] * t / 255);
+    }
+}
+
+// `rects`: the place, the part of it that may be touched, and where `open` lies.
+int player_draw(Player *p, unsigned char *out, int ow, int oh, const int *rects, const unsigned char *open, int controls) {
+    uint32_t line[8192];
     Place a = { rects[0], rects[1], rects[2], rects[3], !p->video.codec, !p->playing, 0 };
     if (a.w < 1 || a.h < 1 || a.w > 8192 || a.h > 8192 || (a.sound && !controls) || (!a.sound && !p->shown)) return -1;
     int x0 = most(most(a.x, rects[4]), 0), y0 = most(most(a.y, rects[5]), 0);
@@ -111,13 +118,16 @@ int player_draw(Player *p, unsigned char *out, int ow, int oh, const int *rects,
     sys_lock(&p->lock);
     if (p->duration > 0) a.part = player_clock(p) / p->duration;
     sys_unlock(&p->lock);
-    for (int r = y0; r < y1; r++) for (int c = x0; c < x1;) {
-        int end = free_until(rects, n, r, &c, x1);
-        if (!end) continue;
-        uint32_t *to = (uint32_t *)out + (size_t)r * ow + c;
-        picture_row(p, to, c, end, r, &a);
-        if (controls) controls_row(to, c, end, r, &a);
-        c = end;
+    for (int r = y0; r < y1; r++) {
+        uint32_t *page = (uint32_t *)out + (size_t)r * ow;
+        int from = most(x0, rects[8]), end = least(x1, rects[8] + rects[10]);
+        const unsigned char *through = from < end ? open_at(open, rects + 8, from, r) : 0;
+        if (!through) from = end = x1;
+        picture_row(p, line, x0, x1, r, &a);
+        memcpy(page + x0, line, (size_t)(from - x0) * 4);
+        if (through) lay_under((unsigned char *)(page + from), (unsigned char *)(line + (from - x0)), through, end - from);
+        memcpy(page + end, line + (end - x0), (size_t)(x1 - end) * 4);
+        if (controls) controls_row(page + x0, x0, x1, r, &a);
     }
     return 1;
 }

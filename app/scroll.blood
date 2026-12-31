@@ -28,6 +28,8 @@ pub struct Piece {
     strip: i64
     at_ms: u64
     pic: image.Image
+    /// What stays in place in this frame while the page scrolls: compose.blood.
+    still: Vec<Still> = []
 }
 
 pub struct Scroll {
@@ -134,6 +136,7 @@ pub fn App.scroll_answer(mut a: App, y: f32, length: f32) {
 /// The page is at `y`, before any wheel movement the engine hasn't seen.
 fn App.settle(mut a: App, y: f32) {
     a.p.scroll.engine = y
+    if a.bar_leads() { return }
     let to = if a.slides() && a.p.scroll.mods == 0u32 { a.limit(y + a.p.scroll.dy) } else { y }
     if (to - a.p.scroll.target).abs() > 0.5 { a.p.scroll.target = to }
     if (a.p.scroll.target - a.p.scroll.shown).abs() > a.page_h * FAR { a.p.scroll.shown = a.p.scroll.target }
@@ -160,6 +163,8 @@ pub fn App.start_page(mut a: App, y: f32) {
 /// Another page is coming. The old one stays on screen until the first frame of the new one.
 pub fn App.new_page(mut a: App) {
     a.p.scroll.fresh = true
+    a.p.pointer = .None
+    a.new_bar()
     a.p.frame = ""
     a.p.blank.clear()
     a.p.scroll.length = 0.0
@@ -191,28 +196,37 @@ pub fn App.slide(mut a: App, ms: f32) -> bool {
 
 /// Keep a decoded picture. A frame replaces the previous one unless that shows something nothing else does.
 pub fn App.keep(mut a: App, move p: Piece) {
-    let half = a.page_h / 2.0
-    let page_h = a.page_h
     if p.strip >= 0 {
         let k = p.strip
         a.p.scroll.pieces.retain { x => x.strip != k }
         // Strips lie under the newest frame, which stays last.
         let _ = try a.p.scroll.pieces.insert(0, move p)
     } else {
-        let y = p.y
-        let n = a.p.scroll.pieces.len()
-        if n > 0 && a.p.scroll.pieces[n - 1].strip < 0 {
-            let old = a.p.scroll.pieces[n - 1].y
-            let near = (old - y).abs() < 0.5
-            for i in 0..n - 1 { if a.p.scroll.pieces[i].strip < 0 && (a.p.scroll.pieces[i].y - old).abs() < half { near = true } }
-            if near { let _ = try a.p.scroll.pieces.pop() }
-        }
-        a.p.scroll.pieces.push(move p)
+        a.keep_frame(move p)
     }
+    a.drop_covered()
+    a.drop_far()
+}
+
+fn App.keep_frame(mut a: App, move p: Piece) {
+    let half = a.page_h / 2.0
+    let y = p.y
+    let n = a.p.scroll.pieces.len()
+    if n > 0 && a.p.scroll.pieces[n - 1].strip < 0 {
+        let old = a.p.scroll.pieces[n - 1].y
+        let near = (old - y).abs() < 0.5
+        for i in 0..n - 1 { if a.p.scroll.pieces[i].strip < 0 && (a.p.scroll.pieces[i].y - old).abs() < half { near = true } }
+        if near { let _ = try a.p.scroll.pieces.pop() }
+    }
+    a.p.scroll.pieces.push(move p)
+}
+
+/// The newest frame always stays. Older ones go once strips show the same.
+fn App.drop_covered(mut a: App) {
+    let page_h = a.page_h
     let shown = a.p.scroll.shown
     let strips: Vec<i64> = []
     for x in a.p.scroll.pieces { if x.strip >= 0 { strips.push(x.strip) } }
-    // The newest frame always stays. Older ones go once strips show the same, and strips go when there are too many.
     let i = a.p.scroll.pieces.len() - 1
     while i > 0 {
         i -= 1
@@ -222,6 +236,11 @@ pub fn App.keep(mut a: App, move p: Piece) {
         let drawn = a.p.scroll.pieces[i].strip < 0 && strips.contains(top) && strips.contains(bottom)
         if drawn || a.p.scroll.pieces[i].strip < 0 && (y - shown).abs() > page_h * 5.0 { let _ = try a.p.scroll.pieces.remove(i) }
     }
+}
+
+/// Drop the strips that are farthest away when there are too many.
+fn App.drop_far(mut a: App) {
+    let page_h = a.page_h
     let here = (a.p.scroll.target / page_h).to_i64()
     let ahead = a.side(true).to_f32()
     let back = a.side(false).to_f32()
@@ -258,7 +277,8 @@ pub fn App.covers(a: App, y: f32) -> bool {
 /// at `y`: most in the direction the page moves.
 fn App.room(a: App) -> i64 {
     let bytes = a.page_w * a.scale * a.page_h * a.scale * 4.0
-    std.num.max(5, std.num.min(60, (TILE_BYTES / std.f32.max(bytes, 1.0)).to_i64()))
+    // One more for what is under the parts that stay in place.
+    std.num.max(5, std.num.min(60, (TILE_BYTES / std.f32.max(bytes, 1.0)).to_i64())) + if a.has_still() { 1i64 } else { 0i64 }
 }
 
 fn App.side(a: App, down: bool) -> i64 { if down == !a.p.scroll.up { a.room() * 2 / 3 } else { a.room() / 3 - 1 } }
@@ -270,7 +290,8 @@ fn App.need(a: App, k: i64) -> u32 {
     if k < 0 || y >= a.p.scroll.length - 1.0 { return 0u32 }
     let resting = a.now_ms > a.p.scroll.moved_ms + 300
     // Bars that stay in place would be drawn into a strip the engine's window touches, and the frame shows that part anyway.
-    if y < a.p.scroll.engine + h - 1.0 && y + h > a.p.scroll.engine + 1.0 && !(resting && !a.covers(a.p.scroll.target)) { return 0u32 }
+    // Where the engine leaves them out, the strip shows what is under them, but it can wait until the page rests.
+    if !(a.has_still() && resting) && y < a.p.scroll.engine + h - 1.0 && y + h > a.p.scroll.engine + 1.0 && !(resting && !a.covers(a.p.scroll.target)) { return 0u32 }
     for p in a.p.scroll.pieces {
         if p.strip == k { return if p.at_ms < a.p.scroll.stale_ms || a.now_ms > p.at_ms + FRESH_MS && a.p.scroll.frames != a.p.scroll.frames_seen { 1u32 } else { 0u32 } }
     }
@@ -314,7 +335,7 @@ fn App.capture(mut a: App, strip: i64, y: f32, h: f32, scale: f32, quality: u32)
     a.p.scroll.strip = strip
     a.wait_for(ID_STRIP)
     let session = a.p.session.clone()
-    a.command(ID_STRIP, session, "Page.captureScreenshot", "{\"format\":\"jpeg\",\"quality\":$quality,\"clip\":{\"x\":0,\"y\":$y,\"width\":$w,\"height\":$h,\"scale\":$scale}}")
+    a.command(ID_STRIP, session, "Page.captureScreenshot", "{\"format\":\"jpeg\",\"quality\":$quality,\"withoutStill\":true,\"clip\":{\"x\":0,\"y\":$y,\"width\":$w,\"height\":$h,\"scale\":$scale}}")
 }
 
 fn App.ask_strips(mut a: App, k: i64, n: i64) {
@@ -343,57 +364,6 @@ fn App.ask_small(mut a: App) {
     a.capture(SMALL, 0.0, length, scale, 75u32)
 }
 
-/// What the picture thread gets, and what it makes of it.
-pub struct Undecoded { data: str, turn: u64, strip: i64, at_ms: u64, strip_px: f32 }
-pub struct Decoded { turn: u64, strip: i64, at_ms: u64, pics: Vec<image.Image> }
-
-pub fn decode(data: str) -> Option<image.Image> {
-    let bytes: buf<u8> = std.buf.new<u8>()
-    let _ = std.enc.base64_decode(data, .Standard, mut bytes) catch { _ => return .None }
-    .Some(image.decode(bytes.view_of(), image.Caps.default()) catch { _ => return .None })
-}
-
-/// Decode a picture and cut it into strips.
-pub fn decode_strips(move u: Undecoded) -> Decoded {
-    let out = Decoded { turn: u.turn, strip: u.strip, at_ms: u.at_ms, pics: [] }
-    let pic = decode(u.data) ?? return move out
-    if u.strip == SMALL || pic.h.to_f32() <= u.strip_px + 1.0 { out.pics.push(move pic); return move out }
-    let row = pic.w.to_u64() * 4
-    let h = pic.h.to_u64()
-    let at = 0u64
-    let i = 1u64
-    while at < h {
-        let end = std.num.min(h, (u.strip_px * i.to_f32()).round().to_u64())
-        // A leftover of a row or two is rounding, not a strip.
-        if end > at + 2 {
-            let pixels = Vec.filled((end - at) * row, 255u8)
-            pixels.copy_from_slice(0, pic.pixels.view_of(), at * row, (end - at) * row)
-            out.pics.push(image.Image { w: pic.w, h: (end - at).to_u32(), pixels: move pixels })
-        }
-        at = std.num.max(end, at + 1)
-        i += 1
-    }
-    move out
-}
-
-/// Take in what the picture thread made, unless the page changed meanwhile.
-pub fn App.take_strips(mut a: App, move d: Decoded) -> bool {
-    if d.turn != a.p.scroll.turn || a.p.scroll.fresh || a.p.scroll.pieces.is_empty() { return false }
-    let bare = !a.covers(a.p.scroll.shown)
-    if d.strip == SMALL { a.p.scroll.small = std.mem.replace(mut d.pics, []); return bare }
-    let k = d.strip
-    while !d.pics.is_empty() {
-        let pic = d.pics.remove(0) catch { _ => return bare }
-        // Only a strip of today's width fits.
-        if (pic.w.to_f32() - a.page_w * a.scale).abs() < 2.0 {
-            let h = pic.h.to_f32() / a.scale
-            a.keep(Piece { y: k.to_f32() * a.page_h, h, strip: k, at_ms: d.at_ms, pic: move pic })
-        }
-        k += 1
-    }
-    true
-}
-
 pub fn App.wait_for(mut a: App, id: u64) { a.p.waiting = id; a.p.waiting_ms = a.now_ms }
 
 /// Send at most one thing that can wait: wheel movement first, then the pointer, then a strip to draw.
@@ -417,55 +387,4 @@ pub fn App.pump(mut a: App, now_ms: u64) {
     if a.strips_rest() { return }
     let (k, n) = a.next_strips()
     if a.wants_small(n > 0) { a.ask_small() } else if n > 0 { a.ask_strips(k, n) }
-}
-
-/// Copy `pic` into a picture of `w` by `h` pixels, its first row at `top`.
-pub fn blit(mut out: Vec<u8>, w: u64, h: u64, pic: image.Image, top: i64) {
-    let pw = pic.w.to_u64()
-    let ph = pic.h.to_u64()
-    let skip = if top < 0 { (-top).to_u64() } else { 0u64 }
-    let at = if top > 0 { top.to_u64() } else { 0u64 }
-    if skip >= ph || at >= h { return }
-    let rows = std.num.min(ph - skip, h - at)
-    if pw == w { out.copy_from_slice(at * w * 4, pic.pixels.view_of(), skip * w * 4, rows * w * 4); return }
-    let row = std.num.min(pw, w) * 4
-    for r in 0..rows { out.copy_from_slice((at + r) * w * 4, pic.pixels.view_of(), (skip + r) * pw * 4, row) }
-}
-
-/// Fill `out` with the part of the small picture that starts at row `top` of the page's `length` rows.
-pub fn enlarge(mut out: Vec<u8>, w: u64, h: u64, pic: image.Image, top: i64, length: u64) {
-    let pw = pic.w.to_u64()
-    let ph = pic.h.to_u64()
-    if pw == 0 || ph == 0 || length == 0 { return }
-    let last = ph
-    for r in 0..h {
-        let y = top + r.to_i64()
-        if y < 0 || y.to_u64() >= length { continue }
-        let from = std.num.min(ph - 1, y.to_u64() * ph / length)
-        if from == last { let row = Vec.filled(w * 4, 255u8); row.copy_from_slice(0, out.view_of(), (r - 1) * w * 4, w * 4); out.copy_from_slice(r * w * 4, row.view_of(), 0, w * 4); continue }
-        last = from
-        let at = r * w * 4
-        let line = from * pw * 4
-        for x in 0..w {
-            let p = line + x * pw / w * 4
-            let q = at + x * 4
-            out[q] = pic.pixels[p]
-            out[q + 1] = pic.pixels[p + 1]
-            out[q + 2] = pic.pixels[p + 2]
-        }
-    }
-}
-
-/// The part of the page on screen, put together from the pictures.
-pub fn App.compose(mut a: App, w: u64, h: u64) {
-    if a.canvas.len() != w * h * 4 { a.canvas = Vec.filled(w * h * 4, 255u8) } else if !a.covers(a.p.scroll.shown) { std.slice.fill(mut a.canvas.slice_mut(0, w * h * 4), 255u8) }
-    let top = (a.p.scroll.shown * a.scale).round().to_i64()
-    if !a.p.scroll.small.is_empty() && !a.covers(a.p.scroll.shown) {
-        let length = (a.p.scroll.length * a.scale).round().to_u64()
-        enlarge(mut a.canvas, w, h, a.p.scroll.small[0], top, length)
-    }
-    for i in 0..a.p.scroll.pieces.len() {
-        let at = (a.p.scroll.pieces[i].y * a.scale).round().to_i64() - top
-        blit(mut a.canvas, w, h, a.p.scroll.pieces[i].pic, at)
-    }
 }

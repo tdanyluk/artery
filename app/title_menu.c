@@ -1,9 +1,10 @@
 // Our own entries in the menu that a right-click on the title bar opens.
 #include <windows.h>
 
-enum { FIRST = 0x1000, STEP = 0x10, ENTRIES = 4 }; // Windows uses the last four bits itself, and all from 0xF000
+enum { LINE = -1, FIRST = 0x1000, STEP = 0x10, ENTRIES = 6 }; // Windows uses the last four bits itself, and all from 0xF000
 
-static const WCHAR *const NAMES[ENTRIES] = { L"Task manager", L"Photos", L"Audio", L"Video" };
+static const WCHAR *const NAMES[ENTRIES] = { L"Task manager", L"Photos", L"Audio", L"Video", L"Copy", L"Paste" };
+static const int ORDER[] = { 4, 5, LINE, 0, LINE, 1, 2, 3 };
 static HWND window;
 static WNDPROC before;
 static int chosen;
@@ -22,9 +23,10 @@ void title_menu_add(HWND w) {
     if (window || !menu) return;
     window = w;
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-    for (int i = 0; i < ENTRIES; i++) {
-        AppendMenuW(menu, MF_STRING, FIRST + i * STEP, NAMES[i]);
-        if (i == 0) AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    for (size_t k = 0; k < sizeof ORDER / sizeof *ORDER; k++) {
+        int i = ORDER[k];
+        if (i == LINE) AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+        else AppendMenuW(menu, MF_STRING, FIRST + i * STEP, NAMES[i]);
     }
     before = (WNDPROC)SetWindowLongPtrW(w, GWLP_WNDPROC, (LONG_PTR)watch_menu);
 }

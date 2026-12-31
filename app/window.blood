@@ -9,8 +9,10 @@ pub enum Msg {
     Reload
     Stop
     Home
-    SetHome
-    NoHome
+    HomeMenu
+    HomeFromPage
+    EditHome { change: ui.FieldChange }
+    AsChrome { on: bool }
     Encrypt { aws: bool }
     Allow { kind: Kind, on: bool }
     Settings
@@ -72,7 +74,7 @@ fn draw_bar(a: App, mut v: ui.View<Msg>) {
         icon_button(mut v, "forward", "Forward", .Forward, a.can_forward(), .Forward)
         if a.p.loading { icon_button(mut v, "reload", "Stop", .Stop, true, .Stop) } else { icon_button(mut v, "reload", "Reload", .Reload, !a.p.url.is_empty(), .Reload) }
         icon_button(mut v, "home", "Home", .Home, true, .Home)
-        v.on_right_click(.SetHome)
+        v.on_right_click(.HomeMenu)
         v.stack("field", ui.Box { w: .Fill, h: .Fixed(32.0) }) { mut v =>
             v.text_field("address", "Search or enter an address", a.address, ui.FieldSpec { w: .Fill, h: .Fixed(32.0), style: field }, { move change => .Edit { change } })
             v.row("inside", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: inside }) { mut v =>
@@ -90,27 +92,23 @@ fn draw_middle(a: App, mut v: ui.View<Msg>, h: f32) {
     if a.panel { draw_settings(a, mut v, h); return }
     if a.image.is_none() || a.p.scroll.pieces.is_empty() || a.p.url.is_empty() { draw_start(a, mut v, h); return }
     let w = v.vp().w
-    v.image("page", ui.Size { w, h }, a.image)
-    v.on_input { move e =>
-        if e.kind is .Key { key, .. } { if is_window_key(key, e.mods) { return .Pass } }
-        match e.kind {
-            .Down { .. } | .Up { .. } | .Move | .Wheel { .. } | .Key { .. } | .Text { .. } | .Cancel => .Send(.Page { event: e })
-            _ => .Pass
-        }
+    v.stack("view", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        v.image("picture", ui.Size { w, h }, a.image)
+        draw_scrollbar(a, mut v, ui.Size { w, h })
+        // On top: a mouse that only moves is reported to the uppermost layer and to no other.
+        v.rect("page", ui.Box { w: .Fixed(w), h: .Fixed(h) })
+        listen(mut v)
     }
 }
 
-/// An empty tab lists the favorites.
-fn draw_start(a: App, mut v: ui.View<Msg>, h: f32) {
-    let small = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
-    v.col("empty", ui.Box { h: .Fixed(h), gap: 6.0, align: .Center, justify: .Center }) { mut v =>
-        v.label("Artery")
-        if !a.p.url.is_empty() { return }
-        v.label_styled("Type an address above and press Enter.", small)
-        v.label_styled(if a.settings.home.is_empty() { "To choose a homepage, open it and right-click the icon." } else { "Your homepage: ${a.settings.home}" }, small)
-        if a.settings.marks.is_empty() { v.label_styled("The star in the address bar adds a page to the favorites.", small) }
-        let rows = (std.f32.max(0.0, h - 120.0) / 32.0).to_u64()
-        for i in 0..std.num.min(rows, a.settings.marks.len()) { draw_mark(a, mut v, i, 420.0, 56) }
+/// The page takes the mouse and the keyboard, except for the keys the window keeps.
+fn listen(mut v: ui.View<Msg>) {
+    v.on_input { move e =>
+        if e.kind is .Key { key, .. } { if is_window_key(key, e.mods) { return .Pass } }
+        match e.kind {
+            .Down { .. } | .Up { .. } | .Move | .Wheel { .. } | .Key { .. } | .Text { .. } | .Cancel | .Leave => .Send(.Page { event: e })
+            _ => .Pass
+        }
     }
 }
 
@@ -134,12 +132,14 @@ fn leads_to_page(msg: Msg) -> bool {
 }
 
 pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    if leads_to_page(msg) { a.panel = false; a.tasks.open = false; a.favorites = false }
+    // Enter in the homepage field.
+    if msg is .Go && a.panel && !a.editing { a.save_home(); return move cmds }
+    if leads_to_page(msg) { a.show_settings(false); a.tasks.open = false; a.favorites = false }
     match move msg {
         .Edit { change } => a.edit_address(change)
         .Go => {
             let url = to_url(a.address.value)
-            if !url.is_empty() { a.navigate(url); cmds.focus(in_main("page")) }
+            if !url.is_empty() { a.navigate(url); cmds.focus(in_main("view").child("page")) }
         }
         .Back => a.go_history(-1)
         .Forward => a.go_history(1)
@@ -163,12 +163,14 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
 /// Settings, favorites and menus.
 fn App.on_choice(mut a: App, move msg: Msg) {
     match move msg {
-        .SetHome => a.set_home()
-        .NoHome => { a.p.status = "Homepage removed"; a.changes.push(.Home { url: "" }) }
+        .HomeMenu => a.home_menu()
+        .HomeFromPage => a.home_from_page()
+        .EditHome { change } => { let _ = a.home.apply_change(change) }
+        .AsChrome { on } => a.changes.push(.AsChrome { on })
         .Encrypt { aws } => a.changes.push(.Aws { on: aws })
         .Allow { kind, on } => a.changes.push(.Allow { kind, on })
-        .Settings => { a.panel = !a.panel; a.tasks.open = false }
-        .Tasks => { a.tasks = Tasks { open: !a.tasks.open }; a.panel = false }
+        .Settings => { let open = !a.panel; a.show_settings(open); a.tasks.open = false }
+        .Tasks => { a.tasks = Tasks { open: !a.tasks.open }; a.show_settings(false) }
         .Favorites => a.favorites = !a.favorites
         .ToggleMark => a.toggle_mark()
         .OpenMark { i } => if i < a.settings.marks.len() { let url = a.settings.marks[i].url.clone(); a.navigate(url) }
@@ -186,7 +188,7 @@ fn App.on_choice(mut a: App, move msg: Msg) {
 pub fn App.looks(a: App) -> str {
     let s = a.settings
     let page = "${a.p.loading}|${a.p.status}|${a.p.url}|${a.p.title}|${a.p.history_at}/${a.p.history_len}|${a.front}/${a.tabs.len()}"
-    let typed = "${a.address.rev}:${a.address.selection.anchor}:${a.address.selection.caret}|${a.name.rev}:${a.name.selection.anchor}:${a.name.selection.caret}"
-    let open = "${a.panel}${a.tasks.open}${a.favorites}${a.menu.is_some()}${a.renaming.is_some()}|${a.turned}"
-    "$page|$typed|$open|${s.home}|${s.marks.len()}|${s.aws}${s.photos}${s.audio}${s.video}"
+    let typed = "${a.address.rev}:${a.address.selection.anchor}:${a.address.selection.caret}|${a.name.rev}:${a.name.selection.anchor}:${a.name.selection.caret}|${a.home.rev}:${a.home.selection.anchor}:${a.home.selection.caret}"
+    let open = "${a.panel}${a.tasks.open}${a.favorites}${a.menu.is_some()}${a.renaming.is_some()}|${a.turned}|${a.bar_looks()}"
+    "$page|$typed|$open|${s.home}|${s.marks.len()}|${s.aws}${s.as_chrome}${s.photos}${s.audio}${s.video}"
 }

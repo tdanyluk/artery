@@ -1,0 +1,174 @@
+/// The scrollbar of a page: a handle over its right edge that takes no room, widens under the mouse and fades away when
+/// nothing moves. The engine hears where to go, but the picture doesn't wait for it.
+namespace artery
+
+/// How close to the edge the mouse has to be, and the room above and below the handle.
+const REACH: f32 = 14.0
+const ENDS: f32 = 3.0
+const SHORTEST: f32 = 32.0
+const THIN: f32 = 6.0
+const THICK: f32 = 10.0
+const EDGE: f32 = 3.0
+const STAYS_MS: u64 = 1000
+/// A held mouse button on the track goes on after this, and then every so often.
+const HOLD_MS: u64 = 400
+const REPEAT_MS: u64 = 90
+const FADE_MS: f32 = 140.0
+
+pub struct Bar {
+    /// How far below its top the handle was taken, while it is dragged.
+    grab: Option<f32> = .None
+    /// Where the handle is while it's dragged: under the mouse, also when the page grows meanwhile.
+    top: f32 = 0.0
+    over: bool = false
+    /// The mouse, and which way the track is held: -1 up, 1 down.
+    y: f32 = 0.0
+    held: f32 = 0.0
+    again_ms: u64 = 0
+    /// From 0 to 1: how wide it is, and how visible.
+    grow: f32 = 0.0
+    shade: f32 = 0.0
+    used_ms: u64 = 0
+    shown: f32 = 0.0
+    ticked_ms: u64 = 0
+    /// Where the page has to go, if the engine hasn't been told.
+    want: Option<f32> = .None
+}
+
+@derive(Copy)
+pub struct Handle { top: f32, len: f32 }
+
+/// The handle for a page of `length` seen through `view`, at `at`. `None` when all of it fits.
+pub fn handle_at(view: f32, length: f32, at: f32) -> Option<Handle> {
+    let track = view - 2.0 * ENDS
+    if length <= view + 1.0 || track <= SHORTEST { return .None }
+    let len = std.f32.max(SHORTEST, track * view / length)
+    .Some(Handle { top: ENDS + (track - len) * std.f32.max(0.0, std.f32.min(1.0, at / (length - view))), len })
+}
+
+/// Where the page is when the top of the handle is at `top`.
+pub fn page_at(view: f32, length: f32, top: f32) -> f32 {
+    let h = handle_at(view, length, 0.0) ?? return 0.0
+    let room = view - 2.0 * ENDS - h.len
+    if room <= 0.0 { return 0.0 }
+    std.f32.max(0.0, std.f32.min(1.0, (top - ENDS) / room)) * (length - view)
+}
+
+pub fn App.bar_handle(a: App) -> Option<Handle> {
+    if a.p.scroll.fresh { return .None }
+    let h = handle_at(a.page_h, a.p.scroll.length, a.p.scroll.shown)?
+    if a.p.bar.grab.is_some() { h.top = std.f32.max(ENDS, std.f32.min(a.p.bar.top, a.page_h - ENDS - h.len)) }
+    .Some(h)
+}
+
+/// Whether the bar decides where the page is, and not the engine.
+pub fn App.bar_leads(a: App) -> bool { a.p.bar.grab.is_some() || a.p.bar.want.is_some() }
+
+fn App.go_to(mut a: App, y: f32) {
+    let to = a.limit(y)
+    if to != a.p.scroll.target { a.p.scroll.up = to < a.p.scroll.target }
+    a.p.scroll.target = to
+    a.p.scroll.held = false
+    a.p.scroll.moved_ms = a.now_ms
+    a.p.bar.want = .Some(to)
+}
+
+fn App.drag(mut a: App, y: f32) {
+    a.p.bar.top = y - (a.p.bar.grab ?? return)
+    a.go_to(page_at(a.page_h, a.p.scroll.length, a.p.bar.top))
+    a.p.scroll.shown = a.p.scroll.target
+    a.redraw = true
+}
+
+/// One screen towards the mouse, unless the handle is there already.
+fn App.leap(mut a: App) {
+    let h = a.bar_handle() ?? return
+    let there = if a.p.bar.held < 0.0 { h.top <= a.p.bar.y } else { h.top + h.len >= a.p.bar.y }
+    if !there { a.go_to(a.p.scroll.target + a.p.bar.held * a.page_h * 0.9) }
+}
+
+/// The mouse did something over the page. True when that was for the bar, and the page must not hear of it.
+pub fn App.bar_input(mut a: App, e: ui.InputEvent) -> bool {
+    let h = a.bar_handle() ?? { a.p.bar.over = false; return false }
+    let busy = a.p.bar.grab.is_some() || a.p.bar.held != 0.0
+    match e.kind {
+        .Move => {
+            a.p.bar.used_ms = a.now_ms
+            a.p.bar.y = e.y
+            a.p.bar.over = e.x >= a.page_w - REACH && e.x <= a.page_w + 1.0
+            if a.p.bar.grab.is_some() { a.drag(e.y) }
+            busy || a.p.bar.over
+        }
+        .Down { button, .. } => {
+            if e.x < a.page_w - REACH { return busy }
+            a.p.bar.y = e.y
+            if !(button is .Left) { return true }
+            if e.y >= h.top && e.y < h.top + h.len { a.p.bar.grab = .Some(e.y - h.top); a.p.bar.top = h.top; return true }
+            a.p.bar.held = if e.y < h.top { -1.0 } else { 1.0 }
+            a.p.bar.again_ms = a.now_ms + HOLD_MS
+            a.leap()
+            true
+        }
+        .Up { .. } => { a.let_go(); busy }
+        .Cancel => { a.let_go(); false }
+        .Leave => { a.p.bar.over = false; busy }
+        _ => false
+    }
+}
+
+fn App.let_go(mut a: App) {
+    a.p.bar.grab = .None
+    a.p.bar.held = 0.0
+}
+
+/// Another page is coming.
+pub fn App.new_bar(mut a: App) { a.p.bar = Bar { over: a.p.bar.over, ticked_ms: a.p.bar.ticked_ms } }
+
+/// Bring the bar up to date, and tell the engine where the page went, one step at a time.
+pub fn App.tend_bar(mut a: App) {
+    if a.p.bar.held != 0.0 && a.now_ms >= a.p.bar.again_ms { a.p.bar.again_ms = a.now_ms + REPEAT_MS; a.leap() }
+    if a.p.scroll.shown != a.p.bar.shown { a.p.bar.shown = a.p.scroll.shown; a.p.bar.used_ms = a.now_ms }
+    let near = a.p.bar.over || a.p.bar.grab.is_some() || a.p.bar.held != 0.0
+    let step = (a.now_ms - std.num.min(a.now_ms, a.p.bar.ticked_ms)).to_f32() / FADE_MS
+    a.p.bar.ticked_ms = a.now_ms
+    a.p.bar.grow = towards(a.p.bar.grow, if near { 1.0 } else { 0.0 }, step)
+    a.p.bar.shade = towards(a.p.bar.shade, if near || a.now_ms < a.p.bar.used_ms + STAYS_MS { 1.0 } else { 0.0 }, step)
+    if a.p.scroll.asks == 0 && !a.p.session.is_empty() {
+        let y = std.mem.replace(mut a.p.bar.want, .None) ?? return
+        a.page_command("Runtime.evaluate", "{\"expression\":\"scrollTo({top:$y,behavior:'instant'})\"}")
+        a.ask_scroll()
+    }
+}
+
+fn towards(x: f32, goal: f32, step: f32) -> f32 { if x < goal { std.f32.min(goal, x + step) } else { std.f32.max(goal, x - step) } }
+
+/// Changes whenever the bar has to be drawn again.
+pub fn App.bar_looks(a: App) -> str {
+    if a.p.bar.shade == 0.0 { return "" }
+    let h = a.bar_handle() ?? return ""
+    let b = a.p.bar
+    "${(h.top * 4.0).round()}:${h.len.round()}:${(b.grow * 20.0).round()}:${(b.shade * 20.0).round()}:${b.grab.is_some()}"
+}
+
+/// Shows on light and on dark pages.
+fn grey(strength: f32) -> ui.Color { ui.Color.from_rgb(0x808080, strength) }
+
+/// Over the page, which is `size`.
+pub fn draw_scrollbar(a: App, mut v: ui.View<Msg>, size: ui.Size) {
+    if a.p.bar.shade == 0.0 { return }
+    let h = a.bar_handle() ?? return
+    let b = a.p.bar
+    let wide = THIN + (THICK - THIN) * b.grow
+    if b.grow > 0.0 { draw_strip(mut v, "track", size, size.w - REACH, 0.0, REACH, size.h, 0.0, grey(0.16 * b.grow * b.shade)) }
+    let strength: f32 = if b.grab.is_some() { 0.95 } else { 0.55 + 0.2 * b.grow }
+    draw_strip(mut v, "handle", size, size.w - wide - EDGE + b.grow, h.top, wide, h.len, wide / 2.0, grey(strength * b.shade))
+}
+
+fn draw_strip(mut v: ui.View<Msg>, key: str, size: ui.Size, x: f32, y: f32, w: f32, h: f32, radius: f32, color: ui.Color) {
+    let place = v.style(ui.Style { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } })
+    let look = v.style(ui.Style { bg: .Some(color), radius })
+    v.col(key, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: place }) { mut v =>
+        v.rect("strip", ui.Box { w: .Fixed(w), h: .Fixed(h), style: look })
+        v.decorative()
+    }
+}

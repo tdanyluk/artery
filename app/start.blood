@@ -1,0 +1,101 @@
+/// What an empty tab shows: the icon, the homepage and the favorites.
+namespace artery
+
+const TILE_W: f32 = 128.0
+const TILE_H: f32 = 104.0
+const TILE_GAP: f32 = 12.0
+const PER_ROW: u64 = 5
+const WIDE: f32 = 688.0
+
+/// An address as people say it: "en.wikipedia.org" for "https://en.wikipedia.org/wiki/Main_Page".
+pub fn site_name(url: str) -> str {
+    let host = host_of(url)
+    if host.starts_with("www.") { host[4..].clone() } else if host.is_empty() { url.clone() } else { host }
+}
+
+/// The name of the homepage: that of the favorite with its address, or else the site's.
+fn home_name(s: Settings) -> str {
+    for m in s.marks { if m.url == s.home { return m.title.clone() } }
+    site_name(s.home)
+}
+
+/// The first letter of a name, large.
+fn initial(name: str) -> str {
+    let out: str = ""
+    for c in name.chars() { std.text.push_char(mut out, c); break }
+    out.upper()
+}
+
+pub fn draw_start(a: App, mut v: ui.View<Msg>, h: f32) {
+    let page = v.style(ui.Style { bg: .Some(rgb(C_FIELD)), clip_children: true })
+    v.col("empty", ui.Box { w: .Fill, h: .Fixed(h), gap: 22.0, align: .Center, justify: .Center, style: page }) { mut v =>
+        // A page that is on its way.
+        if !a.p.url.is_empty() { draw_name(mut v); return }
+        draw_name(mut v)
+        draw_home(a.settings, mut v)
+        draw_tiles(a.settings, mut v, h - 260.0)
+    }
+}
+
+fn draw_name(mut v: ui.View<Msg>) {
+    let big = v.style(ui.Style { color: .Some(rgb(C_TEXT)), font: ui.Font.sized(24.0, 0u8) })
+    v.col("name", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        v.canvas("icon", ui.Size { w: 72.0, h: 72.0 }) { mut c, _ => draw_badge(mut c, 72.0, C_FIELD) }
+        v.label_styled("Artery", big)
+    }
+}
+
+fn card(mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(rgb(C_BAR)), hover_bg: .Some(rgb(0x262A33)), pressed_bg: .Some(rgb(0x2B303B)), radius: 12.0, border_w: 1.0
+        border: .Some(rgb(C_LINE)), hover_border: .Some(rgb(0x4A5060)), pad: ui.Insets.xy(16.0, 8.0), clip_children: true
+    })
+}
+
+fn draw_home(s: Settings, mut v: ui.View<Msg>) {
+    let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+    if s.home.is_empty() { v.label_styled("Open a page and right-click the icon above to make it your homepage.", dim); return }
+    let style = card(mut v)
+    v.row("home", ui.Box { w: .Hug, h: .Fixed(44.0), gap: 10.0, align: .Center, style }) { mut v =>
+        v.canvas("icon", ui.Size { w: 20.0, h: 20.0 }) { mut c, _ => draw_badge(mut c, 20.0, C_BAR) }
+        v.label(short(home_name(s), 40))
+        v.label_styled("Homepage", dim)
+    }
+    v.on_click(.Home)
+}
+
+/// The favorites as tiles, as many rows as fit into `room`.
+fn draw_tiles(s: Settings, mut v: ui.View<Msg>, room: f32) {
+    let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+    if s.marks.is_empty() { v.label_styled("The star in the address bar adds a page to your favorites.", dim); return }
+    let per = std.num.min(PER_ROW, std.num.max(1, (std.f32.min(WIDE, v.vp().w - 24.0) / (TILE_W + TILE_GAP) + 0.2).to_u64()))
+    let rows = std.num.max(1, (std.f32.max(0.0, room) / (TILE_H + TILE_GAP)).to_u64())
+    v.col("tiles", ui.Box { w: .Hug, h: .Hug, gap: TILE_GAP, align: .Center }) { mut v =>
+        for r in 0..rows {
+            if r * per >= s.marks.len() { break }
+            v.row("row$r", ui.Box { w: .Hug, h: .Fixed(TILE_H), gap: TILE_GAP }) { mut v =>
+                for i in r * per..std.num.min(s.marks.len(), (r + 1) * per) { draw_tile(s.marks[i], mut v, i) }
+            }
+        }
+    }
+}
+
+fn draw_tile(m: Mark, mut v: ui.View<Msg>, i: u64) {
+    let style = card(mut v)
+    let round = v.style(ui.Style { bg: .Some(rgb(0x3A1720)), radius: 20.0 })
+    let letter = v.style(ui.Style { color: .Some(rgb(0xFF8A9A)), font: ui.Font.sized(17.0, 0u8) })
+    let name = if m.title.starts_with("http") { site_name(m.url) } else { m.title.clone() }
+    v.col("tile$i", ui.Box { w: .Fixed(TILE_W), h: .Fixed(TILE_H), gap: 10.0, align: .Center, justify: .Center, style }) { mut v =>
+        v.row("round", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0), align: .Center, justify: .Center, style: round }) { mut v => v.label_styled(initial(name), letter) }
+        v.label(short(name, 13))
+    }
+    v.on_click(.OpenMark { i })
+}
+
+test "the homepage is shown by its name" {
+    let s = Settings {}
+    s.home = "https://www.telex.hu/a?b=1"
+    assert home_name(s) == "telex.hu" && site_name("https://en.wikipedia.org/wiki/X") == "en.wikipedia.org"
+    s.marks.push(Mark { url: s.home.clone(), title: "Telex" })
+    assert home_name(s) == "Telex" && initial("\u{e9}n") == "\u{c9}"
+}

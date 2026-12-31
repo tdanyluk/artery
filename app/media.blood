@@ -9,7 +9,7 @@ extern service Media {
     fn event(mut id: u32) -> u32 = "artery_media_event";
     fn state(id: u32, mut out: [f64]) -> i32 = "artery_media_state";
     fn fresh(id: u32) -> i32 = "artery_media_fresh";
-    fn draw(id: u32, mut out: [u8], w: u32, h: u32, rects: [i32], controls: u32) -> i32 = "artery_media_draw";
+    fn draw(id: u32, mut out: [u8], w: u32, h: u32, rects: [i32], open: [u8], controls: u32) -> i32 = "artery_media_draw";
     fn quit() = "artery_media_quit";
 }
 
@@ -35,7 +35,7 @@ pub struct Player {
     ctx: u64
     element: u64
     /// Groups of four numbers, x y w h, in points and from the top of the page: the player, the part of the page
-    /// it may touch, and what lies over it. Empty when it can't be seen.
+    /// it may touch. Empty when it can't be seen.
     at: Vec<f32> = []
     controls: bool = false
     playing: bool = false
@@ -214,6 +214,15 @@ pub fn App.tend_media(mut a: App) -> bool needs { Media, Feeds } {
     for ask in std.mem.replace(mut a.asks, []) {
         if a.is_opening(ask) { a.asks.push(ask.clone()) } else if a.media_ask(ask) { changed = true }
     }
+    if a.drop_players() { changed = true }
+    if a.hear_players() { changed = true }
+    for i in 0..a.media.len() { if Media.fresh(a.media[i].id) == 1 && a.media_shows(i) { changed = true } }
+    changed
+}
+
+/// Close the players whose element or tab is gone. True if one of them was on screen.
+fn App.drop_players(mut a: App) -> bool needs { Media, Feeds } {
+    let changed = false
     let i = 0u64
     while i < a.media.len() {
         // A closed tab takes its players along. A hidden one goes on playing.
@@ -224,6 +233,12 @@ pub fn App.tend_media(mut a: App) -> bool needs { Media, Feeds } {
             let _ = try a.media.remove(i)
         } else { i += 1 }
     }
+    changed
+}
+
+/// Tell the pages what their players did. True if the picture changes.
+fn App.hear_players(mut a: App) -> bool needs { Media, Feeds } {
+    let changed = false
     let id = 0u32
     loop {
         let event = Media.event(mut id)
@@ -238,7 +253,6 @@ pub fn App.tend_media(mut a: App) -> bool needs { Media, Feeds } {
         // The line and the button of the controls.
         if a.media[i].controls && a.media_shows(i) { changed = true }
     }
-    for i in 0..a.media.len() { if Media.fresh(a.media[i].id) == 1 && a.media_shows(i) { changed = true } }
     changed
 }
 
@@ -267,8 +281,12 @@ pub fn App.draw_media(mut a: App, w: u64, h: u64) needs { Media } {
         if !a.media_shows(i) { continue }
         let rects = media_rects(a.media[i].at, a.p.scroll.shown, a.scale)
         let id = a.media[i].id
+        rects.append_copy(if a.p.veil is .Some(v) { v.place(a.p.scroll.shown, a.scale) } else { [0, 0, 0, 0] })
         let controls = if a.media[i].controls { 1u32 } else { 0u32 }
-        let _ = Media.draw(id, mut a.canvas.slice_mut(0, w * h * 4), w.to_u32(), h.to_u32(), rects.view_of(), controls)
+        let none: Vec<u8> = []
+        let open = none.view_of()
+        if a.p.veil is .Some(v) { if v.pic is .Some(p) { open = p.pixels.view_of() } }
+        let _ = Media.draw(id, mut a.canvas.slice_mut(0, w * h * 4), w.to_u32(), h.to_u32(), rects.view_of(), open, controls)
     }
 }
 

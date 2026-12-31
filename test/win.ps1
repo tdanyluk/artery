@@ -1,7 +1,8 @@
 $env:ARTERY_ICON = "$PSScriptRoot\test.ico" # a red D, so test windows can be told from your own
 # Sends mouse and key messages to one window and takes pictures of it.
-Add-Type -ReferencedAssemblies System.Drawing @'
-using System; using System.Drawing; using System.Runtime.InteropServices;
+# `$MoreCode`: C# that goes with it, for the tests that need more.
+Add-Type -ReferencedAssemblies System.Drawing, System.Core (@'
+using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Imaging; using System.Linq; using System.Threading; using System.Runtime.InteropServices;
 public static class W {
   [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
   [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
@@ -9,6 +10,7 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref P p);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out R r);
+  [DllImport("user32.dll")] public static extern bool EnableWindow(IntPtr h, bool on);
   [DllImport("user32.dll", EntryPoint="IsIconic")] public static extern bool Hidden(IntPtr h);
   public struct P { public int X, Y; } public struct R { public int L, T, Ri, B; }
   static IntPtr L(int x, int y) { return (IntPtr)(((y & 0xffff) << 16) | (x & 0xffff)); }
@@ -17,6 +19,7 @@ public static class W {
     PostMessageW(h,0x200,IntPtr.Zero,L(a,b)); PostMessageW(h,0x201,(IntPtr)1,L(a,b)); System.Threading.Thread.Sleep(60); PostMessageW(h,0x202,IntPtr.Zero,L(a,b)); }
   public static void RightClick(IntPtr h, double x, double y) { int a=(int)(x*S(h)), b=(int)(y*S(h));
     PostMessageW(h,0x200,IntPtr.Zero,L(a,b)); PostMessageW(h,0x204,(IntPtr)2,L(a,b)); System.Threading.Thread.Sleep(60); PostMessageW(h,0x205,IntPtr.Zero,L(a,b)); }
+  public static void Mouse(IntPtr h, uint m, double x, double y) { PostMessageW(h, m, (IntPtr)(m == 0x202 ? 0 : m == 0x201 ? 1 : held), L((int)(x*S(h)), (int)(y*S(h)))); if (m == 0x201) held = 1; if (m == 0x202) held = 0; } static int held;
   public static void Wheel(IntPtr h, double x, double y, int d) { P p; p.X=(int)(x*S(h)); p.Y=(int)(y*S(h)); ClientToScreen(h, ref p); PostMessageW(h,0x20A,(IntPtr)(d<<16),L(p.X,p.Y)); }
   public static void Type(IntPtr h, string s) { foreach (char c in s) { PostMessageW(h,0x102,(IntPtr)c,(IntPtr)1); System.Threading.Thread.Sleep(15); } }
   // Clicks, types and presses Enter in one go, as a busy window gets it.
@@ -47,11 +50,13 @@ public static class W {
     var c = bmp.GetPixel(a, b); return c.R + "," + c.G + "," + c.B; } }
   public static void Shot(IntPtr h, string path) { R r; GetClientRect(h, out r); using (var b = new Bitmap(r.Ri, r.B)) { using (var g = Graphics.FromImage(b)) { var dc = g.GetHdc(); PrintWindow(h, dc, 3); g.ReleaseHdc(dc); } b.Save(path); } }
 }
-'@
+'@ + $MoreCode)
 [void][W]::SetThreadDpiAwarenessContext([IntPtr]-4)
 # For the tests: start `$Exe`, wait for a window title. They count failures in `$script:fails`.
 function Start-App($page) { $script:app = if ($page) { Start-Process $Exe -ArgumentList $page -PassThru } else { Start-Process $Exe -PassThru }
-  for ($i = 0; $i -lt 60; $i++) { $script:app.Refresh(); if ($script:app.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 100 }; $script:h = $script:app.MainWindowHandle }
+  for ($i = 0; $i -lt 60; $i++) { $script:app.Refresh(); if ($script:app.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 100 }; $script:h = $script:app.MainWindowHandle
+  # Your own mouse passing over a test window would spoil its clicks. What the tests post still arrives.
+  $null = [W]::EnableWindow($script:h, $false) }
 function Wait-Title($what, $like, $seconds = 6) { $sw = [Diagnostics.Stopwatch]::StartNew()
   while ($sw.Elapsed.TotalSeconds -lt $seconds) { $app.Refresh(); if ($app.MainWindowTitle -like $like) { "PASS $what ($($sw.ElapsedMilliseconds) ms)"; return }; Start-Sleep -Milliseconds 40 }
   $script:fails++; "FAIL ${what}: the title is '$($app.MainWindowTitle)'" }

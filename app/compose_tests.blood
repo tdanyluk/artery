@@ -1,0 +1,46 @@
+namespace artery
+
+/// A piece of one colour, 10 by 100.
+fn plain(y: f32, strip: i64, shade: u8) -> Piece { Piece { y, h: 100.0, strip, at_ms: 5_000, pic: image.Image { w: 10, h: 100, pixels: Vec.filled(4_000, shade) } } }
+
+fn shade(a: App, x: u64, y: u64) -> u8 { a.canvas[(y * 10 + x) * 4] }
+
+test "a header stays while the page slides under it" {
+    let a = App {}
+    a.scale = 1.0
+    a.page_w = 10.0
+    a.page_h = 100.0
+    a.p.scroll.length = 1_000.0
+    a.p.scroll.small = [image.Image { w: 1, h: 10, pixels: Vec.filled(40, 9u8) }]
+    let frame = plain(0.0, -1, 50u8)
+    // The top 10 rows are the header, and rows 40 to 60 a box that sticks up to 20 further down.
+    for i in 0..400 { frame.pic.pixels[i] = 200u8 }
+    for i in 1_600..2_400 { frame.pic.pixels[i] = 150u8 }
+    frame.still = [Still { x: 0.0, y: 0.0, w: 10.0, h: 10.0, from: -1.0e9, to: 1.0e9 }, Still { x: 0.0, y: 40.0, w: 5.0, h: 20.0, from: 0.0, to: 20.0 }]
+    a.p.scroll.pieces = [plain(0.0, 0, 80u8), plain(100.0, 1, 90u8), move frame]
+    a.p.scroll.shown = 30.0
+    a.compose(10, 100)
+    assert shade(a, 0, 0) == 200u8 && shade(a, 0, 9) == 200u8 && shade(a, 7, 10) == 150u8 && shade(a, 7, 35) == 50u8
+    // The box moves with the page after 20: at 30 it is 10 higher. Where the frame showed it, the strip is seen.
+    assert shade(a, 0, 10) == 80u8 && shade(a, 0, 29) == 80u8
+    assert shade(a, 0, 30) == 150u8 && shade(a, 0, 49) == 150u8 && shade(a, 0, 50) == 50u8
+    assert shade(a, 0, 80) == 90u8
+    a.p.scroll.shown = 0.0
+    a.compose(10, 100)
+    assert shade(a, 0, 0) == 200u8 && shade(a, 0, 10) == 50u8 && shade(a, 0, 40) == 150u8
+}
+
+test "the engine's list of still parts" {
+    let v = std.json.Value.parse("{\"still\":[[1,2,3,4,-5,6],[7]]}") catch { _ => { assert false; return } }
+    let parts = stills_in(v)
+    assert parts.len() == 1 && parts[0].w == 3.0 && parts[0].from == -5.0 && parts[0].y_at(-6.0) == 3.0 && parts[0].y_at(8.0) == 0.0
+}
+
+test "the small picture fills in where nothing else is" {
+    let a = long_page()
+    a.keep(piece(0.0, -1))
+    let _ = a.take_strips(Decoded { turn: a.p.scroll.turn, strip: SMALL, at_ms: 5_000, pics: [image.Image { w: 5, h: 500, pixels: Vec.filled(10_000, 3u8) }] })
+    a.p.scroll.shown = 50.0
+    a.compose(10, 100)
+    assert a.canvas[49 * 40] == 7u8 && a.canvas[50 * 40] == 3u8 && a.canvas[99 * 40 + 36] == 3u8
+}

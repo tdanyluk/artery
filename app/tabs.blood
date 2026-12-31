@@ -18,6 +18,8 @@ pub struct Tab {
     history_len: i64 = 0
     /// Where Back stops: 1 when the page began empty.
     history_first: i64 = 0
+    pointer: Option<Pointer> = .None
+    bar: Bar = Bar {}
     /// The answer that has to come before anything else that can wait is sent. 0 for none.
     waiting: u64 = 0
     waiting_ms: u64 = 0
@@ -27,6 +29,9 @@ pub struct Tab {
     blank: Vec<image.Image> = []
     blank_ms: u64 = 0
     frame_y: f32 = 0.0
+    frame_still: Vec<Still> = []
+    /// What lies over the videos in it: veil.blood.
+    veil: Option<Veil> = .None
     /// The picture that was shown last, still packed: all that a hidden tab keeps to come back with.
     packed: str = ""
     packed_y: f32 = 0.0

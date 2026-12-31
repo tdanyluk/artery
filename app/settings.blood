@@ -8,6 +8,8 @@ pub struct Settings {
     marks: Vec<Mark> = []
     /// Who encrypts connections: AWS-LC, or Blood's own code.
     aws: bool = true
+    /// Pages are told that this is the Chrome installed here.
+    as_chrome: bool = false
     /// What pages may load and play.
     photos: bool = true
     audio: bool = true
@@ -23,6 +25,7 @@ pub enum Change {
     Remove { url: str }
     Rename { url: str, title: str }
     Aws { on: bool }
+    AsChrome { on: bool }
     Allow { kind: Kind, on: bool }
 }
 
@@ -35,6 +38,7 @@ pub fn Settings.apply(mut s: Settings, change: Change) {
         .Home { url } => s.home = url.clone()
         .Add { url, title } => if !s.has(url) { s.marks.push(Mark { url: url.clone(), title: title.clone() }) }
         .Aws { on } => s.aws = on
+        .AsChrome { on } => s.as_chrome = on
         .Allow { kind, on } => match kind { .Photos => s.photos = on, .Audio => s.audio = on, .Video => s.video = on }
         .Rename { url, title } => for i in 0..s.marks.len() { if s.marks[i].url == url { s.marks[i].title = title.clone() } }
         .Remove { url } => s.marks.retain { m => m.url != url }
@@ -45,7 +49,7 @@ pub fn Settings.text(s: Settings) -> str {
     let marks: Vec<str> = []
     for m in s.marks { marks.push("    {\"title\": ${std.json.encode(m.title)}, \"url\": ${std.json.encode(m.url)}}") }
     let list = if marks.is_empty() { "[]" } else { "[\n${std.text.join(marks, ",\n")}\n  ]" }
-    "{\n  \"home\": ${std.json.encode(s.home)},\n  \"encryption\": \"${if s.aws { "aws-lc" } else { "built-in" }}\",\n  \"photos\": ${s.photos},\n  \"audio\": ${s.audio},\n  \"video\": ${s.video},\n  \"bookmarks\": $list\n}\n"
+    "{\n  \"home\": ${std.json.encode(s.home)},\n  \"encryption\": \"${if s.aws { "aws-lc" } else { "built-in" }}\",\n  \"identifier\": \"${if s.as_chrome { "chrome" } else { "own" }}\",\n  \"photos\": ${s.photos},\n  \"audio\": ${s.audio},\n  \"video\": ${s.video},\n  \"bookmarks\": $list\n}\n"
 }
 
 fn unless_off(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(x) { x.as_bool() ?? true } else { true } }
@@ -58,6 +62,7 @@ pub fn settings_in(text: str) -> Option<Settings> {
     let home = field_str(v, "home")
     if is_page(home) { s.home = home }
     s.aws = field_str(v, "encryption") != "built-in"
+    s.as_chrome = field_str(v, "identifier") == "chrome"
     s.photos = unless_off(v, "photos")
     s.audio = unless_off(v, "audio")
     s.video = unless_off(v, "video")
@@ -92,16 +97,42 @@ pub fn App.refuse_photo(mut a: App, session: str, p: std.json.Value) {
 }
 
 pub fn App.go_home(mut a: App) {
-    if a.settings.home.is_empty() { a.p.status = "No homepage yet. Open the page you want and right-click the icon."; return }
+    if a.settings.home.is_empty() { a.p.status = "No homepage yet. Open the page you want, right-click the icon and choose it."; return }
     let url = a.settings.home.clone()
     a.navigate(url)
 }
 
-/// Make the page on screen the homepage. On an empty page this forgets the homepage.
+/// Make the page on screen the homepage.
 pub fn App.set_home(mut a: App) {
     let url = a.p.url.clone()
-    a.p.status = if url.is_empty() { "Homepage removed" } else { "Homepage set to $url" }
-    a.changes.push(.Home { url })
+    a.home.set(url)
+    a.home_is(url)
+}
+
+/// Without an address there is no homepage any more.
+fn App.home_is(mut a: App, url: str) {
+    a.p.status = if url.is_empty() { "Homepage removed" } else { "Homepage set to ${site_name(url)}" }
+    a.changes.push(.Home { url: url.clone() })
+}
+
+/// Take over what is typed in the settings; an empty field removes the homepage.
+pub fn App.save_home(mut a: App) {
+    let typed = to_url(a.home.value.trim())
+    let url = if is_page(typed) { typed } else { "" }
+    if url == a.settings.home { return }
+    a.home.set(url)
+    a.home_is(url)
+}
+
+/// Open the settings, or close them. What is typed there counts then too.
+pub fn App.show_settings(mut a: App, open: bool) {
+    if a.panel && !open { a.save_home() }
+    if open && !a.panel { a.home = ui.TextField {}; a.home.set(a.settings.home) }
+    a.panel = open
+}
+
+pub fn App.home_from_page(mut a: App) {
+    if is_page(a.p.url) { a.set_home() } else { a.p.status = "Open a page first to make it the homepage." }
 }
 
 /// Add the page on screen to the favorites, or remove it.

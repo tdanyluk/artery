@@ -9,9 +9,9 @@ pub fn draw_settings(a: App, mut v: ui.View<Msg>, h: f32) {
     let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
     v.col("settings", ui.Box { h: .Fixed(h), gap: 14.0, style: page }) { mut v =>
         setting(mut v, "home", "Homepage") { mut v =>
-            shown_text(mut v, if a.settings.home.is_empty() { "None" } else { short(a.settings.home, 48) })
-            plain_button(mut v, "set", "Use this page", .SetHome)
-            if !a.settings.home.is_empty() { plain_button(mut v, "none", "None", .NoHome) }
+            let field = field_style(mut v, false)
+            v.text_field("address", "None", a.home, ui.FieldSpec { w: .Fill, h: .Fixed(36.0), style: field }, { move change => .EditHome { change } })
+            plain_button(mut v, "set", "Use this page", .HomeFromPage)
         }
         setting(mut v, "photos", "What pages may load") { mut v => checkbox(mut v, "Photos", a.settings.photos, .Photos) }
         setting(mut v, "audio", "") { mut v => checkbox(mut v, "Audio (videos play without sound when it's off)", a.settings.audio, .Audio) }
@@ -22,6 +22,13 @@ pub fn draw_settings(a: App, mut v: ui.View<Msg>, h: f32) {
             choice(mut v, "own", "Built-in", !a.settings.aws, .Encrypt { aws: false })
         }
         setting(mut v, "tlsnote", "") { mut v => v.label_styled("The built-in code has not been audited. A change applies the next time Artery starts.", dim) }
+        setting(mut v, "identity", "Tell pages this is") { mut v =>
+            choice(mut v, "own", "Blood Browser", !a.settings.as_chrome, .AsChrome { on: false })
+            if a.chrome.is_empty() { v.label_styled("Chrome isn't installed here.", dim) } else {
+                choice(mut v, "chrome", "Chrome ${a.chrome[..a.chrome.find(".") ?? a.chrome.len()]}", a.settings.as_chrome, .AsChrome { on: true })
+            }
+        }
+        setting(mut v, "identitynote", "") { mut v => v.label_styled("Blood Browser calls itself a Chrome on Linux. Try the other if a site doesn't work well, then reload it.", dim) }
         setting(mut v, "inside", "Look inside") { mut v => plain_button(mut v, "tasks", "Task manager", .Tasks) }
         setting(mut v, "version", "Version 0.1.0") { mut _v => }
     }
@@ -33,11 +40,6 @@ fn setting(mut v: ui.View<Msg>, key: str, name: str, body: |mut ui.View<Msg>| ->
         v.row("name", ui.Box { w: .Fixed(NAMES_W) }) { mut v => v.label_styled(name, dim) }
         body(mut v)
     }
-}
-
-fn shown_text(mut v: ui.View<Msg>, text: str) {
-    let style = v.style(ui.Style { bg: .Some(rgb(C_FIELD)), border_w: 1.0, border: .Some(rgb(0x333947)), radius: 9.0, pad: ui.Insets.xy(14.0, 6.0), clip_children: true })
-    v.row("text", ui.Box { w: .Fill, h: .Fixed(36.0), align: .Center, style }) { mut v => v.label(text) }
 }
 
 fn plain_button(mut v: ui.View<Msg>, key: str, name: str, move msg: Msg) {

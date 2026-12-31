@@ -31,17 +31,25 @@ pub fn named_key(k: ui.KeyIn) -> Option<(str, u32, str)> {
     }
 }
 
+/// What the page was told about the pointer last.
+@derive(Copy, Eq)
+pub struct Pointer { x: f32, y: f32, target: f32, mods: u32, buttons: u32 }
+
 /// Where the engine has the thing that is on screen at `y`. They differ while the picture slides.
 fn App.engine_y(a: App, y: f32) -> f32 { std.f32.max(0.0, std.f32.min(y + a.p.scroll.shown - a.p.scroll.target, a.page_h - 1.0)) }
 
-/// Tell the engine where the pointer is now.
+/// Tell the engine where the pointer is now. Windows repeats the place of a resting pointer at every new picture;
+/// the page hears of it once, and again when it scrolled or changed.
 pub fn App.flush_move(mut a: App) {
     let x = a.move_x ?? return
     a.move_x = .None
-    a.touch()
     let y = a.engine_y(a.move_y)
     let mods = a.move_mods
     let buttons = a.buttons
+    let now = Pointer { x, y, target: a.p.scroll.target, mods, buttons }
+    if a.p.pointer is .Some(told) { if told == now { return } }
+    a.p.pointer = .Some(now)
+    a.touch()
     a.page_command("Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\",\"x\":$x,\"y\":$y,\"modifiers\":$mods,\"buttons\":$buttons}")
     let id = a.next_id
     a.wait_for(id)
@@ -81,6 +89,7 @@ pub fn is_window_key(k: ui.KeyIn, m: ui.Mods) -> bool {
 }
 
 pub fn App.page_input(mut a: App, e: ui.InputEvent) {
+    if a.bar_input(e) { return }
     match e.kind {
         .Down { button, clicks } => {
             a.move_x = .Some(e.x)
@@ -103,39 +112,34 @@ pub fn App.page_input(mut a: App, e: ui.InputEvent) {
             a.move_mods = modifier_bits(e.mods)
         }
         .Wheel { dx, dy, .. } => a.wheel(e.x, e.y, dx, dy, modifier_bits(e.mods))
-        .Text { text } => {
-            a.flush_wheel()
-            for c in text.chars() {
-                let one: str = ""
-                std.text.push_char(mut one, c)
-                a.press(one, "", 0u32, one, 0u32)
-            }
-        }
-        .Key { key, .. } => {
-            a.flush_wheel()
-            let mods = modifier_bits(e.mods)
-            if named_key(key) is .Some((name, vk, text)) {
-                let code = if name == " " { "Space" } else { name.clone() }
-                // With Ctrl or Alt held a key types nothing.
-                a.press(name, code, vk, if (mods & 7u32) == 0u32 { text } else { "" }, mods)
-            } else if key is .Char { ch } {
-                if e.mods.cmd && ch == 'v' { a.want_paste = true; return }
-                if e.mods.cmd && ch == 'c' {
-                    let session = a.p.session.clone()
-                    if !session.is_empty() {
-                        a.command(ID_COPY, session, "Runtime.evaluate", "{\"expression\":\"String(getSelection())\",\"returnByValue\":true}")
-                    }
-                    return
-                }
-                let c: u32 = ch
-                if c >= 97u32 && c <= 122u32 {
-                    let at = (c - 97u32).to_u64()
-                    let letter = "abcdefghijklmnopqrstuvwxyz"[at..at + 1]
-                    let upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[at..at + 1]
-                    a.press(letter, "Key$upper", c - 32u32, "", mods)
-                }
-            }
-        }
+        .Text { text } => a.type_text(text)
+        .Key { key, .. } => a.key_down(key, e.mods)
         _ => {}
+    }
+}
+
+fn App.type_text(mut a: App, text: str) {
+    a.flush_wheel()
+    for c in text.chars() {
+        let one: str = ""
+        std.text.push_char(mut one, c)
+        a.press(one, "", 0u32, one, 0u32)
+    }
+}
+
+fn App.key_down(mut a: App, key: ui.KeyIn, held: ui.Mods) {
+    a.flush_wheel()
+    let mods = modifier_bits(held)
+    if named_key(key) is .Some((name, vk, text)) {
+        let code = if name == " " { "Space" } else { name.clone() }
+        // With Ctrl or Alt held a key types nothing.
+        a.press(name, code, vk, if (mods & 7u32) == 0u32 { text } else { "" }, mods)
+    } else if key is .Char { ch } {
+        if held.cmd && ch == 'v' { a.want_paste = true; return }
+        if held.cmd && ch == 'c' { a.copy_selection(); return }
+        let c: u32 = ch
+        if c < 97u32 || c > 122u32 { return }
+        let at = (c - 97u32).to_u64()
+        a.press("abcdefghijklmnopqrstuvwxyz"[at..at + 1], "Key${"ABCDEFGHIJKLMNOPQRSTUVWXYZ"[at..at + 1]}", c - 32u32, "", mods)
     }
 }

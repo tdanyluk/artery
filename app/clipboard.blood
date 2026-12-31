@@ -1,0 +1,40 @@
+/// Copy and Paste from the menu of the title bar, for whatever has the cursor.
+namespace artery
+
+/// What is selected on the page, also in a box to type in. Never a password.
+const SELECTED: str = "(() => { const e = document.activeElement; try { if (e && typeof e.value === 'string' && e.selectionStart !== e.selectionEnd) return e.type === 'password' ? '' : e.value.slice(e.selectionStart, e.selectionEnd); } catch {} return String(getSelection()); })()"
+
+enum Typing { Address, Name, Home, Page }
+
+fn App.typing(a: App) -> Typing {
+    if a.editing { return .Address }
+    if a.favorites && a.renaming.is_some() { return .Name }
+    if a.panel { .Home } else { .Page }
+}
+
+pub fn App.copy_here(mut a: App) {
+    let text = match a.typing() {
+        .Address => a.address.selected()
+        .Name => a.name.selected()
+        .Home => a.home.selected()
+        .Page => { a.copy_selection(); return }
+    }
+    if !text.is_empty() { a.copied = .Some(text) }
+}
+
+/// The page answers with ID_COPY.
+pub fn App.copy_selection(mut a: App) {
+    let session = a.p.session.clone()
+    if session.is_empty() { return }
+    a.command(ID_COPY, session, "Runtime.evaluate", "{\"expression\":${std.json.encode(SELECTED)},\"returnByValue\":true}")
+}
+
+pub fn App.paste_here(mut a: App, text: str) {
+    let line = text.replace("\r", "").replace("\n", " ")
+    match a.typing() {
+        .Address => { let _ = a.address.paste(line) }
+        .Name => { let _ = a.name.paste(line) }
+        .Home => { let _ = a.home.paste(line) }
+        .Page => a.page_command("Input.insertText", "{\"text\":${std.json.encode(text)}}")
+    }
+}
