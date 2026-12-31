@@ -24,6 +24,7 @@ Almost never. The compiler keeps its results in `.work\db2` and redoes only what
 
 - the compiler itself was changed,
 - something at the very bottom changed that nearly everything is built on, such as `engine\pkg\awstls` or a service's functions: with the saved results one core was still checking after 35 minutes on 2026-12-31. **The script now sees this itself** and starts from nothing (`awstls`, `netio`, `net`, `tls12`, `base`), or
+- the build has used a single core for over five minutes: in the log, `work` then grows no faster than the clock and `build peak` stands still. Seen on 2026-12-31 after an earlier build was stopped halfway and `css` and `engine/js` had changed: 23 minutes and no end in sight, or
 - `.work\db2` is damaged or gone, or
 - a separate `blood check` was run with the same folder (see "What to avoid").
 
