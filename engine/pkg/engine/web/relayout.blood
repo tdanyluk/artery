@@ -43,10 +43,12 @@ priv fn check_pass(h:Host, patched:bool) {
 
 /// Text is painted in the order of the box arena. After parts of the
 /// tree were made again that isn't document order any more: start over
-/// before drawing, which is rare next to reading geometry.
+/// before drawing. A page that changes while it scrolls comes here for every
+/// picture, so its measured texts are kept.
 priv fn tree_in_order(mut h:Host) {
     if !h.view.tree.spliced { return }
-    h.view.tree = empty_tree(h.view.size)
+    if h.o.layout_mode is .Batch && h.view.tree.has_inputs() { h.view.layout_other = true }
+    else { h.view.tree = empty_tree(h.view.size) }
     h.view.layout_dirty = true
     h.layout_for("paint")
 }

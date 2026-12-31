@@ -1,0 +1,51 @@
+/// Find in page, with Ctrl+F. The engine looks for the text and selects it.
+namespace artery
+
+pub const ID_FIND: u64 = 11
+const FIND_W: f32 = 340.0
+
+pub struct Find { open: bool = false, text: ui.TextField = ui.TextField {}, missing: bool = false }
+
+pub fn find_field() -> ui.Id { ui.key("root").child("find").child("panel").child("text") }
+
+pub fn App.open_find(mut a: App) { if !a.p.session.is_empty() && a.p.trouble.is_none() { a.find.open = true; a.find.missing = false } }
+pub fn App.close_find(mut a: App) { a.find.open = false }
+
+pub fn App.edit_find(mut a: App, move change: ui.FieldChange) {
+    let _ = a.find.text.apply_change(change)
+    a.find.missing = false
+}
+
+pub fn App.find_next(mut a: App, back: bool) {
+    let what = a.find.text.value
+    let session = a.p.session.clone()
+    if what.is_empty() || session.is_empty() { return }
+    let source = "window.find(${std.json.encode(what)},false,$back,true)"
+    a.command(ID_FIND, session, "Runtime.evaluate", "{\"expression\":${std.json.encode(source)}}")
+    a.touch()
+}
+
+pub fn App.found(mut a: App, r: std.json.Value) {
+    if r.get_view("result") is .Some(x) { a.find.missing = !field_flag(x, "value") }
+    // The engine scrolled to it by itself.
+    a.ask_scroll()
+}
+
+/// A small panel at the top right of the page. The page beside it stays usable.
+pub fn draw_find(a: App, mut v: ui.View<Msg>) {
+    let size = v.vp()
+    let place = v.style(ui.Style { overlay: true, pad: ui.Insets { left: std.f32.max(8.0, size.w - FIND_W - 24.0), top: a.top_h() + 8.0, right: 0.0, bottom: 0.0 } })
+    let panel = v.style(ui.Style {
+        overlay: true, blocks_input: true, bg: .Some(rgb(0x20242C)), border_w: 1.0, border: .Some(rgb(0x363C49)), radius: 9.0, pad: ui.Insets.xy(6.0, 5.0)
+    })
+    let field = field_style(mut v, !a.find.missing)
+    v.stack("find", ui.Box { style: place, w: .Fill, h: .Fill }) { mut v =>
+        v.row("panel", ui.Box { w: .Fixed(FIND_W), h: .Fixed(42.0), gap: 4.0, align: .Center, style: panel }) { mut v =>
+            v.text_field("text", if a.find.missing { "Not on this page" } else { "Find in page" }, a.find.text, ui.FieldSpec { w: .Fill, h: .Fixed(30.0), style: field }, { move change => .EditFind { change } })
+            if a.find.missing { let red = v.style(ui.Style { color: .Some(rgb(0xFF8A9A)) }); v.label_styled("None", red) }
+            icon_button(mut v, "up", "Previous", .Back, true, .FindNext { back: true }, 28.0, 16.0)
+            icon_button(mut v, "down", "Next", .Forward, true, .FindNext { back: false }, 28.0, 16.0)
+            icon_button(mut v, "close", "Close", .Stop, true, .CloseFind, 28.0, 14.0)
+        }
+    }
+}

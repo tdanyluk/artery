@@ -16,6 +16,7 @@ Workspace {
         "tests/layout"
         "tests/layout/sites"
         "tests/paint"
+        "tests/again"
         "tests/apps"
         "tests/stylespeed"
         "tests/relayout"

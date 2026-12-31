@@ -41,6 +41,7 @@ fn again(y0: f32, odd0: i32, y1: f32, odd1: i32) -> (Bitmap, u64) {
     let view = Area { x0: 0, y0: t1, x1: 150, y1: t1 + 200 }
     let parts = changed(noted(y0, odd0).list, noted(y1, odd1).list, view)
     for a in uncovered(Area { x0: 0, y0: t0, x1: 150, y1: t0 + 200 }, view) { add_area(mut parts, a) }
+    parts = fewest(parts)
     shift(mut b, 0, t0 - t1)
     let n: u64 = 0
     for p in parts {
@@ -70,14 +71,14 @@ test "nothing changed: nothing is drawn" {
 
 test "one thing changed: only its surroundings are drawn, and the picture is right" {
     let (b, n) = again(0.0, 2, 0.0, 5)
-    assert n > 0 && n < 150 * 200 * 7 / 10
+    assert n > 0 && n < 150 * 200 * 9 / 10
     assert most_apart(b, full(0.0, 5)) <= 1
 }
 
 test "scrolling draws the new edge" {
     for y in [2.0f32, 40.0, 90.0, 0.0] {
         let (b, n) = again(20.0, 4, y, 4)
-        assert n < 150 * 200
+        assert n <= 150 * 200
         assert most_apart(b, full(y, 4)) <= 1
     }
 }
@@ -90,6 +91,6 @@ test "scrolling and a change together" {
 test "far apart parts stay apart, and there are never many" {
     let list: Vec<Area> = []
     for i in 0i32..9 { add_area(mut list, Area { x0: 0, y0: i * 100, x1: 10, y1: i * 100 + 5 }) }
-    assert list.len() == 3
-    assert total(list) < 10 * 900
+    assert list.len() == 6
+    assert total(list) < 10 * 900 && total(fewest(list)) <= total(list) * 5 / 4
 }

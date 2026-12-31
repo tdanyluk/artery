@@ -1,0 +1,84 @@
+/// New style sheets beside those that are there already. Pages of many small parts add theirs one by one, by the
+/// hundred, and each time the rules of all others would go into the index again.
+namespace css
+
+/// Put only the sheets that are new since the last time into the index. False when that isn't enough, as when one
+/// is gone or a new one says things about others: then nothing has changed here and everything has to be indexed.
+priv fn index_added(mut e: Engine) -> bool {
+    let start = e.author_start.to_u64()
+    if e.sheets_new || e.reader || e.outlines.is_empty() || e.sheets.len() < start { return false }
+    // Where the old ones are now. They have to be there still, in the same order.
+    let place: Vec<u32> = Vec.with_capacity(e.outlines.len())
+    let added: Vec<u32> = []
+    for i in start..e.sheets.len() {
+        let k = place.len()
+        let sh = e.sheets[i]
+        if k < e.outlines.len() && sh.edition != 0 && sh.edition == e.outlines[k].edition && sh.tree == e.outlines[k].tree { place.push(i.to_u32()) }
+        else if minds_itself(sh) { added.push(i.to_u32()) }
+        else { return false }
+    }
+    if place.len() != e.outlines.len() { return false }
+    if !added.is_empty() && added[0].to_u64() < start + place.len() { renumber(mut e, place) }
+    let queries: Map<str, bool> = Map.new()
+    let features: Map<str, bool> = Map.new()
+    for i in added { index_sheet(mut e, i, mut queries, mut features) }
+    e.layers = layer_ranks(e.sheets, e.author_start)
+    e.frames.clear()
+    e.host_stamp = 0
+    e.dirty = true
+    e.sheets_only = false
+    e.generation += 1
+    e.print_names.clear()
+    for i in 0..e.sheets.len() { e.print_names.push(i) }
+    true
+}
+
+/// No layers, no registrations and nothing else that decides about the rules of other sheets.
+priv fn minds_itself(sh: Sheet) -> bool {
+    if sh.same != OWN_RULES || !sh.layers.is_empty() { return false }
+    for at in sh.at_rules {
+        if !at.layer_name.is_empty() || at.name is "property" | "counter-style" | "layer" | "namespace" { return false }
+    }
+    for rule in sh.rules { if !rule.layer_name.is_empty() { return false } }
+    true
+}
+
+/// The old author sheet number `k` is number `place[k]` now.
+priv fn renumber(mut e: Engine, place: Vec<u32>) {
+    let start = e.author_start
+    move_refs(mut e.index.other, start, place)
+    let ids = e.index.ids.values_view_mut()
+    for i in 0..ids.len() { move_refs(mut ids[i], start, place) }
+    let classes = e.index.classes.values_view_mut()
+    for i in 0..classes.len() { move_refs(mut classes[i], start, place) }
+    let tags = e.index.tags.values_view_mut()
+    for i in 0..tags.len() { move_refs(mut tags[i], start, place) }
+}
+
+priv fn move_refs(mut refs: Vec<Ref>, start: u32, place: Vec<u32>) {
+    for i in 0..refs.len() {
+        let was = refs[i].hit.r.sheet
+        if was >= start { refs[i].hit.r.sheet = place[was - start] }
+    }
+}
+
+/// What `reindex` does with a sheet that has no layers.
+priv fn index_sheet(mut e: Engine, i: u32, mut queries: Map<str, bool>, mut features: Map<str, bool>) {
+    let rules = std.mem.take(mut e.sheets[i].rules)
+    let blocks: Map<u64, u32> = Map.new()
+    for j in 0..rules.len() {
+        let rule = rules[j]
+        let active = true
+        for cond in rule.conditions {
+            if cond.0 == "media" && !query_active(mut queries, e.media, cond.1, false) { active = false; break }
+            if cond.0 == "supports" && !query_active(mut features, e.media, cond.1, true) { active = false; break }
+        }
+        if !active { continue }
+        let signature = block_fingerprint(rule.block)
+        let block_id = j.to_u32()
+        if blocks.lookup(signature) is .Some(same) { if same_block(rule.block, rules[same].block) { block_id = same } }
+        else { blocks.insert(signature, block_id) }
+        index_rule(mut e, rule, 2, i, j.to_u32(), block_id, std.u32.MAX)
+    }
+    e.sheets[i].rules = move rules
+}

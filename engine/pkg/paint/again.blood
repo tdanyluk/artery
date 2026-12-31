@@ -78,7 +78,7 @@ priv fn parts_of(last: Again, notes: raster.Notes, next: Again) -> Vec<raster.Ar
     // Grown to whole blocks they can touch.
     let apart: Vec<raster.Area> = []
     for a in parts { raster.add_area(mut apart, a) }
-    apart
+    raster.fewest(apart)
 }
 
 priv fn draw_part(mut p: Painter, mut db: fonts.FontDb, v: View, move picture: raster.Bitmap, a: raster.Area, backdrop: base.Color, turn: base.Affine) -> raster.Bitmap {

@@ -6,7 +6,7 @@ namespace raster
 
 /// One thing drawn: a number for all that decides how it looks, and the pixels it can touch.
 @derive(Copy, Eq, Show)
-pub struct Note { pub id: u64, pub x0: i32, pub y0: i32, pub x1: i32, pub y1: i32 }
+pub struct Note { id: u64, x0: i32, y0: i32, x1: i32, y1: i32 }
 
 /// Pixels `x0..x1` by `y0..y1`.
 @derive(Copy, Eq, Show)
@@ -81,6 +81,33 @@ fn Canvas.mix_turn(c: Canvas, h: u64, m: base.Affine) -> u64 {
     mix_place(mix_place(mix_f(mix_f(mix_f(mix_f(h, m.a), m.b), m.c), m.d), m.e, c.notes.x), m.f, c.notes.y)
 }
 
+/// Like `mix_path`, but an edge of an upright rectangle that lies outside of the clip counts as "outside" only. Many
+/// shapes start with a rectangle around all that can be seen, which would be another one after each bit of scrolling.
+fn Canvas.mix_seen(c: Canvas, h: u64, p: Path) -> u64 {
+    if c.m.b != 0.0 || c.m.c != 0.0 || !begins_upright(p) { return mix_path(h, p) }
+    let h = stir(h, p.verbs.len())
+    for v in p.verbs { h = stir(h, match v { .Move => 1, .Line => 2, .Quad => 4, .Cubic => 5, .Close => 3 }) }
+    for i in 0..p.pts.len() {
+        let q = p.pts[i]
+        if i >= 4 { h = mix_f(mix_f(h, q.x), q.y); continue }
+        h = mix_edge(h, q.x, q.x * c.m.a + c.m.e, c.clip.x0, c.clip.x1)
+        h = mix_edge(h, q.y, q.y * c.m.d + c.m.f, c.clip.y0, c.clip.y1)
+    }
+    h
+}
+
+fn mix_edge(h: u64, v: f32, device: f32, from: i32, to: i32) -> u64 {
+    if device <= from.to_f32() { stir(h, 0x1_0000_0001) } else if device >= to.to_f32() { stir(h, 0x1_0000_0002) } else { mix_f(h, v) }
+}
+
+/// The first part of the path is a rectangle, as `Path.rect` makes it.
+fn begins_upright(p: Path) -> bool {
+    if p.verbs.len() < 5 || p.pts.len() < 4 { return false }
+    if !(p.verbs[0] is .Move && p.verbs[1] is .Line && p.verbs[2] is .Line && p.verbs[3] is .Line && p.verbs[4] is .Close) { return false }
+    let (a, b, c, d) = (p.pts[0], p.pts[1], p.pts[2], p.pts[3])
+    a.y == b.y && b.x == c.x && c.y == d.y && d.x == a.x
+}
+
 /// For `w` by `h` pixels of a page, whose first is at `x`, `y` of the page. Nothing can be read from it but the notes.
 pub fn Canvas.noting(w: u32, h: u32, x: i32, y: i32) -> Canvas {
     let c = Canvas.over(no_image())
@@ -98,8 +125,11 @@ fn Canvas.around(c: Canvas) -> u64 {
     let h = if c.notes.layers.is_empty() { K0 } else { c.notes.layers[c.notes.layers.len() - 1].id }
     if c.clip.mask != NO_MASK { h = stir(h, c.clip.mask.to_u64()) }
     if c.clip.soft {
-        h = mix_place(mix_place(h, c.clip.fx0, c.notes.x), c.clip.fy0, c.notes.y)
-        h = mix_place(mix_place(h, c.clip.fx1, c.notes.x), c.clip.fy1, c.notes.y)
+        // Only an edge that cuts through a pixel matters, and the whole ones are in the box of each note.
+        h = if c.clip.fx0 <= c.clip.x0.to_f32() { stir(h, 1) } else { mix_place(h, c.clip.fx0, c.notes.x) }
+        h = if c.clip.fy0 <= c.clip.y0.to_f32() { stir(h, 2) } else { mix_place(h, c.clip.fy0, c.notes.y) }
+        h = if c.clip.fx1 >= c.clip.x1.to_f32() { stir(h, 3) } else { mix_place(h, c.clip.fx1, c.notes.x) }
+        h = if c.clip.fy1 >= c.clip.y1.to_f32() { stir(h, 4) } else { mix_place(h, c.clip.fy1, c.notes.y) }
     }
     h
 }
@@ -119,7 +149,22 @@ fn Canvas.note_box(mut c: Canvas, id: u64, b: Option<Box>) {
     if b is .Some(b) { let _ = c.note(id, to_px(b.x0.floor()), to_px(b.y0.floor()), to_px(b.x1.ceil()), to_px(b.y1.ceil())) }
 }
 
+/// One flat colour looks the same everywhere, so only its edges count, and of those only what can be seen: a page's
+/// background is cut to the screen before it comes here, and must not look new whenever the page is scrolled.
+/// Whole pixels at the top and the bottom are in the note's box already.
+fn Canvas.note_flat(mut c: Canvas, b: Box, color: base.Color) {
+    let id = stir(stir(c.around(), 25), premul(color).to_u64())
+    for x in [b.x0, b.x1] { id = if x <= c.clip.x0.to_f32() || x >= c.clip.x1.to_f32() { stir(id, 1) } else { mix_place(id, x, c.notes.x) } }
+    for y in [b.y0, b.y1] { if y > c.clip.y0.to_f32() && y < c.clip.y1.to_f32() && (y - y.round()).abs() > 0.002 { id = mix_place(id, y, c.notes.y) } }
+    c.note_box(id, .Some(b))
+}
+
 fn Canvas.note_rect(mut c: Canvas, r: base.Rect, color: base.Color) {
+    if c.m.b == 0.0 && c.m.c == 0.0 && r.w > 0.0 && r.h > 0.0 {
+        let (x, y) = ((r.x * c.m.a + c.m.e, (r.x + r.w) * c.m.a + c.m.e), (r.y * c.m.d + c.m.f, (r.y + r.h) * c.m.d + c.m.f))
+        c.note_flat(Box { x0: min32(x.0, x.1), y0: min32(y.0, y.1), x1: max32(x.0, x.1), y1: max32(y.0, y.1) }, color)
+        return
+    }
     let p = Path.new()
     p.rect(r)
     let id = stir(c.mix_turn(mix_path(stir(c.around(), 11), p), c.m), premul(color).to_u64())
@@ -128,7 +173,7 @@ fn Canvas.note_rect(mut c: Canvas, r: base.Rect, color: base.Color) {
 
 /// A filled shape. A shader has positions of the canvas in it, so its source is counted instead, with the transform.
 fn Canvas.note_fill(mut c: Canvas, p: Path, rule: FillRule, s: Source, blend: Blend) {
-    let h = mix_path(stir(stir(c.around(), if rule is .NonZero { 12 } else { 13 }), blend_number(blend)), p)
+    let h = c.mix_seen(stir(stir(c.around(), if rule is .NonZero { 12 } else { 13 }), blend_number(blend)), p)
     c.note_box(c.mix_turn(mix_source(h, s), c.m), device_bounds(p, c.m))
 }
 
@@ -180,7 +225,7 @@ fn Canvas.note_mask(mut c: Canvas, m: Mask, x: i32, y: i32, px: u32) {
 
 /// A clip that isn't a rectangle: its box, and a number for its shape in place of the mask.
 fn Canvas.note_clip(mut c: Canvas, p: Path, rule: FillRule) {
-    let h = c.mix_turn(mix_path(stir(c.around(), if rule is .NonZero { 17 } else { 18 }), p), c.m)
+    let h = c.mix_turn(c.mix_seen(stir(c.around(), if rule is .NonZero { 17 } else { 18 }), p), c.m)
     let b = device_bounds(p, c.m) ?? { c.clip.x1 = c.clip.x0; return }
     let was = c.clip
     c.clip = Clip {

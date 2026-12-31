@@ -36,6 +36,10 @@ pub enum Msg {
     FocusAddress
     Page { event: ui.InputEvent }
     TryAgain
+    Find
+    EditFind { change: ui.FieldChange }
+    FindNext { back: bool }
+    CloseFind
     Zoom { by: i32 }
 }
 
@@ -59,6 +63,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
                 v.label_styled(if a.p.loading { "Loading ${a.p.url}" } else { a.p.status.clone() }, small)
             }
         }
+        if a.find.open && !a.panel && !a.tasks.open { draw_find(a, mut v) }
         if a.favorites { draw_favorites(a, mut v) }
         if a.menu is .Some(m) { draw_menu(m, mut v) }
     }
@@ -119,6 +124,8 @@ fn bind_keys(mut v: ui.View<Msg>) {
     v.key(.Enter, ui.Mods {}, .Go)
     v.key(.Char { ch: 'l' }, ui.Mods { cmd: true }, .FocusAddress)
     v.key(.Char { ch: 'r' }, ui.Mods { cmd: true }, .Reload)
+    v.key(.Char { ch: 'f' }, ui.Mods { cmd: true }, .Find)
+    v.key(.Escape, ui.Mods {}, .CloseFind)
     v.key(.F { n: 5 }, ui.Mods {}, .Reload)
     v.key(.Char { ch: 'd' }, ui.Mods { cmd: true }, .ToggleMark)
     v.key(.Char { ch: 't' }, ui.Mods { cmd: true }, .NewTab)
@@ -141,7 +148,9 @@ fn leads_to_page(msg: Msg) -> bool {
 pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     // Enter in the homepage field.
     if msg is .Go && a.panel && !a.editing { a.save_home(); return move cmds }
-    if leads_to_page(msg) { a.show_settings(false); a.tasks.open = false; a.favorites = false }
+    // Enter in the box of "find in page".
+    if msg is .Go && a.find.open && !a.editing { a.find_next(false); return move cmds }
+    if leads_to_page(msg) { a.close_find(); a.show_settings(false); a.tasks.open = false; a.favorites = false }
     match move msg {
         .Edit { change } => a.edit_address(change)
         .Go => {
@@ -162,6 +171,10 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .FocusAddress => { cmds.focus(address_id()) }
         .Page { event } => a.page_input(event)
         .TryAgain => a.try_again()
+        .Find => { a.open_find(); if a.find.open { cmds.focus(find_field()) } }
+        .EditFind { change } => a.edit_find(change)
+        .FindNext { back } => a.find_next(back)
+        .CloseFind => { if a.find.open { a.close_find(); cmds.focus(in_main("view").child("page")) } }
         .Zoom { by } => a.zoom(by)
         .Rename { i } => { a.rename(i); cmds.focus(name_field(i)) }
         other => a.on_choice(move other)
@@ -198,6 +211,6 @@ pub fn App.looks(a: App) -> str {
     let s = a.settings
     let page = "${a.p.loading}|${a.p.status}|${a.p.url}|${a.p.title}|${a.p.history_at}/${a.p.history_len}|${a.front}/${a.tabs.len()}|${a.p.trouble.is_some()}"
     let typed = "${a.address.rev}:${a.address.selection.anchor}:${a.address.selection.caret}|${a.name.rev}:${a.name.selection.anchor}:${a.name.selection.caret}|${a.home.rev}:${a.home.selection.anchor}:${a.home.selection.caret}"
-    let open = "${a.panel}${a.tasks.open}${a.favorites}${a.menu.is_some()}${a.renaming.is_some()}|${a.turned}|${a.bar_looks()}"
+    let open = "${a.panel}${a.tasks.open}${a.favorites}${a.menu.is_some()}${a.renaming.is_some()}${a.find.open}${a.find.missing}${a.find.text.rev}:${a.find.text.selection.anchor}:${a.find.text.selection.caret}|${a.turned}|${a.bar_looks()}"
     "$page|$typed|$open|${s.home}|${s.marks.len()}|${s.aws}${s.as_chrome}${s.photos}${s.audio}${s.video}"
 }

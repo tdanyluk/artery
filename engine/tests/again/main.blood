@@ -1,0 +1,65 @@
+/// Usage: program page.html font.ttf [near|far] [all|again] - the page must hold its styles itself: test/save-page.mjs makes such a file.
+namespace again.probe
+
+const W: f32 = 1200.0
+const H: f32 = 688.0
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() < 2 { return 2 }
+    let bytes = std.sys.Fs.read(args[0]) ?? return 3
+    let doc = html.parse(bytes, html.Options { charset: "utf-8" })
+    let db = fonts.FontDb.new()
+    let file = std.sys.Fs.read(args[1]) ?? return 4
+    db.add_file(args[1], move file)
+    let engine = css.Engine.new(css.Media { width: W, height: H })
+    let sheets: Vec<css.Sheet> = []
+    for node in doc.nodes {
+        if node.name == base.atom.STYLE && node.first.is_some() { sheets.push(css.parse_sheet(doc.at(node.first).text, "")) }
+    }
+    engine.set_sheets(move sheets)
+    let styles = engine.style_all(mut doc)
+    let tree = layout.run(doc, styles, mut db, Map.new(), layout.Options { viewport: base.Size { w: W, h: H } })
+    let cache = paint.Cache.new()
+    let plain = paint.Cache.new()
+    cache.scene_for(1, 1)
+    plain.scene_for(1, 1)
+    let images = paint.Images.new()
+    let step: f32 = if args.len() > 2 && args[2] == "far" { 300.0 } else { 60.0 }
+    if args.len() > 3 {
+        // For a profile: only the pictures made from the last one, back and forth.
+        let times: Vec<u64> = []
+        for i in 0u32..400 {
+            let y = 600.0 + 60.0 * (if i % 40 < 20 { i % 40 } else { 40 - i % 40 }).to_f32()
+            tree.repin(base.Point { x: 0.0, y })
+            let o = paint.Options { clip: base.Rect { x: 0.0, y, w: W, h: H }, scale: 1.5, again: args[3] == "again" }
+            let t = std.sys.Clock.now()
+            let out = paint.render_with(mut cache, tree, doc, styles, mut db, images, o)
+            times.push(std.sys.Clock.now() - t)
+            cache.again.picture = move out
+        }
+        times.sort()
+        std.sys.Stdio.write_out("${args[3]}: middle ${times[200].to_f64() / 1_000_000.0} ms, best tenth ${times[40].to_f64() / 1_000_000.0} ms\n") ?? return 6
+        return 0
+    }
+    for i in 0u32..9 {
+        let y = 300.0 + step * i.to_f32()
+        tree.repin(base.Point { x: 0.0, y })
+        let o = paint.Options { clip: base.Rect { x: 0.0, y, w: W, h: H }, scale: 1.5 }
+        let t0 = std.sys.Clock.now()
+        let full = paint.render_with(mut plain, tree, doc, styles, mut db, images, o)
+        let t1 = std.sys.Clock.now()
+        o.again = true
+        let out = paint.render_with(mut cache, tree, doc, styles, mut db, images, o)
+        let t2 = std.sys.Clock.now()
+        let bad: u64 = 0
+        for k in 0..out.px.len() { if out.px[k] != full.px[k] { bad += 1 } }
+        let part = raster.total(cache.again.parts) * 100 / (out.w.to_u64() * out.h.to_u64())
+        let places = ""
+        for p in cache.again.parts { places = "$places ${p.x0},${p.y0}-${p.x1},${p.y1}" }
+        let line = "y=${y.to_i64()} all ${(t1 - t0).to_f64() / 1_000_000.0} ms, again ${(t2 - t1).to_f64() / 1_000_000.0} ms, $part% drawn, $bad wrong:$places\n"
+        std.sys.Stdio.write_out(line) ?? return 6
+        cache.again.picture = move out
+    }
+    0
+}

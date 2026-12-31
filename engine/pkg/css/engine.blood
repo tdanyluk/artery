@@ -201,7 +201,7 @@ pub fn Engine.set_sheets(mut e: Engine, move sheets: Vec<Sheet>) {
     for s in move sheets { e.sheets.push(move s) }
     let generation = e.generation
     let layers = std.mem.take(mut e.layers)
-    reindex(mut e)
+    if !index_added(mut e) { reindex(mut e) }
     e.layers_kept = same_layers(layers,e.layers)
     note_sheets(mut e)
     if e.sheets_new { e.sizes.clear(); return }

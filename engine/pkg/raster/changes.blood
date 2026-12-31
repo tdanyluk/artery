@@ -2,7 +2,7 @@
 namespace raster
 
 /// More separate parts than this cost more walks over the page than they save.
-priv const PARTS: u64 = 3
+priv const PARTS: u64 = 6
 /// How far ahead to look for the same note in the old list.
 priv const AHEAD: u64 = 400
 
@@ -23,7 +23,23 @@ pub fn add_area(mut list: Vec<Area>, a: Area) {
         i += 1
     }
     list.push(a)
-    if list.len() <= PARTS { return }
+    if list.len() > PARTS { join_two(mut list) }
+}
+
+/// The same areas, joined further where that leaves less to draw: parts can lie across each other.
+pub fn fewest(list: Vec<Area>) -> Vec<Area> {
+    let best = list.clone()
+    let now = list.clone()
+    while now.len() > 1 {
+        join_two(mut now)
+        // Each part is a walk over the page, worth a few pixels more.
+        if total(now) <= total(best) * 33 / 32 { best = now.clone() }
+    }
+    best
+}
+
+/// Join the two that cost the least together.
+fn join_two(mut list: Vec<Area>) {
     let (bi, bj, best) = (0u64, 1u64, std.u64.MAX)
     for i in 0..list.len() {
         for j in i + 1..list.len() {

@@ -1,0 +1,10 @@
+/// Scrolls a saved page and says how much of each picture was drawn again, how long that took and whether it is right.
+Package {
+    name: "again.probe"
+    entry: "again.probe.main"
+    caps: [.Env,.Fs,.Stdio,.Clock]
+    deps: [
+        Dep { name: "base" }, Dep { name: "dom" }, Dep { name: "html" }, Dep { name: "css" }
+        Dep { name: "layout" }, Dep { name: "fonts" }, Dep { name: "paint" }, Dep { name: "raster" }
+    ]
+}

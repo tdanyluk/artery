@@ -56,3 +56,15 @@ test "zoom gives the page fewer pixels at a larger scale, and the mouse follows"
     a.fit(1200.0, 700.0, 1.0)
     assert a.page_w == 1200.0 && a.enlarged() == 1.0
 }
+
+test "find in page asks the page, and says when there is nothing" {
+    let a = ready()
+    a.open_find()
+    a.find_next(false)
+    assert a.find.open && a.outbox.is_empty()
+    a.find.text.set("it's \"here\"")
+    a.find_next(true)
+    assert a.outbox.len() == 1 && a.outbox[0].contains("window.find") && a.outbox[0].contains("true,true")
+    a.receive("{\"id\":11,\"sessionId\":\"S1\",\"result\":{\"result\":{\"type\":\"boolean\",\"value\":false}}}")
+    assert a.find.missing
+}

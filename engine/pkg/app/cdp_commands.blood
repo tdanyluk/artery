@@ -21,6 +21,7 @@ priv fn page_command(mut c: Cdp, mut p: web.Page, session: u32, id: i64, method:
             "Blood.getJitStats" => {
                 .Some("{\"enabled\":${p.host.jit.is_some()},\"pages\":${jsjit.stat_pages(p.host.jit_stats)},\"published\":${jsjit.stat_published(p.host.jit_stats)},\"batches\":${jsjit.stat_batches(p.host.jit_stats)},\"iterations\":${jsjit.stat_iterations(p.host.jit_stats)},\"exits\":${jsjit.stat_exits(p.host.jit_stats)},\"refused\":${jsjit.stat_refused(p.host.jit_stats)},\"folded\":${jsjit.stat_folded(p.host.jit_stats)},\"fused\":${jsjit.stat_fused(p.host.jit_stats)},\"compileBatchNsTotal\":${jsjit.stat_build_ns(p.host.jit_stats)}}")
             }
+            "Blood.memory" => .Some("{\"parts\":${p.memory()}}")
             "Blood.begin" | "Blood.evaluate" | "Blood.drain" | "Blood.end" => observation_command(mut c, mut p, session, method, v)?
             _ => fail unknown(method)
         }
@@ -79,7 +80,6 @@ priv fn switches(mut c: Cdp, p: web.Page, session: u32, domain: str, method: str
             .Some("{}")
         }
         "Performance.getMetrics" => .Some("{\"metrics\":${page_metrics(p)}}")
-        "Blood.memory" => .Some("{\"parts\":${p.memory()}}")
         // This browser has no page-level security assessment yet. Do not claim
         // subscription success: callers need an explicit error rather than waiting
         // for visibleSecurityStateChanged events that cannot be produced safely.

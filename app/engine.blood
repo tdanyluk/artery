@@ -90,6 +90,7 @@ fn App.answer(mut a: App, id: u64, r: std.json.Value) {
             }
         }
         ID_MENU => a.menu_came(r)
+        ID_FIND => a.found(r)
         ID_USE => a.use_came(r)
         ID_PAGES => a.pages_came(r)
         ID_SCROLL => a.scroll_came(r)

@@ -23,7 +23,7 @@ priv fn steps() -> Steps {
     Steps { d: move d, db: fonts.FontDb.new(), cache: Cache.new() }
 }
 
-priv const LOOKS: str = "html,body,p,nav,header,section,aside,footer{display:block;margin:0}body{font-size:14px;width:240px}
+priv const LOOKS: str = "html{background:#fdf6e3}html,body,p,nav,header,section,aside,footer{display:block;margin:0}body{font-size:14px;width:240px}
 p{height:90px;padding:4px 7.3px;background:#eef;border:1.3px solid #888;border-radius:6px;overflow:hidden}
 header{position:sticky;top:0;height:24px;background:rgba(255,255,255,.7);backdrop-filter:blur(4px)}
 nav{position:fixed;right:0;bottom:5px;width:50px;height:30px;background:#fd0;box-shadow:0 2px 8px #000}
@@ -62,6 +62,7 @@ test "pictures made from the last one are right, whatever changes and wherever t
     let s = steps()
     let all: u64 = 390 * 300
     let wrongs: Vec<str> = []
+    let amounts: Vec<str> = []
     let list: Vec<(str, f32)> = [
         ("", 0.0), ("", 0.0), ("b{background:#c00}", 0.0), ("b{background:#c00;width:31px}", 0.0), ("section{opacity:.3}", 0.0)
         ("section{opacity:.3}", 20.0), ("aside{background:#00f}", 20.0), ("aside{background:#00f}", 100.0), ("nav{right:20px}", 100.0)
@@ -73,6 +74,52 @@ test "pictures made from the last one are right, whatever changes and wherever t
         if bad != 0 { wrongs.push("step $i: $bad wrong, drew $n of $all") }
         if i == 1 { assert n == 0 }
         if i == 2 { assert n < all / 2 }
+        amounts.push("$i:${n * 100 / all}%")
     }
     assert std.text.join(wrongs, "; ") == ""
+    // Scrolling by a tenth of the page, and back and forth later, draws what comes in and what stands still or sticks.
+    let seen = std.text.join(amounts, " ")
+    assert seen.contains("1:0%") && seen.contains("5:45%")
+}
+
+/// A long page seen through a window of 1200 by 688, scrolled by 60: how much of the picture is drawn again, in percent.
+priv fn scrolled(mut s: Steps, sheet: str) -> (u64, u64) {
+    let e = css.Engine.new(css.Media {})
+    e.set_sheets([css.parse_sheet("html,body,p,nav,header,section,aside,footer{display:block;margin:0}body{font-size:16px}p{height:150px}$sheet", "")])
+    let st = e.style_all(mut s.d)
+    let t = layout.run(s.d, st, mut s.db, Map.new(), layout.Options { viewport: base.Size { w: 1200.0, h: 688.0 } })
+    s.cache = Cache.new()
+    let bad: u64 = 0
+    let n: u64 = 0
+    for y in [300.0f32, 360.0] {
+        t.repin(base.Point { x: 0.0, y })
+        let o = Options { clip: rect(0.0, y, 1200.0, 688.0), scale: 1.5 }
+        let plain = Cache.new()
+        let full = render_with(mut plain, t, s.d, st, mut s.db, Images.new(), o)
+        o.again = true
+        let out = render_with(mut s.cache, t, s.d, st, mut s.db, Images.new(), o)
+        s.cache.again.picture = raster.Bitmap { w: out.w, h: out.h, px: out.px.clone() }
+        bad = wrong(full, out)
+        n = raster.total(s.cache.again.parts) * 100 / (out.w.to_u64() * out.h.to_u64())
+    }
+    (n, bad)
+}
+
+test "scrolling a long page draws little more than what comes in" {
+    let s = steps()
+    let slow: Vec<str> = []
+    for sheet in [
+        "", "html{background:#fff}", "body{background:#eee;border:3px solid #333}", "body{background:linear-gradient(#fff,#ccc)}", "p{background:#eef;border-radius:9px}"
+        "body{padding:20px;border-radius:30px;background:#fee;overflow:hidden}", "p{border:1px solid #999;box-shadow:0 3px 9px #888}", "body{opacity:.9}", "body{filter:grayscale(1)}"
+        "header{position:sticky;top:0;height:60px;background:#fff}", "header{position:sticky;top:0;height:60px;background:rgba(255,255,255,.8);backdrop-filter:blur(8px)}"
+        "nav{position:fixed;right:0;top:80px;width:200px;height:300px;background:#fd0}", "body{transform:translateY(10px)}", "body{overflow-x:hidden}", "p{overflow:hidden}"
+        "p{display:list-item;margin-left:30px}", "p{text-decoration:underline;text-shadow:1px 1px 2px #888}", "body{column-count:2}", "body{display:flex;flex-direction:column}"
+        "html{background:url(none.png),radial-gradient(#fff,#ddd);background-attachment:fixed}", "body{background:repeating-linear-gradient(#fff,#eee 40px)}", "html{background:#abc}body{background:#fff;margin:0 100px}"
+        "p{clip-path:inset(3px round 9px);background:#fcc}", "p{filter:drop-shadow(2px 2px 3px #000)}", "p{transform:rotate(1deg);background:#cfc}", "p{outline:2px dashed #00f}", "p{opacity:.5;background:#ccc}"
+        "p{background:repeating-linear-gradient(45deg,#fff,#eee 20px)}", "body{mask-image:linear-gradient(#000,#0008)}", "section{position:absolute;top:0;left:300px;width:99px;height:2000px;background:#09f8}"
+    ] {
+        let (n, bad) = scrolled(mut s, sheet)
+        if n > 40 || bad != 0 { slow.push("$n% $sheet ${if bad != 0 { "WRONG $bad" } else { "" }}") }
+    }
+    assert std.text.join(slow, "\n") == ""
 }
