@@ -1,0 +1,58 @@
+/// Private windows: a program of its own that starts without the saved cookies, and writes down neither cookies nor
+/// tabs. The engine keeps cookies and whatever pages store in memory only, so all of it ends with the window.
+namespace artery
+
+const PRIVATE: str = "--private"
+/// The tab strip and the title bar of a private window.
+const C_PRIVATE: u32 = 0x3B1F5C
+const BADGE_W: f32 = 78.0
+
+/// What the program was started with: a private window or not, and the first address.
+fn started_with(one: str, two: str) -> (bool, str) { if one == PRIVATE { (true, two.clone()) } else { (false, one.clone()) } }
+
+pub fn App.strip_colour(a: App) -> u32 { if a.private { C_PRIVATE } else { C_TITLE } }
+
+/// What the window has room for beside its tabs.
+pub fn App.beside_tabs(a: App) -> f32 { if a.private { 46.0 + BADGE_W } else { 46.0 } }
+
+/// Says that the window is a private one, after the tabs.
+pub fn draw_badge(mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { bg: .Some(rgb(0x7A3FC0)), color: .Some(rgb(0xFFFFFF)), radius: 9.0, pad: ui.Insets.xy(12.0, 2.0) })
+    v.row("private", ui.Box { w: .Fixed(BADGE_W), h: .Fixed(24.0), align: .Center, justify: .Center, style }) { mut v => v.label("Private") }
+}
+
+/// Stands on an empty tab in place of the homepage and the favorites.
+pub fn draw_promise(mut v: ui.View<Msg>) {
+    let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+    v.label("This is a private window")
+    v.label_styled("It starts signed out everywhere. When you close it, its cookies and tabs are forgotten.", dim)
+    v.label_styled("Files you download and favorites you add stay.", dim)
+}
+
+/// Open a private window if somebody asked for one.
+fn tend_private(mut a: App) needs { std.sys.Process } {
+    if !std.mem.replace(mut a.want_private, false) { return }
+    a.p.status = if open_private() { "Opened a private window" } else { "The private window couldn't be opened." }
+}
+
+/// It goes on when this window is closed.
+fn open_private() -> bool needs { std.sys.Process } {
+    let me = std.sys.Process.self_path() catch { _ => return false }
+    let cmd = std.sys.command(me)
+    cmd.args.push(PRIVATE.clone())
+    let opts = std.sys.SpawnOptions.piped()
+    opts.stdin = std.sys.StdinMode.Null
+    opts.stdout = std.sys.Stream.Null
+    opts.stderr = std.sys.Stream.Null
+    opts.detached = true
+    let child = std.sys.spawn_io(cmd, opts) catch { _ => return false }
+    match move std.sys.IoChild.detach(move child) {
+        .Ok(_) => true
+        .Err(std.sys.IoDetachError { child: left, .. }) => { std.sys.IoChild.abort(move left); false }
+    }
+}
+
+test "the first word tells a private window" {
+    assert started_with("--private", "https://one.example/") == (true, "https://one.example/")
+    assert started_with("https://one.example/", "") == (false, "https://one.example/")
+}

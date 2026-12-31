@@ -58,6 +58,11 @@ pub struct App {
     kept: str = ""
     kept_ms: u64 = 0
     jar: Jar = Jar {}
+    /// This is a private window, and one is to be opened: private.blood.
+    private: bool = false
+    want_private: bool = false
+    /// The settings ask whether all cookies are to go.
+    clear_asks: bool = false
     /// The settings are on screen in place of the page.
     panel: bool = false
     tasks: Tasks = Tasks {}

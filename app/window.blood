@@ -15,7 +15,6 @@ pub enum Msg {
     EditHome { change: ui.FieldChange }
     AsChrome { on: bool }
     KeepTabs { on: bool }
-    Stay { on: bool }
     Encrypt { aws: bool }
     Allow { kind: Kind, on: bool }
     Settings
@@ -51,6 +50,9 @@ pub enum Msg {
     UseLoad { i: u64 }
     Print
     Zoom { by: i32 }
+    Private
+    ClearCookies
+    ClearSure { yes: bool }
 }
 
 fn in_main(name: str) -> ui.Id { ui.key("root").child("main").child(name) }
@@ -144,6 +146,7 @@ fn bind_keys(mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'd' }, ui.Mods { cmd: true }, .ToggleMark)
     v.key(.Char { ch: 't' }, ui.Mods { cmd: true }, .NewTab)
     v.key(.Char { ch: 'w' }, ui.Mods { cmd: true }, .CloseThis)
+    v.key(.Char { ch: 'n' }, ui.Mods { cmd: true, shift: true }, .Private)
     v.key(.Char { ch: '+' }, ui.Mods { cmd: true }, .Zoom { by: 1 })
     v.key(.Char { ch: '=' }, ui.Mods { cmd: true }, .Zoom { by: 1 })
     v.key(.Char { ch: '-' }, ui.Mods { cmd: true }, .Zoom { by: -1 })
@@ -215,7 +218,9 @@ fn App.on_choice(mut a: App, move msg: Msg) {
         .EditHome { change } => { let _ = a.home.apply_change(change) }
         .AsChrome { on } => a.changes.push(.AsChrome { on })
         .KeepTabs { on } => a.changes.push(.KeepTabs { on })
-        .Stay { on } => a.changes.push(.Stay { on })
+        .Private => a.want_private = true
+        .ClearCookies => a.clear_asks = true
+        .ClearSure { yes } => { a.clear_asks = false; if yes { a.clear_cookies() } }
         .Encrypt { aws } => a.changes.push(.Aws { on: aws })
         .Allow { kind, on } => a.changes.push(.Allow { kind, on })
         .Settings => { let open = !a.panel; a.show_settings(open); a.tasks.open = false }
@@ -240,6 +245,6 @@ pub fn App.looks(a: App) -> str {
     let s = a.settings
     let page = "${a.p.loading}|${a.p.status}|${a.p.url}|${a.p.title}|${a.p.history_at}/${a.p.history_len}|${a.front}/${a.tabs.len()}|${a.p.trouble.is_some()}|${a.p.asks}${a.p.ask.is_some()}${a.p.answer.rev}:${a.p.answer.selection.anchor}:${a.p.answer.selection.caret}"
     let typed = "${a.address.rev}:${a.address.selection.anchor}:${a.address.selection.caret}|${a.name.rev}:${a.name.selection.anchor}:${a.name.selection.caret}|${a.home.rev}:${a.home.selection.anchor}:${a.home.selection.caret}"
-    let open = "${a.loads_open}${a.panel}${a.tasks.open}${a.favorites}${a.menu.is_some()}${a.renaming.is_some()}${a.find.open}${a.find.missing}${a.find.text.rev}:${a.find.text.selection.anchor}:${a.find.text.selection.caret}|${a.turned}|${a.bar_looks()}"
+    let open = "${a.loads_open}${a.clear_asks}${a.panel}${a.tasks.open}${a.favorites}${a.menu.is_some()}${a.renaming.is_some()}${a.find.open}${a.find.missing}${a.find.text.rev}:${a.find.text.selection.anchor}:${a.find.text.selection.caret}|${a.turned}|${a.bar_looks()}"
     "$page|$typed|$open|${s.home}|${s.marks.len()}|${s.aws}${s.as_chrome}${s.photos}${s.audio}${s.video}${s.scripts}"
 }

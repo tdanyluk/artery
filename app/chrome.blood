@@ -72,7 +72,7 @@ fn label_line(mut v: ui.View<Msg>, text: str) {
 
 /// The tab strip.
 pub fn draw_tabs(a: App, mut v: ui.View<Msg>) {
-    let strip = v.style(ui.Style { bg: .Some(rgb(C_TITLE)), pad: ui.Insets { left: 8.0, top: 5.0, right: 8.0, bottom: 0.0, specified: true } })
+    let strip = v.style(ui.Style { bg: .Some(rgb(a.strip_colour())), pad: ui.Insets { left: 8.0, top: 5.0, right: 8.0, bottom: 0.0, specified: true } })
     let round = ui.CornerRadii { tl: 9.0, tr: 9.0, br: 0.0, bl: 0.0 }
     let pad = ui.Insets { left: 12.0, top: 0.0, right: 4.0, bottom: 0.0, specified: true }
     let shown = v.style(ui.Style { bg: .Some(rgb(C_BAR)), color: .Some(rgb(C_TEXT)), radii: .Some(round), pad, clip_children: true })
@@ -88,6 +88,7 @@ pub fn draw_tabs(a: App, mut v: ui.View<Msg>) {
             v.on_right_click(.TabMenu { i })
         }
         icon_button(mut v, "new", "New tab", .Plus, true, .NewTab, 30.0, 18.0)
+        if a.private { draw_badge(mut v) }
     }
 }
 
@@ -135,6 +136,6 @@ shareable extern service Caption {
 }
 
 /// Give Windows' own title bar the colour of the toolbar's surroundings. Older Windows versions and Linux keep theirs.
-pub fn tint_title_bar() needs { Caption } {
-    let _ = Caption.tint(C_TITLE, C_TEXT)
+pub fn tint_title_bar(back: u32) needs { Caption } {
+    let _ = Caption.tint(back, C_TEXT)
 }

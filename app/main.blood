@@ -89,7 +89,8 @@ fn tick_title_menu(s: Settings) needs { Caption } {
 }
 
 fn show_title(a: App, sh: ui.Window) needs { ui.WindowHost } {
-    let _ = sh.set_title(if a.p.title.is_empty() { "Artery" } else { "${a.p.title} - Artery" })
+    let name = if a.private { "Artery (private)" } else { "Artery" }
+    let _ = sh.set_title(if a.p.title.is_empty() { name.clone() } else { "${a.p.title} - $name" })
 }
 
 fn connect(port: u16, token: str) -> http.WsConn
@@ -157,16 +158,16 @@ fn tend(mut a: App, mut link: Link, move conn: Option<http.WsConn>) -> Option<ht
 }
 
 /// The state at the start: the settings are read, and the first page is asked for.
-fn begin(first: str) -> App needs { Files, std.sys.Host } {
-    let a = App {}
+fn begin(first: str, private: bool) -> App needs { Files, std.sys.Host } {
+    let a = App { private }
     a.settings = read_settings() ?? Settings {}
     a.chrome = chrome_version()
     a.files.folder = downloads_folder()
     start_jar(mut a)
     // Pages must not guess the name their players listen to. Without one there is no sound or video.
     a.media_name = random_token() catch { _ => "" }
-    let back = a.settings.keep_tabs && a.bring_back(read_last_tabs(), first.is_empty())
-    let start = if !first.is_empty() { to_url(first) } else if back { "" } else { a.settings.home.clone() }
+    let back = a.settings.keep_tabs && !private && a.bring_back(read_last_tabs(), first.is_empty())
+    let start = if !first.is_empty() { to_url(first) } else if back || private { "" } else { a.settings.home.clone() }
     if back && !start.is_empty() { a.new_tab() }
     if !start.is_empty() { a.navigate(start) }
     a
@@ -238,6 +239,7 @@ fn tend_rest(mut a: App) needs { Files, Caption, Processes, std.sys.Host } {
     tend_last_tabs(mut a, false)
     a.ask_jar()
     tend_jar(mut a)
+    tend_private(mut a)
     a.tend_tasks()
 }
 
@@ -255,12 +257,14 @@ fn wind_down(mut a: App, move work: Option<std.sys.Thread<Decoded>>, move conn: 
     if move conn is .Some(c) { http.WsConn.abort(move c) }
 }
 
-fn run(first: str) -> u8 needs { std.sys.Threads, Files, Caption, Processes, Media, Feeds, ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
+fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Files, Caption, Processes, Media, Feeds, ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
     let sh = ui.Window.open(1200.0, 800.0, "Artery", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
     if !sh.is_open() { std.sys.Stdio.eprintln("artery: could not open a window"); return 2 }
     defer sh.close()
-    tint_title_bar()
-    let a = begin(first)
+    let (private, first) = started_with(one, two)
+    let a = begin(first, private)
+    tint_title_bar(a.strip_colour())
+    show_title(a, sh)
     tick_title_menu(a.settings)
     defer end_media()
     let (link, child) = move launch(mut a)
@@ -297,5 +301,5 @@ fn run(first: str) -> u8 needs { std.sys.Threads, Files, Caption, Processes, Med
 }
 
 pub fn main() -> u8 {
-    provide { Files, Caption, Processes, Media, Feeds, std.sys.Host, std.sys.Threads.Live, ui.WindowHost, http.DnsLookup, tls.Disabled } { run(std.sys.Env.arg(0) ?? "") }
+    provide { Files, Caption, Processes, Media, Feeds, std.sys.Host, std.sys.Threads.Live, ui.WindowHost, http.DnsLookup, tls.Disabled } { run(std.sys.Env.arg(0) ?? "", std.sys.Env.arg(1) ?? "") }
 }

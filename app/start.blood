@@ -32,6 +32,7 @@ pub fn draw_start(a: App, mut v: ui.View<Msg>, h: f32) {
         // A page that is on its way.
         if !a.p.url.is_empty() { draw_name(mut v); return }
         draw_name(mut v)
+        if a.private { draw_promise(mut v); return }
         draw_home(a.settings, mut v)
         draw_tiles(a.settings, mut v, h - 260.0)
     }

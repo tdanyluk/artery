@@ -46,7 +46,7 @@ fn tabs_path() -> str needs { std.sys.Env, std.sys.Process } {
 
 /// Keep what is open now, or forget it when the user doesn't want it any more.
 fn tend_last_tabs(mut a: App, at_once: bool) needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    if !at_once && a.now_ms < a.kept_ms + KEEP_EVERY_MS { return }
+    if a.private || !at_once && a.now_ms < a.kept_ms + KEEP_EVERY_MS { return }
     a.kept_ms = a.now_ms
     let text = if a.settings.keep_tabs { a.tabs_text() } else { "" }
     if text == a.kept { return }

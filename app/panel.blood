@@ -19,9 +19,19 @@ pub fn draw_settings(a: App, mut v: ui.View<Msg>, h: f32) {
         draw_loading(a, mut v)
         draw_encryption(a, mut v)
         draw_identity(a, mut v)
-        setting(mut v, "stay", "Signing in") { mut v => checkbox(mut v, "Stay signed in (keeps cookies, ${if std.os.target() is .Windows { "encrypted for your Windows account" } else { "in a file only you can read" }})", a.settings.stay, .Stay { on: !a.settings.stay }) }
+        draw_signing_in(a, mut v)
         setting(mut v, "inside", "Look inside") { mut v => plain_button(mut v, "tasks", "Task manager", .Tasks) }
         setting(mut v, "version", "Version 0.1.0") { mut _v => }
+    }
+}
+
+fn draw_signing_in(a: App, mut v: ui.View<Msg>) {
+    let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+    setting(mut v, "stay", "Signing in") { mut v =>
+        if !a.clear_asks { plain_button(mut v, "clear", "Clear cookies", .ClearCookies); v.label_styled("Signs you out everywhere.", dim); return }
+        v.label("Clear all cookies and sign out everywhere?")
+        plain_button(mut v, "yes", "Clear", .ClearSure { yes: true })
+        plain_button(mut v, "no", "Cancel", .ClearSure { yes: false })
     }
 }
 
