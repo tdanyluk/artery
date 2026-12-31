@@ -80,8 +80,8 @@ $null = $build.Handle
 $n = 0; $held = @{}; $lowRam = [int]::MaxValue; $lowAt = ''; $ram = $free; $capNow = Get-RamCap 0 $free
 $paused = @(); $why = ''; $asked = $false; $since = $null; $pauses = 0; $pausedSec = 0
 $goOn = "$PSScriptRoot\.work\build-continue"; Remove-Item $goOn -ErrorAction SilentlyContinue
-# Only this project's own compiler, never another program of the same name.
-function Get-Build { Get-Process $Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$PSScriptRoot\.tools\$(if ($Compiler -match '^21') { 'b21' })*" } }
+# Only this project's own compiler, never another program of the same name, and none that has just ended (no handle).
+function Get-Build { Get-Process $Process -ErrorAction SilentlyContinue | Where-Object { $_.Handle -and $_.Path -like "$PSScriptRoot\.tools\$(if ($Compiler -match '^21') { 'b21' })*" } }
 # The build is never ended from here: closing it is up to the user. A paused build uses no processor and gives its RAM back.
 function Suspend-Build($reason) { $script:paused = @(Get-Build); $paused | ForEach-Object { [Cap]::Pause($_.Handle) }; $script:why = $reason; $script:asked = $false; $script:since = Get-Date; $script:pauses++ }
 function Resume-Build {
