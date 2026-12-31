@@ -13,9 +13,10 @@ pub fn draw_settings(a: App, mut v: ui.View<Msg>, h: f32) {
             v.text_field("address", "None", a.home, ui.FieldSpec { w: .Fill, h: .Fixed(36.0), style: field }, { move change => .EditHome { change } })
             plain_button(mut v, "set", "Use this page", .HomeFromPage)
         }
-        setting(mut v, "photos", "What pages may load") { mut v => checkbox(mut v, "Photos", a.settings.photos, .Photos) }
-        setting(mut v, "audio", "") { mut v => checkbox(mut v, "Audio (videos play without sound when it's off)", a.settings.audio, .Audio) }
-        setting(mut v, "video", "") { mut v => checkbox(mut v, "Video", a.settings.video, .Video) }
+        setting(mut v, "tabs", "At the start") { mut v => checkbox(mut v, "Open the tabs of last time", a.settings.keep_tabs, .KeepTabs { on: !a.settings.keep_tabs }) }
+        setting(mut v, "photos", "What pages may load") { mut v => checkbox(mut v, "Photos", a.settings.photos, .Allow { kind: .Photos, on: !a.settings.photos }) }
+        setting(mut v, "audio", "") { mut v => checkbox(mut v, "Audio (videos play without sound when it's off)", a.settings.audio, .Allow { kind: .Audio, on: !a.settings.audio }) }
+        setting(mut v, "video", "") { mut v => checkbox(mut v, "Video", a.settings.video, .Allow { kind: .Video, on: !a.settings.video }) }
         setting(mut v, "reload", "") { mut v => v.label_styled("Reload an open page to apply a change.", dim) }
         setting(mut v, "tls", "Encryption") { mut v =>
             choice(mut v, "aws", "AWS-LC", a.settings.aws, .Encrypt { aws: true })
@@ -57,7 +58,7 @@ fn choice(mut v: ui.View<Msg>, key: str, name: str, on: bool, move msg: Msg) {
     v.on_click(move msg)
 }
 
-fn checkbox(mut v: ui.View<Msg>, name: str, on: bool, move kind: Kind) {
+fn checkbox(mut v: ui.View<Msg>, name: str, on: bool, move msg: Msg) {
     let square = v.style(ui.Style { radius: 5.0, border_w: 1.0, border: .Some(rgb(if on { C_RED } else { 0x4A5060 })), bg: .Some(rgb(if on { C_RED } else { C_FIELD })) })
     v.row("check", ui.Box { w: .Hug, h: .Fill, gap: 8.0, align: .Center }) { mut v =>
         v.row("square", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: square }) { mut v =>
@@ -65,5 +66,5 @@ fn checkbox(mut v: ui.View<Msg>, name: str, on: bool, move kind: Kind) {
         }
         v.label(name)
     }
-    v.on_click(.Allow { kind, on: !on })
+    v.on_click(move msg)
 }

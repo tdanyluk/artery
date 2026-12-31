@@ -54,6 +54,9 @@ pub struct App {
     files: FileWork = FileWork {}
     settings: Settings = Settings {}
     changes: Vec<Change> = []
+    /// The open tabs as they were last written down, and when: last_tabs.blood.
+    kept: str = ""
+    kept_ms: u64 = 0
     /// The settings are on screen in place of the page.
     panel: bool = false
     tasks: Tasks = Tasks {}

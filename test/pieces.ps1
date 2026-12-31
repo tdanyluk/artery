@@ -1,5 +1,5 @@
 # A page hands a video over in pieces (MediaSource), changes its quality, jumps and ends it. Needs the ffmpeg folder.
-param([string]$Exe = "$PSScriptRoot\..\dist\Artery.exe", [string]$Shots = "$PSScriptRoot\shots", [int]$Port = 8797, [int]$Secs = 45)
+param([string]$Exe = "$PSScriptRoot\..\dist\Artery.exe", [string]$Shots = "$PSScriptRoot\shots", [int]$Port = 8811, [int]$Secs = 45)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\win.ps1"
 $env:ARTERY_SETTINGS = "$env:TEMP\artery-test-$Port.json"; Remove-Item $env:ARTERY_SETTINGS -ErrorAction SilentlyContinue

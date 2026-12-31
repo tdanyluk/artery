@@ -16,7 +16,7 @@ function Test-Page($what, $photo, $audio, $video) {
 }
 function Switch-At($y) { [W]::Click($h, 1177, 61); Start-Sleep -Milliseconds 300; [W]::Shot($h, "$Shots\switches.png"); [W]::Click($h, 227, $y); Start-Sleep -Milliseconds 300; [W]::Click($h, 1177, 61); Start-Sleep -Milliseconds 300 }
 
-$photos, $audio, $video = 182, 227, 267
+$photos, $audio, $video = 232, 277, 317
 try {
   Start-Sleep -Milliseconds 700; Start-App "$base/"; Wait-Title 'the page opens' 'Switches*' 20; Start-Sleep -Milliseconds 500
   Test-Page 'everything on' load playing playing

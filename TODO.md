@@ -1,28 +1,29 @@
 # To do
 
-- [ ] **Urgent:** the page's own buttons over a video (YouTube's player) can't be seen, also when they are see-through. Asked on 2026-12-31. Quick fix first: the engine paints a played video black and white and sends how much shows through (`paint/video.blood`, `cdp_video.blood`). Step 3 of the next item replaces it.
+- [x] **Urgent:** the page's own buttons over a video (YouTube's player) can't be seen, also when they are see-through. Asked on 2026-12-31. Quick fix first: the engine paints a played video black and white and sends how much shows through (`paint/video.blood`, `cdp_video.blood`). Step 3 of the next item replaces it.
 - [ ] **telex.hu: half the memory of Edge**, a goal of its own, asked on 2026-12-31 ("take it seriously", "try to beat it 2x if possible").
   - Measured after 30 s with the same window size (`.work/mem.mjs`): the page's own process 465 MB here, 298 MB in Edge; all processes 483 MB here without our window, 539 MB in Edge. Goal: about 150 MB for the page and 270 MB for all.
   - Known: photos hardly matter (504 MB without them). Without scripts it's 164 MB, so styles, layout and the rest have to shrink too. A full cleanup frees only 6 MB: the data is in use. 161 MB of it belongs to scripts, of which about 24 MB objects and 28 MB long element addresses that a script of the site keeps.
-  - Next: `Blood.memory` in the engine says what takes the space, then the biggest first.
+  - Found on 2026-12-31 with a map of who holds which block (`.work/prof/owners.py`), 550 MB: script cells 107 MB of which half free, script text 57 MB of which 10 in use (garbage was collected only when it was as large as everything together, code included), 38 MB syntax of large scripts kept for embedded pages that never came, styles 37 MB in half-empty lists, rules 36 MB, boxes 21 MB, embedded pages 45 to 70 MB (Edge keeps those in processes of their own).
+  - Next: measure again with the engine that has the fixes for these, then rules and boxes.
 - [x] **Scrollbar for the whole page**, in the window only (`app/scrollbar.blood`), asked on 2026-12-31. No engine build.
   - [x] Look, like Windows 11 and Chrome: laid over the right edge, takes no width. At rest a thin rounded handle, about 6 px wide, 3 px from the edge, no track, no arrows. Mouse within about 14 px of the edge: widens smoothly to about 10 px, with a faint track. Half see-through grey that shows on light and dark pages, stronger under the mouse, stronger again while dragging. Handle at least 32 px long. Fades out about 1 s after the last scroll or mouse move over the page, comes back with either. All sizes follow the screen's scale.
   - [x] Dragging moves the page at once, with the rough picture until the sharp one comes, also when the mouse leaves the bar or the window. A click on the track moves one screen, holding repeats. Nothing on the bar reaches the page, everything beside it does. Hidden when the page fits and while a video is full screen. When the page grows while it loads, the handle doesn't jump during a drag. Each tab has its own state. Drawn again only when something on the bar changes.
   - [x] Unit tests: size and place of the handle, dragging to both ends, very long pages, pages that don't scroll. Window test: drag to the middle and the end, click the track, and the page gets none of it. Pictures on a light and a dark page: at rest, under the mouse, dragging.
 - [ ] Copy and Paste in the title bar's right-click menu, next to the task manager and the switches: for whatever has the cursor, the address bar or the page. Asked on 2026-12-31. Window build only.
 - [x] A right-click on the icon opens a small menu with "Use current page as homepage" instead of doing it at once. The empty page gets a nicer look, and the homepage is shown by its name or short site name, never as a raw link. Asked on 2026-12-31. Window build only.
-- [ ] **Scrollbars inside pages** (menus, chats, code blocks), with the next engine build, asked on 2026-12-31: the same look, painted by the engine, draggable. Respect `scrollbar-width` (auto, thin, none), `scrollbar-color` and `::-webkit-scrollbar { display: none }`. Sideways bars too, also for a page wider than the window.
+- [x] **Scrollbars inside pages** (menus, chats, code blocks), with the next engine build, asked on 2026-12-31: the same look, painted by the engine, draggable. Respect `scrollbar-width` (auto, thin, none), `scrollbar-color` and `::-webkit-scrollbar { display: none }`. Sideways bars too, also for a page wider than the window.
 - [ ] **Again and again: our engine code almost like a plugin**, asked on 2026-12-31. Every now and then, best right before an engine build, do a round that moves our code out of the original engine files into files of our own and leaves only small hooks, so that newer engine versions are easy to merge. Only where that makes sense, not for the number alone. Scripts in `merge/` help with a merge: `permission.py` takes the AWS-LC permission out of about 300 original lines before it and puts it back after. Count before and after with `git diff --diff-filter=M --shortstat ce9af66 -- engine`. 2026-12-31, before the first round: 1,064 added, 443 removed.
 - [ ] **Closer to a browser for every day**, without very big engine changes, asked on 2026-12-31. How the parts fit together may change where that makes it more reliable. Engine changes stay moderate, no rewrites: at most 5,000 changed lines in files the original engine version has (pull request 303, `fc07dc5`), better far fewer. New code in files of its own doesn't count and has no limit, so put it there where that makes sense. On 2026-12-31: 1064 added and 443 removed. Count again with `git diff --diff-filter=M --shortstat ce9af66 -- engine`. After the video controls, the scrollbar and copy and paste. The engine already has the commands for the ones marked (E).
-  - [ ] Downloads (E): to the Downloads folder, with progress, and never opened by themselves
-  - [ ] Questions from pages (E): alert, confirm, prompt, "leave this page?"
-  - [ ] Choosing a file to upload (E)
+  - [x] Downloads (E): to the Downloads folder, with progress, and never opened by themselves (a whole download is held in memory while it runs)
+  - [x] Questions from pages (E): alert, confirm, prompt, "leave this page?"
+  - [x] Choosing a file to upload (E)
   - [x] A page that can't be opened says why, in plain words, with a button to try again; a crashed page too
   - [x] When the engine itself ends, start it again and open the tabs again
-  - [ ] Tabs come back after a restart
+  - [x] Tabs come back after a restart (a setting, off at first; `app/last_tabs.blood`)
   - [x] Zoom with Ctrl and + - 0, or Ctrl and the wheel. Each tab has its own
-  - [ ] Find in page with Ctrl+F
-  - [ ] Print to PDF (E)
+  - [x] Find in page with Ctrl+F
+  - [x] Print to PDF (E) (Ctrl+P, into the Downloads folder)
   - [ ] Staying signed in after a restart, only if the user turns it on (cookies are private data on the disk)
   - [x] A fast installer, asked on 2026-12-31. After the next engine build, so it packs the newest version.
 - [ ] **telex.hu: four times as fast as Edge**, tried for on 2026-12-31 ("try to beat it 4x on speed"). Measure first in both, one after the other: until something shows, until loading ends, pictures per second while scrolling, processor time. Then the biggest first. Laying out and drawing only what changed is the first big step.

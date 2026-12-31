@@ -1,0 +1,78 @@
+/// Tabs come back after a restart, if the user wants that: their addresses are then kept in `tabs.json`, beside the
+/// settings. A tab that came back sleeps until it is looked at, and takes no memory before.
+namespace artery
+
+const KEEP_EVERY_MS: u64 = 2_000
+
+fn App.tabs_text(mut a: App) -> str {
+    let list: Vec<str> = []
+    let front: u64 = 0
+    let at = a.at
+    for i in 0..a.tabs.len() {
+        a.enter(i)
+        if !is_page(a.p.url) { continue }
+        if i <= a.front { front = list.len() }
+        list.push("  {\"title\": ${std.json.encode(a.p.title)}, \"url\": ${std.json.encode(a.p.url)}}")
+    }
+    a.enter(at)
+    "{\"front\": $front, \"tabs\": [\n${std.text.join(list, ",\n")}\n]}\n"
+}
+
+/// Take the tabs of `text` over into a window that has none yet, and `load` the one that was on screen. False when
+/// there are none.
+fn App.bring_back(mut a: App, text: str, load: bool) -> bool {
+    let v = std.json.Value.parse(text) catch { _ => return false }
+    let list: Vec<Tab> = []
+    if v.get_view("tabs") is .Some(x) { if x is .List { items } {
+        for i in 0..items.len() {
+            let url = field_str(items[i], "url")
+            if is_page(url) { list.push(Tab { url: url.clone(), title: field_str(items[i], "title"), first_url: url }) }
+        }
+    } }
+    if list.is_empty() { return false }
+    a.front = std.num.min(field_num(v, "front").to_u64(), list.len() - 1)
+    a.at = a.front
+    a.tabs = move list
+    a.p = std.mem.replace(mut a.tabs[a.at], Tab {})
+    let url = a.p.url.clone()
+    if load { a.navigate(url) }
+    true
+}
+
+fn tabs_path() -> str needs { std.sys.Env, std.sys.Process } {
+    let s = settings_path()
+    if s.ends_with("settings.json") { "${s[..s.len() - 13]}tabs.json" } else { "$s.tabs" }
+}
+
+/// Keep what is open now, or forget it when the user doesn't want it any more.
+fn tend_last_tabs(mut a: App, at_once: bool) needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    if !at_once && a.now_ms < a.kept_ms + KEEP_EVERY_MS { return }
+    a.kept_ms = a.now_ms
+    let text = if a.settings.keep_tabs { a.tabs_text() } else { "" }
+    if text == a.kept { return }
+    let path = tabs_path()
+    if text.is_empty() { std.sys.Fs.remove(path) catch { _ => {} } } else {
+        let bytes = std.bytes.Bytes.new()
+        bytes.push_str(text)
+        std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move bytes)) catch { _ => {} }
+    }
+    a.kept = text
+}
+
+fn read_last_tabs() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { std.sys.Fs.read_text(tabs_path()) catch { _ => "" } }
+
+test "tabs come back in their order, and sleep until they are looked at" {
+    let a = App {}
+    a.navigate("https://one.example/")
+    a.tabs.push(Tab { url: "https://two.example/", title: "Two \"2\"" })
+    a.tabs.push(Tab {})
+    a.front = 1
+    let text = a.tabs_text()
+    assert a.at == 0
+    let b = App {}
+    assert !b.bring_back("", true) && !b.bring_back("{\"tabs\": [{\"url\": \"file:///x\"}]}", true)
+    assert b.bring_back(text, true)
+    assert b.tabs.len() == 2 && b.front == 1 && b.at == 1 && b.p.url == "https://two.example/" && b.p.title == "Two \"2\""
+    assert b.tabs[0].first_url == "https://one.example/" && b.tabs[0].create_id == 0 && !b.tabs[0].loading
+    assert b.tabs_text() == text
+}

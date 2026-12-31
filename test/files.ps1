@@ -24,7 +24,7 @@ try {
   Start-Sleep -Milliseconds 300; [W]::Shot($h, "$Shots\files-pdf.png")
   $start = if (Test-Path $pdf) { [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($pdf), 0, 5) } else { 'nothing' }
   Check 'Ctrl+P saves the page as PDF' ($start -eq '%PDF-') $start
-  [W]::Click($h, 100, 194); Wait-Title 'a chosen file reaches the page' 'got note.txt 5 hello*'
+  [W]::Key($h, 27); Start-Sleep -Milliseconds 300; [W]::Click($h, 100, 194); Wait-Title 'a chosen file reaches the page' 'got note.txt 5 hello*'
 } finally {
   if ($app -and !$app.HasExited) { Stop-Process -Id $app.Id -Force }
   Stop-Process -Id $site.Id -Force -ErrorAction SilentlyContinue; Remove-Item $env:ARTERY_SETTINGS, $folder -Recurse -ErrorAction SilentlyContinue

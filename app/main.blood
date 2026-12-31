@@ -166,7 +166,9 @@ fn begin(first: str) -> App needs { Files, std.sys.Host } {
     a.files.folder = downloads_folder()
     // Pages must not guess the name their players listen to. Without one there is no sound or video.
     a.media_name = random_token() catch { _ => "" }
-    let start = if first.is_empty() { a.settings.home.clone() } else { to_url(first) }
+    let back = a.settings.keep_tabs && a.bring_back(read_last_tabs(), first.is_empty())
+    let start = if !first.is_empty() { to_url(first) } else if back { "" } else { a.settings.home.clone() }
+    if back && !start.is_empty() { a.new_tab() }
     if !start.is_empty() { a.navigate(start) }
     a
 }
@@ -262,6 +264,7 @@ fn run(first: str) -> u8 needs { std.sys.Threads, Files, Caption, Processes, Med
         a.tidy()
         tend_title_menu(mut a)
         tend_files(mut a)
+        tend_last_tabs(mut a, false)
         a.tend_tasks()
 
         tend_clipboard(mut a, mut sh)
@@ -272,6 +275,8 @@ fn run(first: str) -> u8 needs { std.sys.Threads, Files, Caption, Processes, Med
         if a.p.ask.is_some() && std.mem.replace(mut a.p.answer_new, false) { w.input_with(mut a, .Activate { id: question_text() }, draw, on) }
         if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut w, kind, w.wants_frame()) }
     }
+    // Whoever closes the last tab wants none back, but the one before is still known.
+    if !a.quit { tend_last_tabs(mut a, true) }
     if move work is .Some(t) { let _ = std.sys.Thread.join(move t) }
     if move conn is .Some(c) { http.WsConn.abort(move c) }
     0

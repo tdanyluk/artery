@@ -13,6 +13,7 @@ pub enum Msg {
     HomeFromPage
     EditHome { change: ui.FieldChange }
     AsChrome { on: bool }
+    KeepTabs { on: bool }
     Encrypt { aws: bool }
     Allow { kind: Kind, on: bool }
     Settings
@@ -202,6 +203,7 @@ fn App.on_choice(mut a: App, move msg: Msg) {
         .HomeFromPage => a.home_from_page()
         .EditHome { change } => { let _ = a.home.apply_change(change) }
         .AsChrome { on } => a.changes.push(.AsChrome { on })
+        .KeepTabs { on } => a.changes.push(.KeepTabs { on })
         .Encrypt { aws } => a.changes.push(.Aws { on: aws })
         .Allow { kind, on } => a.changes.push(.Allow { kind, on })
         .Settings => { let open = !a.panel; a.show_settings(open); a.tasks.open = false }
