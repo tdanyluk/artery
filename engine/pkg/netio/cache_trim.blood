@@ -1,0 +1,19 @@
+/// The files a page got stay in memory for when it asks again. Once it has everything, most of them are only a
+/// second copy: pictures and fonts were decoded, scripts and style sheets were read.
+namespace net
+
+/// Let go of pictures, fonts and the like, and then of the oldest, until no more than `keep` bytes are left.
+pub fn Cache.trim(mut cache: Cache, keep: u64) {
+    let s = cache.head
+    while s != NONE && cache.used > keep {
+        let next = cache.slots[s.to_u64()].next
+        let text = if cache.slots[s.to_u64()].keep is .Some(k) { is_text(header_all(k.meta.headers, "content-type")) } else { true }
+        if !text { let _ = cache.unlink_slot(s) }
+        s = next
+    }
+    while cache.used > keep && cache.count > 0 { cache.evict_oldest() }
+}
+
+priv fn is_text(kind: str) -> bool {
+    kind.starts_with("text/") || kind.contains("javascript") || kind.contains("json") || kind.contains("xml")
+}

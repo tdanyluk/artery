@@ -1,0 +1,85 @@
+/// Which of the parts that were drawn really look new. A page that is scrolled has columns, bars and dialogs that stay
+/// where they are: there the picture before is right as it was, while everywhere else it is right once it has moved.
+/// Both are found by looking at the pixels, block by block.
+namespace raster
+
+priv const BLOCK: i32 = 16
+/// More places that stay than this aren't worth telling.
+priv const STAYS: u64 = 24
+priv const AS_IT_WAS: u8 = 1
+priv const AS_MOVED: u8 = 2
+priv const DRAWN: u8 = 4
+
+pub struct Sifted {
+    /// To be sent.
+    pub fresh: Vec<Area> = []
+    /// To be taken from the picture before without moving it. Where they lie across `fresh`, that one counts.
+    pub stay: Vec<Area> = []
+}
+
+/// `parts` of `new` were drawn, the rest is `old` moved by `dx`, `dy`.
+pub fn sift(new: Bitmap, old: Bitmap, parts: Vec<Area>, dx: i32, dy: i32) -> Sifted {
+    let (cols, rows) = ((new.w.to_i32() + BLOCK - 1) / BLOCK, (new.h.to_i32() + BLOCK - 1) / BLOCK)
+    let seen: Vec<u8> = Vec.filled(cols.to_u64() * rows.to_u64(), 0u8)
+    for a in parts {
+        for y in a.y0 / BLOCK..(a.y1 + BLOCK - 1) / BLOCK {
+            for x in a.x0 / BLOCK..(a.x1 + BLOCK - 1) / BLOCK {
+                let i = (y * cols + x).to_u64()
+                if seen[i] == 0 { seen[i] = DRAWN | look(new, old, block_at(new, x, y), dx, dy) }
+            }
+        }
+    }
+    let out = Sifted {}
+    for y in 0..rows { for x in 0..cols { if seen[(y * cols + x).to_u64()] == DRAWN | AS_IT_WAS { take_stay(mut out, mut seen, new, cols, rows, x, y) } } }
+    for y in 0..rows { fresh_row(mut out, seen, new, cols, y) }
+    out.fresh = fewest(out.fresh)
+    out
+}
+
+fn block_at(b: Bitmap, x: i32, y: i32) -> Area {
+    Area { x0: x * BLOCK, y0: y * BLOCK, x1: imin(b.w.to_i32(), (x + 1) * BLOCK), y1: imin(b.h.to_i32(), (y + 1) * BLOCK) }
+}
+
+fn look(new: Bitmap, old: Bitmap, a: Area, dx: i32, dy: i32) -> u8 {
+    let how = if same_pixels(new, old, a, 0, 0) { AS_IT_WAS } else { 0u8 }
+    if dx == 0 && dy == 0 { return if how != 0 { AS_IT_WAS | AS_MOVED } else { 0u8 } }
+    if same_pixels(new, old, a, dx, dy) { how | AS_MOVED } else { how }
+}
+
+/// Whether `a` of the new picture is what the old one shows `dx`, `dy` before it.
+fn same_pixels(new: Bitmap, old: Bitmap, a: Area, dx: i32, dy: i32) -> bool {
+    let (x, y) = (a.x0 - dx, a.y0 - dy)
+    let n = (a.x1 - a.x0).to_u64() * 4
+    if x < 0 || y < 0 || a.x1 - dx > old.w.to_i32() || a.y1 - dy > old.h.to_i32() { return false }
+    for i in 0..a.y1 - a.y0 {
+        let s = ((a.y0 + i).to_u64() * new.w.to_u64() + a.x0.to_u64()) * 4
+        let t = ((y + i).to_u64() * old.w.to_u64() + x.to_u64()) * 4
+        if new.px[s..s + n] != old.px[t..t + n] { return false }
+    }
+    true
+}
+
+/// The largest run of blocks around this one that are as they were, and the rows below that are so all along it.
+fn take_stay(mut out: Sifted, mut seen: Vec<u8>, b: Bitmap, cols: i32, rows: i32, x: i32, y: i32) {
+    if out.stay.len() >= STAYS { return }
+    let (from, to, end) = (x, x + 1, y + 1)
+    while from > 0 && seen[(y * cols + from - 1).to_u64()] & AS_IT_WAS != 0 { from -= 1 }
+    while to < cols && seen[(y * cols + to).to_u64()] & AS_IT_WAS != 0 { to += 1 }
+    while end < rows && all_stay(seen, (end * cols + from).to_u64(), (end * cols + to).to_u64()) { end += 1 }
+    for j in y..end { for i in from..to { let k = (j * cols + i).to_u64(); seen[k] = seen[k] | AS_MOVED } }
+    out.stay.push(block_at(b, from, y).with(block_at(b, to - 1, end - 1)))
+}
+
+fn all_stay(seen: Vec<u8>, from: u64, to: u64) -> bool {
+    for i in from..to { if seen[i] & AS_IT_WAS == 0 { return false } }
+    true
+}
+
+fn fresh_row(mut out: Sifted, seen: Vec<u8>, b: Bitmap, cols: i32, y: i32) {
+    let from = -1i32
+    for x in 0..cols + 1 {
+        let new = x < cols && { let v = seen[(y * cols + imin(x, cols - 1)).to_u64()]; v & DRAWN != 0 && v & AS_MOVED == 0 }
+        if new && from < 0 { from = x }
+        if !new && from >= 0 { add_area(mut out.fresh, block_at(b, from, y).with(block_at(b, x - 1, y))); from = -1 }
+    }
+}

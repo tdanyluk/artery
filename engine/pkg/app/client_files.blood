@@ -1,0 +1,7 @@
+/// Ours: a window around the engine may save downloads and choose files for a page, while pages still can't open
+/// `file:` addresses. BLOOD_BROWSER_CLIENT_FILES says so; whoever started the engine set it, no client can.
+namespace app
+
+priv fn let_client_files(mut cfg: CdpConfig) needs { std.sys.Env } {
+    if std.sys.Env.var("BLOOD_BROWSER_CLIENT_FILES") is .Some(v) { cfg.page.client_files = v == "1" }
+}

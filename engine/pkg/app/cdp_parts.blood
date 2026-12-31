@@ -1,6 +1,6 @@
 /// Ours: pictures of a page as the parts that changed. A client asks for them with `"parts":true` at
 /// `Page.startScreencast` and puts each on the picture before it: `on` is that one's number. It gets a whole picture
-/// first, and again when it starts over or when most of the page changed.
+/// first, and again when it starts over. With `"stay":true` it is also told which places not to move: `stay`.
 namespace app
 
 /// What is new in the picture just drawn: `pic` is to be sent, `meta` says where it belongs.
@@ -15,22 +15,32 @@ priv fn cast_parts(mut p: web.Page, clip: base.Rect, whole: bool) -> raster.Bitm
 
 /// The parts of `pic` that differ from the picture before. `None` when nothing does, unless there is other news.
 /// Gives the picture back to the page.
-priv fn cut_parts(mut p: web.Page, move pic: raster.Bitmap, sent: u64, no_news: bool) -> Option<Parts> {
-    let again: view paint.Again = p.host.paint_cache.again
-    let parts = again.parts.clone()
-    let (dx, dy, made) = (again.moved_x, again.moved_y, again.made)
+priv fn cut_parts(mut p: web.Page, move pic: raster.Bitmap, sent: u64, no_news: bool, stays: bool) -> Option<Parts> {
+    let parts = p.host.paint_cache.again.parts.clone()
+    let stay = p.host.paint_cache.again.stay.clone()
+    if !stays {
+        for a in stay { raster.add_area(mut parts, a) }
+        stay = []
+    }
+    let dx = p.host.paint_cache.again.moved_x
+    let dy = p.host.paint_cache.again.moved_y
+    let made = p.host.paint_cache.again.made
     if !made {
         let raster.Bitmap { w, h, px } = move pic
         p.host.paint_cache.again = paint.Again {}
         return .Some(Parts { pic: image.Image { w, h, pixels: move px }, meta: "" })
     }
-    let all = parts.len() == 1 && dx == 0 && dy == 0 && raster.total(parts) == pic.w.to_u64() * pic.h.to_u64()
+    let all = p.host.paint_cache.again.first
     if parts.is_empty() && dx == 0 && dy == 0 && no_news { p.host.paint_cache.again.picture = move pic; return .None }
     // Even without a part there is a picture, only a small one.
     let raster.Bitmap { w, h, px } = if all { pic.clone() } else if parts.is_empty() { raster.Bitmap.new(16, 16) } else { raster.stack(pic, parts) }
     p.host.paint_cache.again.picture = move pic
-    let list: Vec<str> = []
-    for a in parts { list.push("[${a.x0},${a.y0},${a.x1 - a.x0},${a.y1 - a.y0}]") }
-    let meta = if all { "" } else { ",\"parts\":[${std.text.join(list, ",")}],\"moved\":[$dx,$dy],\"on\":$sent" }
+    let meta = if all { "" } else { ",\"parts\":[${places(parts)}],\"stay\":[${places(stay)}],\"moved\":[$dx,$dy],\"on\":$sent" }
     .Some(Parts { pic: image.Image { w, h, pixels: move px }, meta })
+}
+
+priv fn places(list: Vec<raster.Area>) -> str {
+    let out: Vec<str> = []
+    for a in list { out.push("[${a.x0},${a.y0},${a.x1 - a.x0},${a.y1 - a.y0}]") }
+    std.text.join(out, ",")
 }

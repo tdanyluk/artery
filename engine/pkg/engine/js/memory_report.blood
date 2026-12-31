@@ -8,7 +8,7 @@ pub fn tally(mut parts: Vec<(str, u64)>, name: str, bytes: u64) {
 }
 
 pub fn Runtime.memory(rt: Runtime, mut parts: Vec<(str, u64)>) {
-    tally(mut parts, "js cells", rt.heap.len() * 8)
+    rt.cells(mut parts)
     tally(mut parts, "js cells room", (rt.heap.cap() - rt.heap.len()) * 8)
     tally(mut parts, "js text", rt.latin.len() + rt.wide.len() * 2)
     tally(mut parts, "js text room", rt.latin.cap() - rt.latin.len() + (rt.wide.cap() - rt.wide.len()) * 2)
@@ -32,4 +32,24 @@ priv fn Unit.memory(u: Unit, mut parts: Vec<(str, u64)>) {
     tally(mut parts, "script scopes", t.scopes.cap() * std.mem.size_of<js.ast.Scope>() + t.bindings.cap() * std.mem.size_of<js.ast.Binding>())
     tally(mut parts, "script refs", t.refs.cap() * std.mem.size_of<js.ast.Ref>())
     tally(mut parts, "script links", u.names.cap() * 8 + u.keys.cap() * std.mem.size_of<Key>() + u.bindings.cap() * std.mem.size_of<NameIC>() + u.lines.cap() * 4)
+}
+
+/// The cells by what they hold. Everything that was thrown away since the last collection still counts as what it was.
+priv fn Runtime.cells(rt: Runtime, mut parts: Vec<(str, u64)>) {
+    let sums: [u64; 8] = [0; 8]
+    let objects: u64 = 0
+    let at: u32 = 2
+    let end = rt.heap.len().to_u32()
+    // The range that is being handed out has no headers yet.
+    while at < end {
+        if at == rt.bump && rt.bump_end > rt.bump { sums[0] += (rt.bump_end - at).to_u64(); at = rt.bump_end; continue }
+        let words = cell_words(rt.heap[at])
+        if words == 0 { break }
+        let kind = (rt.heap[at] >> 32).to_u8()
+        if kind < 8 { sums[kind] += words.to_u64() } else { objects += words.to_u64() }
+        at += words
+    }
+    let names: [str; 8] = ["js cells free", "js lists", "js string heads", "js symbols", "js big numbers", "js scopes", "js accessors", "js raw cells"]
+    for i in 0..8 { tally(mut parts, names[i], sums[i] * 8) }
+    tally(mut parts, "js objects", objects * 8)
 }

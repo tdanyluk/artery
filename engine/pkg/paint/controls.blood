@@ -274,6 +274,7 @@ priv fn paint_control(mut p: Painter, mut db: fonts.FontDb, v: View, b: u32, nam
     if label.is_empty() && input && button && !d.has_attr(n,base.atom.VALUE) {
         if is_word(kind,"submit") { label = "Submit" } else if is_word(kind,"reset") { label = "Reset" }
     }
+    if !button && !select { paint_edit(mut p, mut db, n, ts, label, area, textarea, !is_word(attr(d,n,"wrap"),"off")) }
     if label.is_empty() && !button && !select {
         if d.attr(n,base.atom.PLACEHOLDER) is .Some(t) {
             label = base.own(t)

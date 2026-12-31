@@ -158,6 +158,8 @@ priv struct CdpPageConfig {
     browser_insecure: bool = false
     /// May clients read files of this machine, for uploads and `file:` pages, and write downloads?
     files: bool = true
+    /// Ours: client_files.blood.
+    client_files: bool = false
     private_networks: bool = true
     allow_origins: Vec<str> = []
     /// Trusted local operator setting, parsed only by `serve --cdp`; never from DevTools.

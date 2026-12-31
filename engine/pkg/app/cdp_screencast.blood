@@ -8,6 +8,7 @@ priv struct Cast {
     parts: bool = false
     /// The scrollbars of boxes too.
     bars: bool = false
+    stays: bool = false
     quality: u32
     /// Pictures are scaled down to fit, 0 for any size.
     width: f64 = 0.0
@@ -38,7 +39,7 @@ priv fn cast_command(mut c: Cdp, session: u32, method: str, v: std.json.Value) -
             c.casts.retain { x => x.session != session }
             if c.casts.len() >= 16 { fail cdp_fail("Too many screencasts") }
             c.casts.push(Cast {
-                session, jpeg: format == "jpeg", parts: j_bool(v, "parts", false), bars: j_bool(v, "bars", false), quality: std.f64.clamp(j_num(v, "quality", 80.0), 1.0, 100.0).to_u32()
+                session, jpeg: format == "jpeg", parts: j_bool(v, "parts", false), bars: j_bool(v, "bars", false), stays: j_bool(v, "stay", false), quality: std.f64.clamp(j_num(v, "quality", 80.0), 1.0, 100.0).to_u32()
                 width: j_num(v, "maxWidth", 0.0), height: j_num(v, "maxHeight", 0.0)
                 every: std.f64.max(1.0, j_num(v, "everyNthFrame", 1.0)).to_u64(), most: std.f64.clamp(j_num(v, "maxFramesInFlight", 2.0), 1.0, 60.0).to_u64()
             })
@@ -53,6 +54,7 @@ priv fn cast_command(mut c: Cdp, session: u32, method: str, v: std.json.Value) -
 priv fn page_marks(mut p: web.Page) -> u64 {
     let back = p.host.at
     let h = std.bytes.Bytes.new()
+    h.push_u64_le(p.selection_mark())
     for d in 0u32..p.host.documents() {
         p.host.enter(d)
         if p.host.view.retired { continue }
@@ -112,7 +114,7 @@ priv fn cast_one(mut c: Cdp, mut p: web.Page, i: u64, marks: u64) needs { std.ta
     let extra = ""
     if parts {
         let same = c.casts[i].sent > 0 && hash == c.casts[i].hash
-        let Parts { pic: new, meta } = move cut_parts(mut p, move pic, c.casts[i].sent, same) ?? return
+        let Parts { pic: new, meta } = move cut_parts(mut p, move pic, c.casts[i].sent, same, c.casts[i].stays) ?? return
         extra = meta
         pic = raster.Bitmap { w: new.w, h: new.h, px: move new.pixels }
     } else {

@@ -1,0 +1,15 @@
+/// Where the text cursor is in the box that has the keyboard: paint/edit_mark.blood draws it.
+namespace web
+
+/// It is seen for this long, then hidden for as long.
+priv const BLINK_NS: u64 = 530_000_000
+
+priv fn edit_mark(h: Host) -> Option<paint.EditMark> {
+    let n = input_focused(h)
+    if !h.o.bars || n.is_none() || !text_control(h.doc, n) { return .None }
+    let (from, to) = match h.html_api.fields.get_view(html_key(h, n)) {
+        .Some(ix) => { let i = ix.to_owned(); (h.html_api.data[i].start, h.html_api.data[i].end) }
+        .None => (0u32, 0u32)
+    }
+    .Some(paint.EditMark { node: n.ix, from, to, on: from != to || now() / BLINK_NS % 2 == 0 })
+}

@@ -213,6 +213,8 @@ pub enum Cmd {
     LoadCookies(Vec<Cookie>)
     ClearCookies
     ClearHttp
+    /// Keep no more than so many bytes of the files that came.
+    TrimHttp { keep: u64 }
     /// Font and other local files the engine asks for by path. Answered with `Event.Done`.
     ReadFile { id: ReqId, path: str, sample: Option<FileSample> = .None }
     /// A file for an `<input>`, or all that is in a folder. Answered with `Event.Uploads`.

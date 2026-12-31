@@ -1,6 +1,6 @@
 /// For a broad blur the high frequencies disappear anyway. Average
-/// premultiplied samples first, retaining at least twelve samples per
-/// standard deviation. Preserve the pixel-center mapping on odd extents
+/// premultiplied samples first, retaining at least three samples per
+/// standard deviation: that is right to about one step in 255. Preserve the pixel-center mapping on odd extents
 /// by treating the last partial cell as padded with transparent black.
 namespace raster
 
@@ -33,17 +33,59 @@ priv fn reduced_plane(b:Bitmap,k:u32) -> Bitmap {
 }
 
 fn wide_blur(mut b:Bitmap,sx:f32,sy:f32) -> bool {
-    if !(sx >= 24.0 && sy >= 24.0) || b.w < 96 || b.h < 96 || b.px.len() < 524288 { return false }
+    if !(sx >= 6.0 && sy >= 6.0) || b.w < 96 || b.h < 96 || b.px.len() < 524288 { return false }
     let k:u32 = 2
-    while k < 16 && min32(sx,sy) >= 24.0*k.to_f32() { k *= 2 }
-    let sm = reduced_plane(b,k)
+    let s = min32(sx,sy)
+    while k < 16 && s >= (if k == 2 { 12.0 } else { 16.0*k.to_f32() }) { k *= 2 }
+    let sm = with_margin(reduced_plane(b,k))
     if sm.w == 0 { return false }
     let factor = k.to_f32()
-    blur_bytes(mut sm.px,sm.w.to_u64(),sm.h.to_u64(),4,min32(682.0,sx)/factor,min32(682.0,sy)/factor)
-    let src = base.Rect { x:0.0,y:0.0,w:sm.w.to_f32(),h:sm.h.to_f32() }
-    let dst = base.Rect { x:0.0,y:0.0,w:src.w*factor,h:src.h*factor }
-    let c = Canvas.over(std.mem.replace(mut b,no_image()))
-    c.image(sm,src,dst,.Smooth,1.0,.Copy)
-    b = c.finish()
+    blur_bytes(mut sm.px,sm.w.to_u64(),sm.h.to_u64(),4,remaining(sx,factor),remaining(sy,factor))
+    enlarge(sm,k,mut b)
     true
+}
+
+/// What is left to blur at a size `factor` times smaller: making it small and large again blurs a little as well.
+priv fn remaining(sigma:f32,factor:f32) -> f32 {
+    let s = min32(682.0,sigma)
+    (s*s-factor*factor/4.0).sqrt()/factor
+}
+
+/// One clear pixel around `b`. What the blur spreads into it is what the pixels at the edge fade to.
+priv fn with_margin(b:Bitmap) -> Bitmap {
+    let out = Bitmap.new(b.w+2,b.h+2)
+    if out.w == 0 { return move out }
+    let row = b.w.to_u64()*4
+    for y in 0..b.h.to_u64() {
+        std.buf.copy_from_slice<u8>(mut out.px.items,(y+1)*(row+8)+4,b.px,y*row,row)
+    }
+    move out
+}
+
+/// Fill `to` with `sm`, which has a margin of one pixel, `k` times as large: straight lines between the centers of its pixels.
+@overflow(wrap)
+priv fn enlarge(sm:Bitmap,k:u32,mut to:Bitmap) {
+    let row = sm.w.to_u64()*4
+    let line = Vec.filled(row,0u32)
+    let w = to.w.to_u64()
+    for y in 0..to.h {
+        let (y0,fy) = between_two(y,k)
+        let above = y0*row
+        for i in 0..row { line[i] = sm.px[above+i].to_u32()*(256-fy)+sm.px[above+row+i].to_u32()*fy }
+        let out = y.to_u64()*w*4
+        for x in 0..to.w {
+            let (x0,fx) = between_two(x,k)
+            for c in 0..4 {
+                to.px[out+x.to_u64()*4+c] = ((line[x0*4+c]*(256-fx)+line[x0*4+4+c]*fx+32768) >> 16).to_u8()
+            }
+        }
+    }
+}
+
+/// Between which two pixels of the small picture (this one and the next) the center of pixel `i` lies, and how far along in 256ths.
+@inline
+priv fn between_two(i:u32,k:u32) -> (u64,u32) {
+    // Its center is at (i+0.5)/k, those of the small ones are at 0.5, 1.5 and so on; one more for the margin.
+    let at = ((2*i+1)*128)/k+128
+    ((at >> 8).to_u64(),at & 255)
 }

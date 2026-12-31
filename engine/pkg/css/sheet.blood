@@ -78,6 +78,7 @@ priv fn flush(mut sheet: Sheet, s: Src, move ctx: RuleCtx, mut b: Block) {
     resolve_urls(mut b, sheet.base_url)
     sheet.rules.push(Rule { scopes: move scopes, selector_text: move ctx.parent, selectors: move list,
         layer_name: move ctx.layer_name, conditions: move ctx.conditions, block: Block { declarations: std.mem.take(mut b.declarations) } })
+    sheet.rules[sheet.rules.len() - 1].fit()
 }
 priv fn nested(s: Src, start: u32, stop: u32, parent: str) -> str {
     if parent == "" { return span_text(s, start, stop) }

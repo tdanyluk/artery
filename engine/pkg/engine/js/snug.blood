@@ -6,6 +6,19 @@ pub fn Runtime.cut_to_size(mut rt: Runtime) {
     rt.heap = snug(std.mem.take(mut rt.heap))
     rt.latin = snug(std.mem.take(mut rt.latin))
     rt.wide = snug(std.mem.take(mut rt.wide))
+    rt.code = snug(std.mem.take(mut rt.code))
+    rt.call_positions = snug(std.mem.take(mut rt.call_positions))
+    rt.consts = snug(std.mem.take(mut rt.consts))
+    rt.funcs = snug(std.mem.take(mut rt.funcs))
+    rt.sites = snug(std.mem.take(mut rt.sites))
+    rt.quick = snug(std.mem.take(mut rt.quick))
+    rt.shapes = snug(std.mem.take(mut rt.shapes))
+    rt.transitions = snug(std.mem.take(mut rt.transitions))
+    // Work lists of a collection, empty after it.
+    rt.marks = []
+    rt.weak = []
+    rt.live_chars = []
+    rt.live_wide = []
 }
 
 priv fn snug<T: Copy>(move v: Vec<T>) -> Vec<T> {

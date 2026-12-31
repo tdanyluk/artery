@@ -79,7 +79,7 @@ test "pictures made from the last one are right, whatever changes and wherever t
     assert std.text.join(wrongs, "; ") == ""
     // Scrolling by a tenth of the page, and back and forth later, draws what comes in and what stands still or sticks.
     let seen = std.text.join(amounts, " ")
-    assert seen.contains("1:0%") && seen.contains("5:45%")
+    assert seen.contains("1:0%") && seen.contains("5:30%")
 }
 
 /// A long page seen through a window of 1200 by 688, scrolled by 60: how much of the picture is drawn again, in percent.

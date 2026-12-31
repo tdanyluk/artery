@@ -149,7 +149,7 @@ priv fn charge(k: CacheKeep) -> u64 {
     n
 }
 
-priv fn Cache.unlink_slot(mut cache: Cache, s: u32) -> Option<CacheKeep> {
+fn Cache.unlink_slot(mut cache: Cache, s: u32) -> Option<CacheKeep> {
     let si = s.to_u64()
     let prev = cache.slots[si].prev
     let next = cache.slots[si].next
@@ -182,7 +182,7 @@ priv fn Cache.unlink_slot(mut cache: Cache, s: u32) -> Option<CacheKeep> {
     move item
 }
 
-priv fn Cache.evict_oldest(mut cache: Cache) {
+fn Cache.evict_oldest(mut cache: Cache) {
     if cache.head != NONE { let _ = cache.unlink_slot(cache.head) }
 }
 
