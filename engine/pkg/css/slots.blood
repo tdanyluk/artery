@@ -68,6 +68,9 @@ priv fn reuse_slots(mut e:Engine, mut st:Styles) {
 /// The number that the next style gets.
 priv fn next_slot(st:Styles) -> u32 { if st.free.is_empty() { st.pool.len().to_u32() } else { st.free[st.free.len() - 1] } }
 priv fn keep_style(mut st:Styles, move b:ComputedStyle, move data:Resolved) -> u32 {
+    let data = move data
+    fitted(mut data.props.keys)
+    fitted(mut data.props.values)
     if st.free.try_pop() is .Some(id) {
         st.pool[id] = move b
         st.resolved[id] = move data

@@ -1,6 +1,26 @@
 /// A page process that uses no more memory than its scripts need.
 namespace js
 
+/// What a collection can make smaller: all but code and syntax. Waiting for as much garbage as everything together
+/// let a page with much code hold more than 100 MB of it.
+priv fn collectable(rt: Runtime) -> u64 { rt.live_bytes.saturating_sub(rt.metadata_bytes) }
+
+/// How much may be made before the next one: as much as there is, for a large heap only half and 8 MB more.
+priv fn next_collection(rt: Runtime) -> u64 {
+    let now = collectable(rt)
+    std.num.max(rt.gc_min, std.num.min(now, now / 2 + 8 * 1024 * 1024))
+}
+
+/// Let the syntax of unit `i` go, which it no longer shares: `shed_syntax` for one unit.
+pub fn Runtime.shed_unit(mut rt: Runtime, i: u32) {
+    rt.units[i].syntax_loan = false
+    rt.units[i].frame_program = NIL
+    rt.units[i].reusable = false
+    if rt.funcs[rt.units[i].first].start == NIL { return }
+    let freed = js.parse.shed(mut rt.units[i].tree)
+    release_syntax(mut rt, freed)
+}
+
 /// Give back the room beyond what is in use and a little more. On Windows it counts as used memory.
 pub fn Runtime.cut_to_size(mut rt: Runtime) {
     rt.heap = snug(std.mem.take(mut rt.heap))
@@ -22,8 +42,8 @@ pub fn Runtime.cut_to_size(mut rt: Runtime) {
 }
 
 priv fn snug<T: Copy>(move v: Vec<T>) -> Vec<T> {
-    let room = v.len() / 8 + 8192
-    if v.cap() < v.len() + room * 2 { return move v }
+    let room = v.len() / 64 + 4096
+    if v.cap() < v.len() + room * 4 { return move v }
     let out = Vec.with_capacity<T>(v.len() + room)
     out.append_copy(v)
     move out

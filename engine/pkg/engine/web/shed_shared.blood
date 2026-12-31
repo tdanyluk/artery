@@ -1,0 +1,43 @@
+/// Large scripts keep their syntax on the page, for embedded pages that load the same ones. When a page rests, every
+/// script gets its own back and lets it go: a function that runs later is parsed again by itself.
+namespace web
+
+fn shed_shared(mut p: Page) {
+    end_loans(mut p)
+    if p.host.html_api.bridge.publishing_unit != NO_SLOT { return }
+    let programs = std.mem.take(mut p.host.html_api.bridge.programs)
+    let users = Vec.filled(programs.len(), 0u32)
+    for i in 0..p.runtimes.len_linear() {
+        for u in p.runtimes[i].units { if u.frame_program != NO_SLOT { users[u.frame_program] += 1 } }
+    }
+    for i in 0..p.runtimes.len_linear() {
+        for k in 0..p.runtimes[i].units.len() {
+            let from = p.runtimes[i].units[k].frame_program
+            if from == NO_SLOT { continue }
+            users[from] -= 1
+            if users[from] == 0 { std.mem.swap(mut p.runtimes[i].units[k].tree, mut programs[from]) }
+            else { p.runtimes[i].units[k].tree = programs[from].clone() }
+            p.runtimes[i].shed_unit(k.to_u32())
+        }
+    }
+}
+
+/// The same for what heaps lend each other: `park_new_syntax`.
+priv fn end_loans(mut p: Page) {
+    let heaps = std.num.min(p.host.html_api.bridge.syntax.heaps.len(), p.runtimes.len_linear())
+    for i in 0..heaps {
+        let ix = i.to_u32()
+        if p.host.html_api.bridge.syntax.heaps[i].heap != p.runtimes[i].serial || p.host.html_api.bridge.syntax.heaps[i].visited > p.runtimes[i].units.len() {
+            forget_syntax(mut p.host.html_api.bridge.syntax, ix)
+            continue
+        }
+        for pair in std.mem.take(mut p.host.html_api.bridge.syntax.heaps[i].slots) {
+            let part = p.host.html_api.bridge.syntax.pool[pair.1].clone()
+            exchange_syntax(mut part, mut p.runtimes[i].units[pair.0].tree)
+            p.runtimes[i].shed_unit(pair.0)
+        }
+    }
+    for i in heaps..p.host.html_api.bridge.syntax.heaps.len() { p.host.html_api.bridge.syntax.heaps[i] = SyntaxLoans {} }
+    p.host.html_api.bridge.syntax.pool.clear()
+    p.host.html_api.bridge.syntax.free.clear()
+}
