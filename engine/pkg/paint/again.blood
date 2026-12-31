@@ -32,7 +32,7 @@ priv fn whole(v: f32) -> Option<i32> {
 }
 
 /// The picture of `clip`. `p` is ready to draw, with the transform for it.
-priv fn draw_again(mut p: Painter, mut db: fonts.FontDb, v: View, last: Again, clip: base.Rect, w: u32, h: u32, backdrop: base.Color) -> Again {
+priv fn draw_again(mut p: Painter, mut db: fonts.FontDb, v: View, move last: Again, clip: base.Rect, w: u32, h: u32, backdrop: base.Color) -> Again {
     let x = whole(clip.x * v.scale)
     let y = whole(clip.y * v.scale)
     let all = raster.Area { x0: 0, y0: 0, x1: w.to_i32(), y1: h.to_i32() }
@@ -57,7 +57,7 @@ priv fn draw_again(mut p: Painter, mut db: fonts.FontDb, v: View, last: Again, c
         next.moved_y = last.y - next.y
         next.parts = parts_of(last, notes, next)
         if raster.total(next.parts) * 10 > all.size() * 7 { next.parts = [all]; next.moved_x = 0; next.moved_y = 0 }
-        else { picture = move last.picture; raster.shift(mut picture, next.moved_x, next.moved_y) }
+        else { picture = std.mem.replace(mut last.picture, raster.Bitmap { w: 0, h: 0, px: [] }); raster.shift(mut picture, next.moved_x, next.moved_y) }
     }
     if picture.w == 0 { picture = raster.Bitmap { w, h, px: Vec.filled(w.to_u64() * h.to_u64() * 4, 0) } }
     for a in next.parts { picture = draw_part(mut p, mut db, v, move picture, a, backdrop, turn) }

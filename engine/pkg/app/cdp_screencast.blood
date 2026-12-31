@@ -124,7 +124,7 @@ priv fn cast_one(mut c: Cdp, mut p: web.Page, i: u64, marks: u64) needs { std.ta
     c.casts[i].seen += 1
     if (c.casts[i].seen - 1) % c.casts[i].every != 0 { return }
     let img = image.Image { w, h, pixels: move px }
-    let bytes = try { if c.casts[i].jpeg { image.jpeg_encode(img, c.casts[i].quality)? } else { image.png_encode(img)? } } catch { _ => p.host.paint_cache.again = paint.Again {}; return }
+    let bytes = try { if c.casts[i].jpeg { image.jpeg_encode(img, c.casts[i].quality)? } else { image.png_encode(img)? } } catch { _ => { p.host.paint_cache.again = paint.Again {}; return } }
     c.casts[i].sent += 1
     c.casts[i].waiting += 1
     let session = c.casts[i].session

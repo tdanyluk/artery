@@ -33,7 +33,7 @@ b{display:inline-block;width:20px;background:#0cc}"
 
 priv fn draw_both(mut s: Steps, more: str, y: f32) -> (raster.Bitmap, raster.Bitmap, u64) {
     let e = css.Engine.new(css.Media {})
-    e.set_sheets([css.parse_sheet("$LOOKS$more")])
+    e.set_sheets([css.parse_sheet("$LOOKS$more", "")])
     let st = e.style_all(mut s.d)
     let t = layout.run(s.d, st, mut s.db, Map.new(), layout.Options { viewport: base.Size { w: 260.0, h: 200.0 } })
     t.repin(base.Point { x: 0.0, y })

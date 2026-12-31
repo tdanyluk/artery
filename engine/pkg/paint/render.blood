@@ -177,7 +177,7 @@ pub fn render_jobs(mut cache:Cache,tree:layout.Tree,doc:dom.Document,styles:css.
     } else { o.backdrop }
     let kept = raster.Bitmap { w: 0, h: 0, px: [] }
     if o.again {
-        let next = draw_again(mut p, mut db, v, std.mem.replace(mut p.cache.again, Again {}), o.clip, w, h, backdrop)
+        let next = draw_again(mut p, mut db, v, move std.mem.replace(mut p.cache.again, Again {}), o.clip, w, h, backdrop)
         kept = std.mem.replace(mut next.picture, raster.Bitmap { w: 0, h: 0, px: [] })
         p.cache.again = move next
     } else {
