@@ -73,7 +73,7 @@ The second row compares different builds, so it isn't proof of how much the allo
 
 ## After a build
 
-The new engine is `engine\out\blood-browser.exe`. Test it before it replaces `dist\engine\blood-browser.exe`:
+The new engine is `engine\out\blood-browser.exe`. Test it before it replaces `dist\engine\blood-browser.exe`. `bash test/engine.sh` runs the first six of these side by side, in half a minute:
 
 | Test | What it checks |
 |---|---|
