@@ -3,6 +3,8 @@ namespace artery
 
 pub const ID_FIND: u64 = 11
 const FIND_W: f32 = 340.0
+/// After `find`: the engine selects the text but doesn't scroll to it. The element does that, inside of others too.
+const SHOW: str = "&&(()=>{const r=getSelection().getRangeAt(0),b=r.getBoundingClientRect(),n=r.startContainer;if(b.top<0||b.bottom>innerHeight)(n.parentElement||n).scrollIntoView({block:'center'});return true})()"
 
 pub struct Find { open: bool = false, text: ui.TextField = ui.TextField {}, missing: bool = false }
 
@@ -20,14 +22,13 @@ pub fn App.find_next(mut a: App, back: bool) {
     let what = a.find.text.value
     let session = a.p.session.clone()
     if what.is_empty() || session.is_empty() { return }
-    let source = "window.find(${std.json.encode(what)},false,$back,true)"
+    let source = "window.find(${std.json.encode(what)},false,$back,true)$SHOW"
     a.command(ID_FIND, session, "Runtime.evaluate", "{\"expression\":${std.json.encode(source)}}")
     a.touch()
 }
 
 pub fn App.found(mut a: App, r: std.json.Value) {
     if r.get_view("result") is .Some(x) { a.find.missing = !field_flag(x, "value") }
-    // The engine scrolled to it by itself.
     a.ask_scroll()
 }
 
@@ -40,6 +41,10 @@ pub fn draw_find(a: App, mut v: ui.View<Msg>) {
     })
     let field = field_style(mut v, !a.find.missing)
     v.stack("find", ui.Box { style: place, w: .Fill, h: .Fill }) { mut v =>
+        // The window's own keys rest while something floats over it.
+        v.key(.Enter, ui.Mods {}, .FindNext { back: false })
+        v.key(.Enter, ui.Mods { shift: true }, .FindNext { back: true })
+        v.key(.Escape, ui.Mods {}, .CloseFind)
         v.row("panel", ui.Box { w: .Fixed(FIND_W), h: .Fixed(42.0), gap: 4.0, align: .Center, style: panel }) { mut v =>
             v.text_field("text", if a.find.missing { "Not on this page" } else { "Find in page" }, a.find.text, ui.FieldSpec { w: .Fill, h: .Fixed(30.0), style: field }, { move change => .EditFind { change } })
             if a.find.missing { let red = v.style(ui.Style { color: .Some(rgb(0xFF8A9A)) }); v.label_styled("None", red) }

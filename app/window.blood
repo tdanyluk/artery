@@ -125,7 +125,6 @@ fn bind_keys(mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'l' }, ui.Mods { cmd: true }, .FocusAddress)
     v.key(.Char { ch: 'r' }, ui.Mods { cmd: true }, .Reload)
     v.key(.Char { ch: 'f' }, ui.Mods { cmd: true }, .Find)
-    v.key(.Escape, ui.Mods {}, .CloseFind)
     v.key(.F { n: 5 }, ui.Mods {}, .Reload)
     v.key(.Char { ch: 'd' }, ui.Mods { cmd: true }, .ToggleMark)
     v.key(.Char { ch: 't' }, ui.Mods { cmd: true }, .NewTab)
@@ -148,8 +147,6 @@ fn leads_to_page(msg: Msg) -> bool {
 pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     // Enter in the homepage field.
     if msg is .Go && a.panel && !a.editing { a.save_home(); return move cmds }
-    // Enter in the box of "find in page".
-    if msg is .Go && a.find.open && !a.editing { a.find_next(false); return move cmds }
     if leads_to_page(msg) { a.close_find(); a.show_settings(false); a.tasks.open = false; a.favorites = false }
     match move msg {
         .Edit { change } => a.edit_address(change)

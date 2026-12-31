@@ -42,6 +42,10 @@ def bands():
 #top{position:fixed;top:0;left:0;right:0;height:32px;background:#f0f}#side{position:fixed;right:40px;top:200px;width:120px;height:120px;background:#0aa}</style><div id=top></div><div id=side></div><script>onscroll=()=>{document.title='Scroll '+Math.round(scrollY)}</script>""" + "".join(f"<p>{x}</p>" for x in out)
 
 # A list and a wide box that scroll by themselves, one that hides its bar, and a sticky line. The title says how far each is.
+FIND = """<!DOCTYPE html><title>at 0</title><body style="margin:20px;font:16px sans-serif"><div style="height:1500px">Some words to look through.</div>
+<p>First <b>needle</b> here</p><div style="height:1200px"></div><p>Another needle there</p><div style="height:900px"></div><script>
+setInterval(() => { const s = getSelection(), n = String(s) == 'needle' ? (s.anchorNode.parentNode.localName == 'b' ? 1 : 2) : 0
+  document.title = 'at ' + Math.round(scrollY) + ' ' + (n ? 'needle ' + n : 'none') + ' wide ' + innerWidth }, 100)</script>"""
 BOXES = """<!doctype html><title>0 0 0</title><style>body{margin:0;font:16px sans-serif;background:#fff}
 .box{position:absolute;left:40px;overflow:auto;border:1px solid #aaa}#a{top:20px;width:400px;height:200px}
 #b{top:250px;width:400px;height:80px}#b div{width:1600px;height:40px;background:linear-gradient(90deg,#fc8,#8cf)}
@@ -73,6 +77,7 @@ class H(BaseHTTPRequestHandler):
         elif self.path == "/anim": body = ANIM
         elif self.path in ("/bar?light", "/bar?dark"): body = bar(self.path.endswith("dark"))
         elif self.path == "/boxes": body = BOXES
+        elif self.path == "/find": body = FIND
         elif self.path.startswith("/say?"): LOG.append(unquote(self.path[5:]))
         elif self.path.startswith("/slow.css"): time.sleep(0.25); kind = "text/css"
         elif self.path.startswith("/quick/"):
