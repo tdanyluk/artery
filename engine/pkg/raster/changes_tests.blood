@@ -42,7 +42,7 @@ fn again(y0: f32, odd0: i32, y1: f32, odd1: i32) -> (Bitmap, u64) {
     let parts = changed(noted(y0, odd0).list, noted(y1, odd1).list, view)
     for a in uncovered(Area { x0: 0, y0: t0, x1: 150, y1: t0 + 200 }, view) { add_area(mut parts, a) }
     parts = fewest(parts)
-    shift(mut b, 0, t0 - t1)
+    b = moved(b, 0, t0 - t1)
     let n: u64 = 0
     for p in parts {
         let a = grown(p, 0, t1, 150, 200)

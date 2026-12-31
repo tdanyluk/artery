@@ -1,0 +1,17 @@
+/// Nodes that nobody watches any more, many at once. A removed subtree is watched for a moment node by node, and looking
+/// through every watch for each of them took a quarter of the time of changing the section on a news page.
+namespace web
+
+/// Fewer than this are looked up one by one.
+priv const FEW: u64 = 8
+
+priv fn unflag_all(mut h: Host, nodes: Vec<base.NodeId>) {
+    if nodes.len() < FEW {
+        for n in nodes { unflag(mut h, n) }
+        return
+    }
+    let gone: Set<u32> = Set.new()
+    for n in nodes { let _ = gone.insert(n.ix) }
+    for w in h.dom.watched { let _ = gone.remove(w.on.ix) }
+    for n in nodes { if gone.contains(n.ix) { h.doc.nodes[n.ix].flags &= ~dom.F_WATCHED } }
+}

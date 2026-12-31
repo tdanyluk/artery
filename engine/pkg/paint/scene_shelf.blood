@@ -1,0 +1,21 @@
+/// Pages embedded in a page are painted with the same cache, one after the other. Each keeps its own `Scene`, or none
+/// would be there still when the next picture is painted.
+namespace paint
+
+priv struct Shelved { doc: u32, pass: u64, key: u64, scene: Option<Scene> }
+
+/// More embedded pages than this on the screen at once are rare.
+priv const SHELF_ROOM: u64 = 6
+
+/// Put the scene there is on the shelf and take the one of `doc`, if it's there.
+fn Cache.take_from_shelf(mut c: Cache, doc: u32) {
+    if std.mem.replace(mut c.cached_scene, .None) is .Some(sc) {
+        if c.shelf.len() >= SHELF_ROOM { let _ = try c.shelf.remove(0) }
+        c.shelf.push(Shelved { doc: c.scene_doc, pass: c.scene_pass, key: c.scene_key, scene: .Some(move sc) })
+    }
+    let i = c.shelf.find_index({ s => s.doc == doc }) ?? return
+    c.scene_pass = c.shelf[i].pass
+    c.scene_key = c.shelf[i].key
+    std.mem.swap(mut c.cached_scene, mut c.shelf[i].scene)
+    let _ = try c.shelf.remove(i)
+}

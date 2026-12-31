@@ -1,0 +1,25 @@
+namespace web
+
+test "removed nodes are watched until their observer has heard, and only those watched on their own after that" {
+    let p = Page.open(net.Handle.offline()?, PageOptions { scripts:true, visuals:false })
+    defer p.close()
+    let _ = p.set_content("""
+        <!doctype html><body><div id=box></div><script>
+        const box=document.getElementById('box'),kids=[],log=[]
+        for(let i=0;i<40;i++){const e=document.createElement('p');e.append(document.createElement('b'));box.append(e);kids.push(e)}
+        const all=new MutationObserver(l=>{for(const r of l)log.push(r.type)})
+        const one=new MutationObserver(l=>{for(const r of l)log.push('one '+r.type)})
+        all.observe(box,{subtree:true,childList:true,attributes:true})
+        one.observe(kids[7],{attributes:true})
+        for(const e of kids)e.remove()
+        kids[3].firstChild.id='a'
+        setTimeout(()=>{
+          log.push('later');kids[3].firstChild.id='b';kids[7].id='c'
+          setTimeout(()=>{one.disconnect();kids[7].id='d';setTimeout(()=>{document.title=log.slice(39).join(',')},0)},0)
+        },0)
+        </script>
+        """.trim_view(),"https://example.test/")
+    p.wait(.Load, 2000)?
+    let _ = p.evaluate("new Promise(r=>setTimeout(r,100))")?
+    assert p.evaluate("document.title")? == "\"childList,attributes,later,one attributes\""
+}

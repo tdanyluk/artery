@@ -442,7 +442,7 @@ test "the letter at a position in text that isn't all valid" {
     assert letter_at(b, 10) == 0xFFFD && letter_at(b, 11) == 0xFFFD && letter_at(b, 12) == 32
 }
 
-test "scene cache key invalidates on viewport, motion, scroll, and awake changes" {
+test "scene cache key invalidates on viewport, scroll, and awake changes" {
     let pg = page(80.0, 60.0)
     let b = add_box(mut pg, 1, "div", rect(4.0, 4.0, 20.0, 20.0), rgb(200, 30, 40))
     // Synthetic doc.version == 0 never caches.
@@ -463,10 +463,9 @@ test "scene cache key invalidates on viewport, motion, scroll, and awake changes
     pg.t.all_awake = false
     let k_awake = scene_cache_key(pg.t, pg.d, pg.s)
     assert k_awake != 0 && k_awake != k_scroll
-    // Active motion disables scene caching.
+    // A style with a transition alone does not: what moves raises the style pass.
     pg.s.motion = 1
-    assert scene_cache_key(pg.t, pg.d, pg.s) == 0
-    pg.s.motion = 0
+    assert scene_cache_key(pg.t, pg.d, pg.s) == k_awake
 
     // Reusing cached Scene across two renders produces identical pixels once armed via scene_for.
     let cache = Cache.new()

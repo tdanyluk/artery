@@ -20,6 +20,8 @@ pub struct Cache {
     priv scene_pass: u64 = 0
     /// Only callers that invalidate via `scene_for` / `forget_scene` opt into Scene reuse.
     priv scene_armed: bool = false
+    /// Of the other documents: scene_shelf.blood.
+    priv shelf: Vec<Shelved> = []
     pub again: Again = Again {}
 }
 
@@ -28,6 +30,7 @@ pub fn Cache.new() -> Cache { Cache { glyphs: new_glyphs(), decoded: Map.new() }
 /// Layout can change without a new document version, as when an image or font arrives.
 pub fn Cache.forget_scene(mut c: Cache) {
     c.cached_scene = .None
+    c.shelf.clear()
     c.scene_armed = false
 }
 
@@ -35,7 +38,8 @@ pub fn Cache.forget_scene(mut c: Cache) {
 /// Opts `c` into Scene reuse; direct `render_with` callers without layout/style
 /// invalidation leave the cache unarmed and rebuild the Scene on each call.
 pub fn Cache.scene_for(mut c: Cache, doc: u32, style_pass: u64) {
-    if c.scene_doc != doc || c.scene_pass != style_pass { c.cached_scene = .None }
+    if c.scene_doc != doc { c.take_from_shelf(doc) }
+    if c.scene_pass != style_pass { c.cached_scene = .None }
     c.scene_doc = doc
     c.scene_pass = style_pass
     c.scene_armed = true
@@ -80,9 +84,9 @@ pub fn render_with(mut cache: Cache, tree: layout.Tree, doc: dom.Document, style
 }
 
 /// Fast invariant fingerprint for reusing `Scene` across top-level scroll frames.
-/// Returns `0` when caching is unsafe (synthetic fixtures with `doc.version == 0` or active animations).
+/// Returns `0` when caching is unsafe (synthetic fixtures with `doc.version == 0`). Animations raise the style pass.
 priv fn scene_cache_key(tree: layout.Tree, doc: dom.Document, styles: css.Styles) -> u64 {
-    if doc.version == 0 || styles.motion != 0 { return 0 }
+    if doc.version == 0 { return 0 }
     let h: u64 = 0x9E37_79B9_7F4A_7C15
     h = (h ^ doc.version).wrapping_mul(0xBF58_476D_1CE4_E5B9)
     h = (h ^ doc.root.ix.to_u64()).wrapping_mul(0xBF58_476D_1CE4_E5B9)

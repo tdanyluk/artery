@@ -85,7 +85,7 @@ pub fn MutationObserver_disconnect(mut rt: js.Runtime, this: Handle) {
     let gone: Vec<base.NodeId> = []
     for w in rt.host.dom.watched { if w.observer == this { gone.push(w.on) } }
     rt.host.dom.watched.retain { w => w.observer != this }
-    for n in gone { unflag(mut rt.host, n) }
+    unflag_all(mut rt.host, gone)
     if rt.host.dom.watched.is_empty() { rt.host.view.scripts.watch_parser = false }
     let _ = std.mem.take(mut rt.host.slots.mutation_observer.at[this.ix].queue)
     if rt.host.slots.mutation_observer.at[this.ix].root is .Some(r) {
@@ -240,7 +240,7 @@ priv fn notify_observers(mut rt: js.Runtime) {
         for w in rt.host.dom.watched { if w.observer == o && w.source.is_some() { ended.push(w.on) } }
         if !ended.is_empty() {
             rt.host.dom.watched.retain { w => !(w.observer == o && w.source.is_some()) }
-            for n in ended { unflag(mut rt.host, n) }
+            unflag_all(mut rt.host, ended)
         }
         if records.is_empty() { continue }
         let items: Vec<js.Value> = Vec.with_capacity(records.len())
