@@ -161,7 +161,7 @@ pub fn draw_scrollbar(a: App, mut v: ui.View<Msg>, size: ui.Size) {
     let wide = THIN + (THICK - THIN) * b.grow
     if b.grow > 0.0 { draw_strip(mut v, "track", size, size.w - REACH, 0.0, REACH, size.h, 0.0, grey(0.16 * b.grow * b.shade)) }
     let strength: f32 = if b.grab.is_some() { 0.95 } else { 0.55 + 0.2 * b.grow }
-    draw_strip(mut v, "handle", size, size.w - wide - EDGE + b.grow, h.top, wide, h.len, wide / 2.0, grey(strength * b.shade))
+    draw_strip(mut v, "handle", size, size.w - wide - EDGE + b.grow, h.top * a.enlarged(), wide, h.len * a.enlarged(), wide / 2.0, grey(strength * b.shade))
 }
 
 fn draw_strip(mut v: ui.View<Msg>, key: str, size: ui.Size, x: f32, y: f32, w: f32, h: f32, radius: f32, color: ui.Color) {

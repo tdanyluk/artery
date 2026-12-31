@@ -1,0 +1,113 @@
+/// When something goes wrong: a page that can't be opened says why in plain words, and an engine that ends is
+/// started again with the tabs that were open.
+namespace artery
+
+/// What stands in the place of the page.
+pub struct Trouble { title: str, why: str, code: str = "", button: str = "Try again" }
+
+/// More ends than this within `ENDS_MS`, and starting the engine again waits for a click.
+const MOST_ENDS: u64 = 3
+const ENDS_MS: u64 = 60_000
+
+/// What an error of the engine means. `None`: nothing went wrong, something else was opened instead.
+pub fn explain(code: str, site: str) -> Option<Trouble> {
+    if code.contains("ERR_ABORTED") { return .None }
+    let (title, why) = if code.contains("NAME_NOT_RESOLVED") { ("There is no site called $site", "Check the address for mistakes. If it is right, check your internet connection.") }
+        else if code.contains("INTERNET_DISCONNECTED") || code.contains("ERR_NETWORK") { ("You are not connected to the internet", "Check the cable or the wireless network.") }
+        else if code.contains("REFUSED") { ("$site doesn't answer", "The computer is there, but it takes no visitors for this address.") }
+        else if code.contains("TIMED_OUT") || code.contains("UNREACHABLE") { ("$site takes too long to answer", "It may be busy or switched off. Try again in a moment.") }
+        else if code.contains("CERT") { ("$site can't prove that it is $site", "Someone may be listening in, or the site let its certificate run out. The page stays closed to be safe.") }
+        else if code.contains("SSL") { ("No safe connection to $site", "The site and Artery don't agree on how to encrypt.") }
+        else if code.contains("REDIRECTS") { ("$site sends you round in circles", "Every page of it leads to another one. Its cookies may be out of date.") }
+        else if code.contains("RESET") || code.contains("CLOSED") || code.contains("EMPTY") || code.contains("CONNECTION_ABORTED") { ("$site ended the connection", "Try again in a moment.") }
+        else if code.contains("INVALID_URL") || code.contains("UNSAFE_PORT") { ("This address can't be opened", "Check it for mistakes.") }
+        else if code.contains("BLOCKED") { ("This page was blocked", "A setting or the site itself doesn't allow it.") }
+        else { ("This page can't be opened", "Try again in a moment.") }
+    .Some(Trouble { title, why, code: code.clone() })
+}
+
+/// The page of the current tab didn't open.
+pub fn App.not_opened(mut a: App, code: str) {
+    a.p.loading = false
+    let site = site_name(a.p.url)
+    let t = move explain(code, site) ?? { a.p.status = "Stopped"; return }
+    a.p.status = t.title.clone()
+    a.p.trouble = .Some(move t)
+}
+
+pub fn App.page_crashed(mut a: App) {
+    a.p.loading = false
+    a.p.status = "This page crashed"
+    a.p.gone = true
+    a.p.trouble = .Some(Trouble { title: "This page crashed", why: "The other tabs are fine.", button: "Open it again" })
+}
+
+pub fn App.try_again(mut a: App) {
+    a.p.trouble = .None
+    if a.stopped { a.stopped = false; a.start_engine = true; a.ends_ms.clear(); a.p.status = "Starting the engine..."; return }
+    if a.p.gone { a.renew(); a.want_page(); return }
+    let url = a.p.url.clone()
+    if !url.is_empty() { a.navigate(url) }
+}
+
+/// The current tab's page is gone: forget it, but not its address.
+fn App.renew(mut a: App) {
+    a.end_media_of_page()
+    let url = a.p.url.clone()
+    let title = a.p.title.clone()
+    let packed = std.mem.replace(mut a.p.packed, "")
+    a.p = Tab { url: url.clone(), title, first_url: url, packed, packed_y: a.p.packed_y, zoom: a.p.zoom, status: a.p.status.clone() }
+    a.new_page()
+}
+
+/// Players that belonged to the page.
+fn App.end_media_of_page(mut a: App) {
+    let session = a.p.session.clone()
+    a.media.retain { x => x.session != session }
+}
+
+/// Ask for the current tab's page if it has none. Hidden tabs wait until someone looks.
+pub fn App.want_page(mut a: App) {
+    if !a.connected || a.p.create_id != 0 || !a.p.target.is_empty() { return }
+    if !a.p.first_url.is_empty() { a.load_begins(); a.p.loading = true }
+    a.create_page()
+}
+
+/// The engine ended: every tab forgets its page. True when it is to be started again at once.
+pub fn App.engine_ended(mut a: App) {
+    a.connected = false
+    a.outbox.clear()
+    let front = a.front
+    for i in 0..a.tabs.len() { a.enter(i); a.renew() }
+    a.enter(front)
+    a.buttons = 0u32
+    let now = a.now_ms
+    a.ends_ms.retain { x => now < x + ENDS_MS }
+    a.ends_ms.push(now)
+    if a.ends_ms.len() <= MOST_ENDS { a.start_engine = true; a.p.status = "The engine stopped. Starting it again..."; return }
+    a.engine_missing("The engine stopped several times in a row.")
+}
+
+/// There is no engine, and only a click brings one.
+pub fn App.engine_missing(mut a: App, why: str) {
+    a.stopped = true
+    a.p.loading = false
+    a.p.status = "The engine isn't running"
+    a.p.trouble = .Some(Trouble { title: "The engine isn't running", why: why.clone(), button: "Start it again" })
+}
+
+pub fn draw_trouble(t: Trouble, mut v: ui.View<Msg>, h: f32) {
+    let page = v.style(ui.Style { bg: .Some(rgb(C_FIELD)), clip_children: true })
+    let big = v.style(ui.Style { color: .Some(rgb(C_TEXT)), font: ui.Font.sized(20.0, 0u8) })
+    let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+    let faint = v.style(ui.Style { color: .Some(rgb(0x5A6070)) })
+    let style = card(mut v)
+    v.col("trouble", ui.Box { w: .Fill, h: .Fixed(h), gap: 14.0, align: .Center, justify: .Center, style: page }) { mut v =>
+        v.canvas("icon", ui.Size { w: 56.0, h: 56.0 }) { mut c, _ => draw_badge(mut c, 56.0, C_FIELD) }
+        v.label_styled(short(t.title, 70), big)
+        v.label_styled(t.why, dim)
+        v.row("again", ui.Box { w: .Hug, h: .Fixed(40.0), align: .Center, justify: .Center, style }) { mut v => v.label(t.button) }
+        v.on_click(.TryAgain)
+        if !t.code.is_empty() { v.label_styled(t.code, faint) }
+    }
+}

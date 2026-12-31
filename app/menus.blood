@@ -36,8 +36,8 @@ const SELECT_ALL: str = "(() => { const e = document.activeElement; if (e && e.s
 pub fn App.ask_menu(mut a: App, x: f32, y: f32) {
     let session = a.p.session.clone()
     if session.is_empty() { return }
-    a.menu_x = x
-    a.menu_y = y + a.top_h()
+    a.menu_x = x * a.enlarged()
+    a.menu_y = y * a.enlarged() + a.top_h()
     let source = LOOK.replace("(X, Y)", "($x, ${a.engine_y(y)})")
     a.command(ID_MENU, session, "Runtime.evaluate", "{\"expression\":${std.json.encode(source)},\"returnByValue\":true,\"awaitPromise\":true}")
 }
@@ -70,7 +70,7 @@ pub fn App.menu_came(mut a: App, r: std.json.Value) {
 
 pub fn App.tab_menu(mut a: App, i: u64) {
     let n = a.tabs.len()
-    let wide = std.f32.min(210.0, (a.page_w - 46.0) / n.to_f32() - 2.0)
+    let wide = std.f32.min(210.0, (a.view_w - 46.0) / n.to_f32() - 2.0)
     a.menu = .Some(Menu { x: 14.0 + i.to_f32() * (wide + 2.0), y: TABS_H - 2.0, tab: i, items: [
         Item { name: "Close tab", act: .CloseTab }
         Item { name: "Close other tabs", act: .CloseOthers, on: n > 1 }

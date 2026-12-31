@@ -41,6 +41,10 @@ pub struct Tab {
     frame_no: u64 = 0
     /// A whole one has been asked for.
     frame_lost: bool = false
+    /// What is shown instead of the page, and whether the engine has lost it: trouble.blood.
+    trouble: Option<Trouble> = .None
+    gone: bool = false
+    zoom: f32 = 1.0
     scroll: Scroll = Scroll {}
     pace: Pace = Pace {}
     work: Work = Work {}
@@ -100,6 +104,7 @@ pub fn App.show_tab(mut a: App, i: u64) {
     a.new_page()
     a.buttons = 0u32
     a.unpack()
+    a.want_page()
     a.rest(false)
     a.start_pictures()
     a.redraw = true

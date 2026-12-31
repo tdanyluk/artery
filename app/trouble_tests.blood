@@ -1,0 +1,58 @@
+/// Unit tests of what happens when things go wrong, and of zoom.
+namespace artery
+
+test "errors are explained, and a page that made way for another is none" {
+    let t = explain("net::ERR_NAME_NOT_RESOLVED", "exmaple.com") ?? Trouble { title: "", why: "" }
+    assert t.title == "There is no site called exmaple.com" && t.code.contains("NAME")
+    assert explain("net::ERR_ABORTED", "a.com").is_none()
+    assert explain("net::ERR_SOMETHING", "a.com").is_some()
+}
+
+test "a page that doesn't open shows why until the next try" {
+    let a = ready()
+    a.p.url = "https://a.com/"
+    a.not_opened("net::ERR_CONNECTION_REFUSED")
+    assert a.p.trouble.is_some() && !a.p.loading
+    a.reload()
+    assert a.p.trouble.is_none() && a.p.loading && a.outbox[a.outbox.len() - 1].contains("Page.navigate")
+}
+
+test "when the engine ends, the tab on screen opens again and the others when they are looked at" {
+    let a = ready()
+    a.p.url = "https://a.com/"
+    a.tabs.push(Tab { url: "https://b.com/", title: "B", target: "T2", session: "S2" })
+    a.engine_ended()
+    assert a.start_engine && a.p.session.is_empty() && a.tabs[1].target.is_empty() && a.tabs[1].title == "B"
+    a.want_page()
+    assert a.outbox.is_empty()
+    a.connected = true
+    a.want_page()
+    assert a.outbox.len() == 1 && a.outbox[0].contains("createTarget") && a.p.first_url == "https://a.com/"
+    a.outbox.clear()
+    a.show_tab(1)
+    assert a.p.create_id != 0 && a.p.first_url == "https://b.com/"
+}
+
+test "an engine that keeps ending waits for a click" {
+    let a = ready()
+    for _ in 0..4 { a.start_engine = false; a.engine_ended() }
+    assert !a.start_engine && a.stopped && a.p.trouble.is_some()
+    a.try_again()
+    assert a.start_engine && !a.stopped && a.p.trouble.is_none()
+}
+
+test "zoom gives the page fewer pixels at a larger scale, and the mouse follows" {
+    assert zoom_step(1.0, true) == 1.1 && zoom_step(1.0, false) == 0.9 && zoom_step(3.0, true) == 3.0 && zoom_step(0.5, false) == 0.5
+    let (w, h, s) = page_size(1201.0, 700.0, 1.5, 1.5)
+    assert w == 801.0 && (w * s - 1801.5).abs() < 0.01 && (h * s - 1050.0).abs() < 0.01
+    let a = ready()
+    a.fit(1200.0, 700.0, 1.0)
+    a.zoom(1)
+    a.fit(1200.0, 700.0, 1.0)
+    assert a.page_w == 1091.0
+    let e = a.on_page(event(.Move, ui.Mods {}))
+    assert (e.x * a.enlarged() - 10.0).abs() < 0.001
+    a.zoom(0)
+    a.fit(1200.0, 700.0, 1.0)
+    assert a.page_w == 1200.0 && a.enlarged() == 1.0
+}

@@ -40,6 +40,13 @@ pub struct App {
     turns: u64 = 0
     /// The last tab was closed.
     quit: bool = false
+    /// The engine answers. It is to be started, or it waits for a click: trouble.blood. When it ended lately.
+    connected: bool = false
+    start_engine: bool = false
+    stopped: bool = false
+    ends_ms: Vec<u64> = []
+    /// The width of the place for the page in the window. `page_w` is what the page has of it: zoom.blood.
+    view_w: f32 = 0.0
     settings: Settings = Settings {}
     changes: Vec<Change> = []
     /// The settings are on screen in place of the page.
@@ -110,7 +117,8 @@ pub fn App.navigate(mut a: App, url: str) {
     a.load_begins()
     a.p.loading = true
     a.p.status = "Loading $url"
-    if a.p.session.is_empty() { a.p.first_url = url.clone(); return }
+    if a.p.gone { a.renew() }
+    if a.p.session.is_empty() { a.p.first_url = url.clone(); if a.at < a.tabs.len() { a.want_page() }; return }
     let session = a.p.session.clone()
     a.command(ID_NAVIGATE, session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")
 }
@@ -178,6 +186,7 @@ pub fn App.go_history(mut a: App, step: i64) {
 
 pub fn App.reload(mut a: App) {
     if a.p.url.is_empty() { return }
+    if a.p.trouble.is_some() { a.try_again(); return }
     a.load_begins()
     a.p.loading = true
     a.page_command("Page.reload", "{}")

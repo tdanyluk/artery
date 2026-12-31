@@ -70,7 +70,7 @@ fn App.reply(mut a: App, id: u64, v: std.json.Value) {
     if v.get_view("error") is .Some(err) {
         if id == ID_SCROLL { a.scroll_answer(0.0, 0.0) }
         if id == ID_STRIP { a.p.scroll.strip = -1 }
-        if id == ID_NAVIGATE { a.p.loading = false; a.p.status = field_str(err, "message") }
+        if id == ID_NAVIGATE { let why = field_str(err, "message"); a.not_opened(why) }
         return
     }
     if v.get_view("result") is .Some(r) { a.answer(id, r) }
@@ -81,7 +81,7 @@ fn App.answer(mut a: App, id: u64, r: std.json.Value) {
         ID_HISTORY => a.history_came(r)
         ID_NAVIGATE => {
             let why = field_str(r, "errorText")
-            if !why.is_empty() { a.p.loading = false; a.p.status = "Could not open ${a.p.url}: $why" }
+            if !why.is_empty() { a.not_opened(why) }
         }
         ID_COPY => {
             if r.get_view("result") is .Some(x) {
@@ -190,8 +190,12 @@ fn App.event(mut a: App, method: str, session: str, p: std.json.Value) {
             if a.find_tab({ t => t.target == id }) is .Some(i) { a.close_tab(i, false) }
         }
         "Target.targetCrashed" | "Inspector.targetCrashed" => {
-            a.p.loading = false
-            a.p.status = "This page crashed. Press Reload or open another address."
+            let id = field_str(p, "targetId")
+            let front = a.front
+            let i = if id.is_empty() { a.at } else { a.find_tab({ t => t.target == id }) ?? return }
+            a.enter(i)
+            a.page_crashed()
+            a.enter(front)
         }
         _ => {}
     }

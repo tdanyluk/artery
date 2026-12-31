@@ -20,7 +20,7 @@ pub struct Tasks { open: bool = false, looked_ms: u64 = 0, cores: f64 = 1.0, use
 /// what its scripts keep, and `seconds` how long the page itself was busy.
 pub struct Work { pid: u64 = 0, mb: f64 = 0.0, seconds: f64 = 0.0, percent: f64 = 0.0, told_ms: u64 = 0, began_ms: u64 = 0, took_ms: u64 = 0 }
 
-pub fn App.load_begins(mut a: App) { a.p.work.began_ms = a.now_ms; a.p.work.took_ms = 0 }
+pub fn App.load_begins(mut a: App) { a.p.work.began_ms = a.now_ms; a.p.work.took_ms = 0; a.p.trouble = .None }
 pub fn App.load_ended(mut a: App) { if a.p.work.began_ms > 0 { a.p.work.took_ms = std.num.max(1, a.now_ms - a.p.work.began_ms) } }
 
 /// The share of the whole processor that `seconds` more in `ms` are.

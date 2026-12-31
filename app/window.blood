@@ -35,6 +35,8 @@ pub enum Msg {
     CloseMenu
     FocusAddress
     Page { event: ui.InputEvent }
+    TryAgain
+    Zoom { by: i32 }
 }
 
 fn in_main(name: str) -> ui.Id { ui.key("root").child("main").child(name) }
@@ -90,6 +92,7 @@ fn draw_bar(a: App, mut v: ui.View<Msg>) {
 fn draw_middle(a: App, mut v: ui.View<Msg>, h: f32) {
     if a.tasks.open { draw_tasks(a, mut v, h); return }
     if a.panel { draw_settings(a, mut v, h); return }
+    if a.p.trouble is .Some(t) { draw_trouble(t, mut v, h); return }
     if a.image.is_none() || a.p.scroll.pieces.is_empty() || a.p.url.is_empty() { draw_start(a, mut v, h); return }
     let w = v.vp().w
     v.stack("view", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
@@ -120,6 +123,10 @@ fn bind_keys(mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'd' }, ui.Mods { cmd: true }, .ToggleMark)
     v.key(.Char { ch: 't' }, ui.Mods { cmd: true }, .NewTab)
     v.key(.Char { ch: 'w' }, ui.Mods { cmd: true }, .CloseThis)
+    v.key(.Char { ch: '+' }, ui.Mods { cmd: true }, .Zoom { by: 1 })
+    v.key(.Char { ch: '=' }, ui.Mods { cmd: true }, .Zoom { by: 1 })
+    v.key(.Char { ch: '-' }, ui.Mods { cmd: true }, .Zoom { by: -1 })
+    v.key(.Char { ch: '0' }, ui.Mods { cmd: true }, .Zoom { by: 0 })
     v.key(.Tab, ui.Mods { cmd: true }, .NextTab)
     v.key(.Tab, ui.Mods { cmd: true, shift: true }, .PrevTab)
     v.key(.Left, ui.Mods { opt: true }, .Back)
@@ -154,6 +161,8 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .CloseThis => { let i = a.front; a.close_tab(i, true) }
         .FocusAddress => { cmds.focus(address_id()) }
         .Page { event } => a.page_input(event)
+        .TryAgain => a.try_again()
+        .Zoom { by } => a.zoom(by)
         .Rename { i } => { a.rename(i); cmds.focus(name_field(i)) }
         other => a.on_choice(move other)
     }
@@ -187,7 +196,7 @@ fn App.on_choice(mut a: App, move msg: Msg) {
 /// Changes whenever something in the window has to be drawn again, apart from the page itself.
 pub fn App.looks(a: App) -> str {
     let s = a.settings
-    let page = "${a.p.loading}|${a.p.status}|${a.p.url}|${a.p.title}|${a.p.history_at}/${a.p.history_len}|${a.front}/${a.tabs.len()}"
+    let page = "${a.p.loading}|${a.p.status}|${a.p.url}|${a.p.title}|${a.p.history_at}/${a.p.history_len}|${a.front}/${a.tabs.len()}|${a.p.trouble.is_some()}"
     let typed = "${a.address.rev}:${a.address.selection.anchor}:${a.address.selection.caret}|${a.name.rev}:${a.name.selection.anchor}:${a.name.selection.caret}|${a.home.rev}:${a.home.selection.anchor}:${a.home.selection.caret}"
     let open = "${a.panel}${a.tasks.open}${a.favorites}${a.menu.is_some()}${a.renaming.is_some()}|${a.turned}|${a.bar_looks()}"
     "$page|$typed|$open|${s.home}|${s.marks.len()}|${s.aws}${s.as_chrome}${s.photos}${s.audio}${s.video}"

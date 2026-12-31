@@ -80,7 +80,7 @@ fn App.press(mut a: App, key: str, code: str, vk: u32, text: str, mods: u32) {
 /// Keys the window keeps for itself even when the page has the keyboard.
 pub fn is_window_key(k: ui.KeyIn, m: ui.Mods) -> bool {
     match k {
-        .Char { ch } => m.cmd && (ch == 'l' || ch == 'r' || ch == 't' || ch == 'w' || ch == 'd')
+        .Char { ch } => m.cmd && (ch == '+' || ch == '=' || ch == '-' || ch == '0' || ch == 'l' || ch == 'r' || ch == 't' || ch == 'w' || ch == 'd')
         .Tab => m.cmd
         .Left | .Right => m.opt
         .F { n } => n == 5
@@ -88,7 +88,8 @@ pub fn is_window_key(k: ui.KeyIn, m: ui.Mods) -> bool {
     }
 }
 
-pub fn App.page_input(mut a: App, e: ui.InputEvent) {
+pub fn App.page_input(mut a: App, given: ui.InputEvent) {
+    let e = a.on_page(given)
     if a.bar_input(e) { return }
     match e.kind {
         .Down { button, clicks } => {
@@ -111,6 +112,7 @@ pub fn App.page_input(mut a: App, e: ui.InputEvent) {
             a.move_y = e.y
             a.move_mods = modifier_bits(e.mods)
         }
+        .Wheel { dy, .. } if e.mods.cmd => a.zoom(if dy > 0.0 { 1 } else { -1 })
         .Wheel { dx, dy, .. } => a.wheel(e.x, e.y, dx, dy, modifier_bits(e.mods))
         .Text { text } => a.type_text(text)
         .Key { key, .. } => a.key_down(key, e.mods)

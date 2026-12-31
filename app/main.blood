@@ -141,19 +141,19 @@ fn tend(mut a: App, mut link: Link, move conn: Option<http.WsConn>) -> Option<ht
         if exchange(mut a, mut live, 4 * MS) { return .Some(move live) }
         http.WsConn.abort(move live)
         link.lost = true
-        a.p.loading = false
-        a.p.status = "The engine stopped. Close and reopen Artery."
+        a.engine_ended()
         return .None
     }
     if link.lost { return .None }
     let fresh = connect(link.port, link.token) catch {
         _ => {
-            if std.sys.Clock.now() > link.give_up { link.lost = true; a.p.status = "The engine did not answer." }
+            if std.sys.Clock.now() > link.give_up { link.lost = true; a.engine_missing("It was started but doesn't answer.") }
             return .None
         }
     }
     a.command(100, "", "Target.setDiscoverTargets", "{\"discover\":true}")
-    a.create_page()
+    a.connected = true
+    a.want_page()
     .Some(move fresh)
 }
 
@@ -176,7 +176,7 @@ fn fit_window(mut a: App, w: ui.Scene<Msg>, sh: ui.Window) needs { ui.WindowHost
 
     let vp = w.vp()
     let scale = (sh.window_display() ?? ui.DisplayMetrics.zero()).scale * sh.ui_scale()
-    a.resize(vp.w, vp.h - a.top_h() - STATUS_H, if scale > 0.0 { scale } else { 1.0 })
+    a.fit(vp.w, vp.h - a.top_h() - STATUS_H, if scale > 0.0 { scale } else { 1.0 })
 }
 
 fn tend_clipboard(mut a: App, mut sh: ui.Window) needs { ui.WindowHost } {
@@ -194,9 +194,16 @@ fn launch(mut a: App) -> (Link, Option<std.sys.IoChild>) needs { std.sys.Host } 
     let token = random_token() catch { _ => "" }
     let port = free_port() catch { _ => 0u16 }
     let child: Option<std.sys.IoChild> = if token.is_empty() || port == 0 { .None } else { try { .Some(start_engine(exe, port, token, a.settings.aws)?) } catch { _ => .None } }
-    if child.is_none() { a.p.status = "Could not start the engine at $exe" }
+    if child.is_none() { a.engine_missing("It couldn't be started. It belongs here: $exe") }
     let link = Link { port, token, lost: child.is_none(), give_up: std.sys.Clock.now() + 20_000 * MS }
     (move link, move child)
+}
+
+/// The engine ended: start a new one in its place.
+fn launch_again(mut a: App, mut link: Link, mut child: Option<std.sys.IoChild>) needs { std.sys.Host } {
+    let (l, c) = move launch(mut a)
+    link = move l
+    if move std.mem.replace(mut child, move c) is .Some(old) { std.sys.IoChild.abort(move old) }
 }
 
 /// What the window showed last, and when.
@@ -246,6 +253,7 @@ fn run(first: str) -> u8 needs { std.sys.Threads, Caption, Processes, Media, Fee
         fit_window(mut a, w, sh)
 
         a.pump(std.sys.Clock.now() / MS)
+        if std.mem.replace(mut a.start_engine, false) { launch_again(mut a, mut link, mut child) }
         conn = tend(mut a, mut link, move conn)
         let played = a.tend_media()
         a.tend_bar()

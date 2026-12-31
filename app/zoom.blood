@@ -1,0 +1,46 @@
+/// Zoom. The engine gets a smaller page at a larger scale, so everything on it is drawn sharp.
+namespace artery
+
+const STEPS: [f32; 13] = [0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
+
+/// The next larger or smaller step from `now`.
+pub fn zoom_step(now: f32, up: bool) -> f32 {
+    if up { for z in STEPS { if z > now + 0.01 { return z } }; return 3.0 }
+    let best: f32 = 0.5
+    for z in STEPS { if z < now - 0.01 { best = z } }
+    best
+}
+
+/// 0 back to normal, 1 larger, -1 smaller. The next picture shows it.
+pub fn App.zoom(mut a: App, by: i32) {
+    a.p.zoom = if by == 0 { 1.0 } else { zoom_step(a.p.zoom, by > 0) }
+    a.p.status = "${(a.p.zoom * 100.0).round().to_i64()}% zoom"
+}
+
+/// The place in the window has `w` by `h`: how large the page in it is, in its own pixels, and their scale.
+/// The width is a whole number, as pages need it, so the scale makes up for the rest.
+pub fn page_size(w: f32, h: f32, scale: f32, zoom: f32) -> (f32, f32, f32) {
+    if zoom == 1.0 { return (w, h, scale) }
+    let wide = std.f32.max(1.0, (w / zoom).round())
+    let real = w / wide
+    (wide, h / real, scale * real)
+}
+
+/// Follow the size of the place for the page.
+pub fn App.fit(mut a: App, w: f32, h: f32, scale: f32) {
+    let (pw, ph, s) = page_size(w, h, scale, a.p.zoom)
+    a.view_w = w
+    a.resize(pw, ph, s)
+}
+
+/// How many pixels of the window one of the page takes.
+pub fn App.enlarged(a: App) -> f32 { if a.page_w < 1.0 || a.view_w < 1.0 { 1.0 } else { a.view_w / a.page_w } }
+
+/// The mouse as the page sees it.
+pub fn App.on_page(a: App, e: ui.InputEvent) -> ui.InputEvent {
+    let out = e.clone()
+    let k = a.enlarged()
+    out.x = e.x / k
+    out.y = e.y / k
+    out
+}
