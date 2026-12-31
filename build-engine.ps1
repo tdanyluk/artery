@@ -65,7 +65,7 @@ Set-Location "$PSScriptRoot\engine"
 # After a change at the very bottom one core checks nearly everything again, for over half an hour. From nothing all cores do it.
 if ($Db -and !$Attach -and (Test-Path $Db) -and (Test-Path out/blood-browser.exe)) {
   $built = (Get-Item out/blood-browser.exe).LastWriteTime
-  $deep = @(Get-ChildItem pkg/awstls, pkg/netio, pkg/net, pkg/tls12, pkg/base -Recurse -Filter *.blood | Where-Object { $_.LastWriteTime -gt $built })
+  $deep = @(Get-ChildItem pkg/awstls, pkg/netio, pkg/net, pkg/tls12, pkg/base, pkg/css, pkg/engine/js -Recurse -Filter *.blood | Where-Object { $_.LastWriteTime -gt $built })
   if ($deep) {
     "Starting from nothing, because $($deep.Count) files changed that nearly everything is built on, such as $($deep[0].Name)."
     Remove-Item "$Db-old" -Recurse -Force -ErrorAction SilentlyContinue
