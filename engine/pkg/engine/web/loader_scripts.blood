@@ -233,9 +233,9 @@ priv fn script_tasks(mut p: Page) -> bool {
     let stop = p.host.documents().saturating_add(MAX_FRAME_DEPTH)
     while doc < p.host.documents() && doc < stop {
         if p.host.documents() >= p.host.sweep_at { sweep_documents(mut p) }
-        p.host.enter(doc)
         doc += 1
-        if p.host.view.retired || p.host.view.phase is .Failed | .Requested | .Empty { continue }
+        if p.host.at_rest(doc - 1) { continue }
+        p.host.enter(doc - 1)
         if run_script_urls(mut p) { changed = true }
         if due_scripts(mut p) { changed = true }
         if !p.host.unsettled && p.host.view.scripts.realm != NO_SLOT && resource_ready(p.host) {

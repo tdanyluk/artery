@@ -1,0 +1,35 @@
+namespace js
+
+/// Both ways give the same order for every two of the words.
+priv fn same_order(tag: str, extra: str) fails { std.sys.IoError } {
+    let rt = Runtime.new()?
+    defer rt.close()
+    let words = ["", " ", "a", "A", "aa", "Aachen", "ab", "\u{e1}b", "\u{c1}B", "\u{e4}pfel", "Apfel", "\u{df}", "ss", "\u{e6}on", "ch", "cz", "Cz", "z\u{e9}ro", "zero", "Zero", "a-b", "a b", "a1", "a10", "a9", "\u{f1}u", "nu", "\u{151}z", "oz", "i", "I", "x\u{1}y", "\u{ad}xy", "T\u{fc}r", "Tur"]
+    let c = IC { id: ic_id(tag) }
+    for x in "usage:sort sensitivity:variant ignorePunctuation:false collation:default numeric:false caseFirst:false $extra".split(" ") {
+        let pair = x.split(":")
+        if pair.len() == 2 { c.data.insert(pair[0].clone(), pair[1].clone()) }
+    }
+    let packed = ic_pack(c)
+    for a in words {
+        for b in words {
+            let x = rt.str(a)
+            let y = rt.str(b)
+            let quick = compare_with(mut rt, packed, x, y) catch { _ => UNDEFINED }
+            let slow = ic_compare(mut rt, c, x, y) catch { _ => UNDEFINED }
+            assert quick == slow && !slow.is_undefined()
+        }
+    }
+}
+
+test "quick comparing gives the order of the long way" {
+    for tag in ["en", "hu", "de", "da", "cs", "sv", "tr", "es"] { same_order(tag, "")? }
+    for extra in ["sensitivity:base", "sensitivity:accent", "sensitivity:case", "numeric:true", "caseFirst:upper", "ignorePunctuation:true", "collation:phonebk"] { same_order("de", extra)? }
+}
+
+test "names are sorted in the language of the page and in one that is named" {
+    verify_script("['b','\u{e1}','a','B','A'].sort((x,y)=>x.localeCompare(y)).join('')","aA\u{e1}bB")?
+    verify_script("['z','\u{e4}'].sort((x,y)=>x.localeCompare(y,'sv')).join('')+['z','\u{e4}'].sort((x,y)=>x.localeCompare(y,'de')).join('')","z\u{e4}\u{e4}z")?
+    verify_script("['a10','a9'].sort(new Intl.Collator('en',{numeric:true}).compare).join()+['a10','a9'].sort(new Intl.Collator('en').compare).join()","a9,a10a10,a9")?
+    verify_script("try { 'a'.localeCompare('b','not a tag') } catch (e) { e.name }","RangeError")?
+}

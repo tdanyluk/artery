@@ -168,7 +168,7 @@ priv fn solve_requested(mut h:Host,reason:str,target:base.NodeId,clean:bool) -> 
     if !h.view.layout_dirty { return true }
     let absent = target.is_some() && h.o.layout_mode is .Demand | .Batch && no_box(h,target)
     if absent && !h.o.check_layout { return false }
-    h.paint_cache.forget_scene()
+    h.paint_cache.forget_scene_of(h.at)
     if h.view.inline_reads.candidate != layout.NONE { h.view.inline_reads = InlineReads {} }
     h.fonts_ready()
     register_faces(mut h)
@@ -655,6 +655,7 @@ priv fn paint_frames(mut h: Host, clip: base.Rect) {
     }
     let me = h.at
     for i in 0..todo.len() {
+        let old = h.view.frame_pictures.lookup(todo[i].0)
         h.enter(todo[i].1)
         let sad = shows_failure(h)
         if !sad && h.view.phase is .Failed | .Empty | .Requested {
@@ -671,7 +672,7 @@ priv fn paint_frames(mut h: Host, clip: base.Rect) {
             h.enter(me)
             continue
         }
-        let map = if sad { failure_picture(area.w, area.h, h.o.scale) } else { h.paint(area, base.TRANSPARENT) }
+        let map = if sad { failure_picture(area.w, area.h, h.o.scale) } else { frame_picture(mut h, area, old) }
         h.enter(me)
         if h.view.frame_pictures.lookup(todo[i].0) is .Some(at) {
             h.pictures.items[at] = .Pixels(move map)

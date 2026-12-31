@@ -1,0 +1,96 @@
+/// Comparing texts in a language without working out the weights of their letters each time: a page that sorts a long
+/// list of names asks for that ten thousands of times.
+namespace js
+
+/// What has to be compared the long way: letters that count as two, or with the one after them.
+const LONG_WAY: u64 = 0xFFFF_FFFF_FFFF_FFFF
+const MOST_COLLATORS: u64 = 4
+
+/// A collator used lately, and the weight of each of the first 256 characters: its place in the alphabet, 12 bits for
+/// the accent and 4 for upper or lower case. 0 if it doesn't count.
+priv struct QuickCollator {
+    key: str
+    c: IC
+    weights: Vec<u64>
+    accents: bool
+    cases: bool
+}
+
+/// `a.localeCompare(b, locales, options)`.
+priv fn compare_in(mut rt: Runtime, a: Value, b: Value, locales: Value, options: Value) -> Value fails { Throw } {
+    if !options.is_undefined() || !(locales.is_undefined() || locales.is_string()) {
+        let c = ic_init(mut rt, 5, locales, options, 0)?
+        return ic_compare(mut rt, c, a, b)?
+    }
+    let key = if locales.is_undefined() { "=${rt.host.tools.language}" } else { "-${rt.to_text(locales)?}" }
+    let at = collator_at(rt, key) ?? MOST_COLLATORS
+    if at == MOST_COLLATORS {
+        let c = ic_init(mut rt, 5, locales, options, 0)?
+        at = keep_collator(mut rt, key, move c)
+    }
+    quick_compare(mut rt, at, a, b)?
+}
+
+/// `collator.compare(a, b)`, where `packed` is what the collator was made of.
+priv fn compare_with(mut rt: Runtime, packed: str, a: Value, b: Value) -> Value fails { Throw } {
+    let at = collator_at(rt, packed) ?? keep_collator(mut rt, packed, ic_unpack(packed))
+    quick_compare(mut rt, at, a, b)?
+}
+
+priv fn collator_at(rt: Runtime, key: str) -> Option<u64> {
+    for i in 0..rt.collators.len() { if rt.collators[i].key == key { return .Some(i) } }
+    .None
+}
+
+priv fn keep_collator(mut rt: Runtime, key: str, move c: IC) -> u64 {
+    if rt.collators.len() >= MOST_COLLATORS { rt.collators.clear() }
+    let level = ic(c, "sensitivity")
+    let weights: Vec<u64> = []
+    for cp in 0u32..256 { weights.push(weight_alone(c, cp)) }
+    rt.collators.push(QuickCollator { key: key.clone(), c: move c, weights: move weights, accents: level is "accent" | "variant", cases: level is "case" | "variant" })
+    rt.collators.len() - 1
+}
+
+priv fn weight_alone(c: IC, cp: u32) -> u64 {
+    let small = cp | 32
+    // "aa" and "ch" are letters of their own in some languages.
+    if (c.id == 9 || c.id == 10) && small == 'a' || c.id == 13 && small == 'c' { return LONG_WAY }
+    let w = ic_weights(c, ic_char(cp))
+    if w.primary.is_empty() { return if w.secondary.is_empty() { 0 } else { LONG_WAY } }
+    let accent = w.secondary.get(0) ?? 0
+    if w.primary.len() > 1 || w.secondary.len() > 1 || accent > 4095 { return LONG_WAY }
+    (w.primary[0].to_u64() << 16) | (accent.to_u64() << 4) | (w.tertiary.get(0) ?? 0).to_u64()
+}
+
+priv fn quick_compare(mut rt: Runtime, at: u64, a: Value, b: Value) -> Value fails { Throw } {
+    if a.is_string() && b.is_string() {
+        let x = rt.chars(a)
+        let y = rt.chars(b)
+        if !x.wide && !y.wide && quick_order(rt.collators[at], rt.narrow(x), rt.narrow(y)) is .Some(n) { return Value.int(n) }
+    }
+    let c = rt.collators[at].c.clone()
+    ic_compare(mut rt, c, a, b)?
+}
+
+/// The first difference in the letters, or else in the accents, or else in upper and lower case.
+priv fn quick_order(q: QuickCollator, a: [u8], b: [u8]) -> Option<i32> {
+    let i: u64 = 0
+    let j: u64 = 0
+    let accent: i32 = 0
+    let case_order: i32 = 0
+    while true {
+        let x: u64 = 0
+        let y: u64 = 0
+        while x == 0 && i < a.len() { x = q.weights[a[i]]; i += 1 }
+        while y == 0 && j < b.len() { y = q.weights[b[j]]; j += 1 }
+        if x == LONG_WAY || y == LONG_WAY { return .None }
+        if x >> 16 != y >> 16 { return .Some(way(x, y)) }
+        if x == 0 { break }
+        if accent == 0 { accent = way(x >> 4, y >> 4) }
+        if case_order == 0 { case_order = way(x & 15, y & 15) }
+    }
+    .Some(if q.accents && accent != 0 { accent } else if q.cases { case_order } else { 0 })
+}
+
+@inline
+priv fn way(x: u64, y: u64) -> i32 { if x < y { -1 } else if x > y { 1 } else { 0 } }

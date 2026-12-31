@@ -61,6 +61,11 @@ priv fn draw_again(mut p: Painter, mut db: fonts.FontDb, v: View, move last: Aga
         next.moved_x = last.x - next.x
         next.moved_y = last.y - next.y
         next.parts = parts_of(last, notes, next)
+        if next.parts.is_empty() && next.moved_x == 0 && next.moved_y == 0 {
+            next.notes = move notes.list
+            next.picture = move old
+            return move next
+        }
         if raster.total(next.parts) * 10 > all.size() * 7 { next.parts = [all] }
         else { picture = raster.moved(old, next.moved_x, next.moved_y) }
     }

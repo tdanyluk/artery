@@ -61,6 +61,7 @@ pub fn copy_checkpoint(move source: Runtime, move h: web.Host, mut originals: Ve
     rt.quick = source.quick.clone()
     rt.mod_next = source.mod_next
     rt.regexp_cache = source.regexp_cache.clone()
+    rt.collators = source.collators.clone()
     rt.realm = source.realm
     rt.worlds = source.worlds
     rt.intrinsics = source.intrinsics.clone()

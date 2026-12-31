@@ -52,22 +52,9 @@ priv fn cast_command(mut c: Cdp, session: u32, method: str, v: std.json.Value) -
 
 /// A number that changes when a document's content, styles or scroll position do.
 priv fn page_marks(mut p: web.Page) -> u64 {
-    let back = p.host.at
     let h = std.bytes.Bytes.new()
     h.push_u64_le(p.selection_mark())
-    for d in 0u32..p.host.documents() {
-        p.host.enter(d)
-        if p.host.view.retired { continue }
-        h.push_u64_le(p.host.doc.version)
-        h.push_u32_le(p.host.view.style_pass.to_u32())
-        h.push_u32_le(p.host.view.scroll.x.to_bits())
-        h.push_u32_le(p.host.view.scroll.y.to_bits())
-        h.push_u32_le(p.host.view.size.w.to_bits())
-        h.push_u32_le(p.host.view.size.h.to_bits())
-        h.push_u32_le(p.host.view.images.len().to_u32())
-        if !p.host.cssom.anims.is_empty() { h.push_u64_le(std.perf.now_ns()) }
-    }
-    p.host.enter(back)
+    p.host.mark_documents(mut h)
     std.bytes.load_u64_le(std.hash.blake3(h), 0)
 }
 

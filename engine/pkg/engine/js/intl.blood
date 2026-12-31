@@ -207,8 +207,7 @@ priv fn ic_call(mut rt: Runtime, id: u32, a: Args) -> Value fails { Throw } {
         if this.is_nullish() { fail rt.type_error("String required") }
         let left = rt.to_string(this)?
         let right = rt.to_string(x)?
-        let c = ic_init(mut rt,5,y,rt.arg(a,2),0)?
-        return ic_compare(mut rt,c,left,right)?
+        return compare_in(mut rt,left,right,y,rt.arg(a,2))?
     }
     if id == 1010 || id == 1011 {
         if this.is_nullish() { fail rt.type_error("String receiver required") }
@@ -263,7 +262,9 @@ priv fn ic_call(mut rt: Runtime, id: u32, a: Args) -> Value fails { Throw } {
         }
         return bound
     }
-    let c = ic_unpack(rt.to_utf8(rt.hidden(this,1)))
+    let packed = rt.to_utf8(rt.hidden(this,1))
+    if n == 5 && op != 2 { return compare_with(mut rt,packed,x,y)? }
+    let c = ic_unpack(packed)
     if op == 2 { return ic_resolved(mut rt,c) }
     if n == 0 { return ic_format_number(mut rt,c,x,y,op)? }
     if n == 1 { return ic_format_date(mut rt,c,x,y,op)? }
@@ -271,7 +272,6 @@ priv fn ic_call(mut rt: Runtime, id: u32, a: Args) -> Value fails { Throw } {
     if n == 3 { return ic_relative_time(mut rt,c,x,y,op == 4)? }
     if n == 7 { return ic_show_name(mut rt,c,x)? }
     if n == 8 { return ic_duration(mut rt,c,x,op == 4)? }
-    if n == 5 { return ic_compare(mut rt,c,x,y)? }
     if n == 6 { return ic_segment(mut rt,c,x)? }
     ic_list(mut rt,c,x,op == 4)?
 }

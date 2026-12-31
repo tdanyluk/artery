@@ -1,0 +1,21 @@
+/// Whether a style sets something that `lower_paint` has to work out. `background: red` and `transition` rules also set
+/// images, shadows and transforms, to `none`. Those need no copy of the whole style with every new list to paint.
+namespace paint
+
+priv fn shows_more(st: css.Styles, ix: u32) -> bool {
+    for key in st.resolved[ix].props.keys_view() {
+        let counts = match key {
+            css.prop.TRANSFORM | css.prop.TRANSLATE | css.prop.SCALE | css.prop.ROTATE | css.prop.FILTER | css.prop.MASK_IMAGE
+                | css.prop.BOX_SHADOW | css.prop.BACKDROP_FILTER => !says(st, ix, key, css.kw.NONE)
+            css.prop.MIX_BLEND_MODE => !says(st, ix, key, css.kw.NORMAL)
+            // The colour is clipped like the last image.
+            css.prop.BACKGROUND_IMAGE => !says(st, ix, key, css.kw.NONE)
+                || resolved(st, ix, css.prop.BACKGROUND_CLIP).is_some() && !says(st, ix, css.prop.BACKGROUND_CLIP, css.kw.BORDER_BOX)
+            _ => false
+        }
+        if counts { return true }
+    }
+    false
+}
+
+priv fn says(st: css.Styles, ix: u32, key: u16, word: u16) -> bool { resolved(st, ix, key) is .Some(.Kw(k)) && k == word }

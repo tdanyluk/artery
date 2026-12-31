@@ -295,6 +295,7 @@ pub fn Page.close_heap(mut p: Page, h: Heap, own: bool = false) {
 /// Where a script asked the document `doc` to go, and forget it. A `<meta>` refresh waits its time.
 pub fn Page.take_refresh(mut p: Page, doc: u32) -> Option<(f64, str, NavigationSource)> {
     let back = p.host.at
+    if doc != back && p.host.parked[doc].view.refresh.is_none() { return .None }
     p.host.enter(doc)
     let r = std.mem.take(mut p.host.view.refresh)
     if r is .Some(queued) { p.host.view.initiator = queued.2.doc }

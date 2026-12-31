@@ -224,6 +224,7 @@ pub linear struct Runtime {
     pub quick: Vec<u8> = []
     pub mod_next: u32 = 0xFFFF_FFFF
     pub regexp_cache: RegExpCache
+    priv collators: Vec<QuickCollator> = []
 
     // -- Realms
     pub realm: u32

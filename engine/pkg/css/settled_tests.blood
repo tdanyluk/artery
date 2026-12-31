@@ -1,0 +1,20 @@
+namespace css
+
+test "a packed style finds every value, and takes new ones" {
+    for count in [0u16, 1, 16, 17, 40, 300, N_LONG] {
+        let f = Fields {}
+        // Not in order.
+        for i in 0..count { write_field(mut f, count - 1 - i, .Num((count - 1 - i).to_f64())) }
+        settle(mut f)
+        assert f.slots.is_empty() && f.keys.len() == count.to_u64()
+        for p in 0..count { assert read_field(f, p) is .Some(v) && v == .Num(p.to_f64()) }
+        if count < N_LONG { assert read_field(f, count) is .None }
+        if count == 0 || count == N_LONG { continue }
+        write_field(mut f, N_LONG - 1, .Num(7.5))
+        write_field(mut f, 0, .Num(9.0))
+        assert read_field(f, N_LONG - 1) is .Some(v) && v == .Num(7.5)
+        for p in 1..count { assert read_field(f, p) is .Some(w) && w == .Num(p.to_f64()) }
+        settle(mut f)
+        assert read_field(f, 0) is .Some(u) && u == .Num(9.0) && read_field(f, N_LONG - 1) is .Some(x) && x == .Num(7.5)
+    }
+}

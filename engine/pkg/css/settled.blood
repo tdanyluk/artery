@@ -1,0 +1,39 @@
+/// The values of a finished style, packed: in the order of the bits that say which properties are set, so the place of one
+/// is the number of bits before it. The table that finds them while a style is made takes more room than most values do.
+namespace css
+
+@inline
+priv fn settled_slot(f: Fields, p: u16) -> u64 {
+    let word = (p >> 6).to_u64()
+    let n = (f.bits[word] & ((1u64 << (p & 63)) - 1)).popcount()
+    for i in 0..word { n += f.bits[i].popcount() }
+    n
+}
+
+priv fn settle(mut f: Fields) {
+    if f.settled { return }
+    let keys = ordered_keys(f)
+    let values: Vec<Val> = Vec.with_capacity(keys.len())
+    for p in keys {
+        let i = field_slot(f, p)
+        values.push(std.mem.replace(mut f.values[i], .Comma))
+    }
+    f.keys = move keys
+    f.values = move values
+    f.slots = []
+    f.settled = true
+}
+
+/// Ready for another property.
+priv fn unsettle(mut f: Fields) {
+    if !f.settled { return }
+    f.settled = false
+    if f.keys.len() <= 16 { return }
+    f.slots = Vec.zeroed_u8(N_LONG.to_u64())
+    for i in 0..f.keys.len() { f.slots[f.keys[i]] = (i & 255).to_u8() }
+}
+
+/// What the styles without a use hold goes at once, not only when their slots are given away.
+fn Styles.empty_free(mut st: Styles) {
+    for id in st.free { st.resolved[id] = Resolved { parent: NO_STYLE, props: Fields {}, vars: Map.new() } }
+}
