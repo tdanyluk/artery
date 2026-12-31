@@ -1,0 +1,38 @@
+/// Ours: what a client needs to draw a video it plays itself under the page's own buttons.
+namespace app
+
+/// For the metadata of a frame that shows `clip` and has the videos black: where they are in it, in pixels, and a grey
+/// picture of how much shows through there, empty when nothing lies over them. "" without such videos.
+priv fn video_part(mut p: web.Page, clip: base.Rect, black: raster.Bitmap) -> str needs { std.tasks.Tasks } {
+    let place = p.host.video_place(clip)
+    if place.is_empty() { return "" }
+    let k = p.host.o.scale
+    let x0 = std.f32.max((place.x - clip.x) * k, 0.0).to_u32()
+    let y0 = std.f32.max((place.y - clip.y) * k, 0.0).to_u32()
+    let x1 = std.num.min(((place.x + place.w - clip.x) * k).ceil().to_u32(), black.w)
+    let y1 = std.num.min(((place.y + place.h - clip.y) * k).ceil().to_u32(), black.h)
+    if x1 <= x0 || y1 <= y0 { return "" }
+    let part = base.Rect { x: clip.x + x0.to_f32() / k, y: clip.y + y0.to_f32() / k, w: (x1 - x0).to_f32() / k, h: (y1 - y0).to_f32() / k }
+    let was = p.host.o.video
+    p.host.o.video = .Some(base.WHITE)
+    let shot = try screenshot(mut p, part, false)
+    p.host.o.video = was
+    let white = match move shot { .Ok(m) => move m, .Err(_) => return "" }
+    if white.w != x1 - x0 || white.h != y1 - y0 { return "" }
+    let open = ""
+    if move paint.shows_through(black, white, x0, y0) is .Some(pixels) {
+        let bytes = image.jpeg_encode(image.Image { w: white.w, h: white.h, pixels: move pixels }, 90) catch { _ => return "" }
+        open = std.enc.base64_str(bytes, .Standard)
+    }
+    ",\"video\":[$x0,$y0,${white.w},${white.h}],\"open\":\"$open\""
+}
+
+/// Ours: the parts that stay in place while the page scrolls, as x, y, width and height on the screen, and from where to
+/// where the page can scroll until they move.
+priv fn still_list(p: web.Page) -> str {
+    let out: Vec<str> = []
+    for s in paint.still_parts(p.host.view.tree, p.host.view.styles, p.host.view.scroll) {
+        out.push("[${num(s.area.x.to_f64())},${num(s.area.y.to_f64())},${num(s.area.w.to_f64())},${num(s.area.h.to_f64())},${num(s.from.to_f64())},${num(s.to.to_f64())}]")
+    }
+    std.text.join(out, ",")
+}

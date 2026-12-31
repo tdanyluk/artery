@@ -925,21 +925,6 @@ priv fn compact_text(mut rt: Runtime) {
 
 const NO_WORDS: [u64; 256] = [0; 256]
 
-/// Give back the room beyond what is in use and a little more. On Windows it counts as used memory.
-pub fn Runtime.cut_to_size(mut rt: Runtime) {
-    rt.heap = snug(std.mem.take(mut rt.heap))
-    rt.latin = snug(std.mem.take(mut rt.latin))
-    rt.wide = snug(std.mem.take(mut rt.wide))
-}
-
-priv fn snug<T: Copy>(move v: Vec<T>) -> Vec<T> {
-    let room = v.len() / 8 + 8192
-    if v.cap() < v.len() + room * 2 { return move v }
-    let out = Vec.with_capacity<T>(v.len() + room)
-    out.append_copy(v)
-    move out
-}
-
 /// Words up to which the heap doubles: 16 MB.
 priv const HEAP_DOUBLES: u64 = 2_097_152
 

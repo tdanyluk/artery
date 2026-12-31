@@ -1,0 +1,33 @@
+namespace paint
+
+priv fn at(open: Vec<u8>, x: u64, y: u64) -> u8 { open[(y * 100 + x) * 4] }
+
+test "what lies over a video a client plays says how much shows through" {
+    let d = dom.Document.new()
+    let h = d.create_element("html")
+    d.append(d.root, h)
+    let body = d.create_element("body")
+    d.append(h, body)
+    let v = d.create_element("video")
+    d.append(body, v)
+    for name in ["p", "nav"] { let n = d.create_element(name); d.append(body, n) }
+    let e = css.Engine.new(css.Media {})
+    e.set_sheets([css.parse_sheet("html,body,p,nav,video{display:block;margin:0}video{width:80px;height:60px}p,nav{position:absolute;left:0;width:20px;height:20px}p{top:0;background:#f00}nav{top:20px;background:rgba(0,0,255,.5)}", "")])
+    let st = e.style_all(mut d)
+    let db = fonts.FontDb.new()
+    let t = layout.run(d, st, mut db, Map.new(), layout.Options { viewport: base.Size { w: 100.0, h: 100.0 } })
+    let cache = Cache.new()
+    let o = Options { clip: rect(0.0, 0.0, 100.0, 100.0), video: .Some(base.BLACK) }
+    // Not marked, so it stays as it is.
+    assert pixel(render_with(mut cache, t, d, st, mut db, Images.new(), o), 50, 50) != base.BLACK
+    let mark = d.atoms.intern(PLAYED)
+    d.set_attr(v, mark, "")
+    assert plays(d, v) && !plays(d, body)
+    let black = render_with(mut cache, t, d, st, mut db, Images.new(), o)
+    o.video = .Some(base.WHITE)
+    let white = render_with(mut cache, t, d, st, mut db, Images.new(), o)
+    assert pixel(black, 50, 50) == base.BLACK && pixel(white, 50, 50) == base.WHITE
+    let open = shows_through(black, white, 0, 0) ?? []
+    // The solid box, the half see-through one, the bare video, and the page beside it.
+    assert at(open, 5, 5) == 0 && at(open, 5, 30) >= 126 && at(open, 5, 30) <= 129 && at(open, 50, 50) == 255 && at(open, 90, 90) == 0
+}

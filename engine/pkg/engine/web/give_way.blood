@@ -158,3 +158,30 @@ priv fn leaves_for(h: Host, window: u32, params: std.json.Value) -> bool {
     let url = frame_tree(h, doc).url.clone()
     url[..url.find("#") ?? url.len()] != u.text[..there]
 }
+
+/// `open_heap` to tell the page's scripts of something: their handlers get the time that a task gets.
+pub fn Page.open_events(mut p: Page, doc: u32) -> Option<Heap> {
+    let h = p.open_heap(doc)?
+    let limit = task_limit(p.runtimes[h.ix].host)
+    p.runtimes[h.ix].set_deadline(limit)
+    .Some(h)
+}
+
+/// Run promise jobs, and report what nobody caught.
+priv fn closing_jobs(mut rt: js.Runtime, own: bool) {
+    if rt.host.tools.cut { rt.drop_jobs(); return }
+    if !rt.host.tools.on || rt.out_of_memory { tools_jobs(mut rt); return }
+    let late = rt.terminated
+    if late { rt.host.view.runaways += 1 }
+    rt.set_deadline(if late { deadline_in(1000) } else if own { 0 } else { task_limit(rt.host) })
+    tools_jobs(mut rt)
+    if rt.terminated {
+        rt.drop_jobs()
+        if !late && !rt.host.tools.cut { rt.host.view.runaways += 1 }
+    }
+}
+
+/// Have the reader thread take the client's commands from now on.
+pub fn ToolWriter.listen(w: ToolWriter) {
+    if w.queued.with({ a => a.swap(1, .Relaxed) }) == 0 { start_relay(w.relay) }
+}

@@ -114,6 +114,7 @@ priv fn paint_replaced(mut p: Painter, mut db: fonts.FontDb, v: View, b: u32) {
         }
         return
     }
+    if v.video is .Some(c) { if plays(v.doc, n) { p.c.fill_rect(area, c); return } }
     if v.images.by_node.get_view(n.ix) is .Some(i) {
         let ix = i.to_owned()
         if ix < v.images.items.len() && !(v.images.items[ix] is .Broken) {

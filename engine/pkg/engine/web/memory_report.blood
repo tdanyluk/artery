@@ -1,0 +1,31 @@
+/// What a page takes beside its scripts, for tools that look for the biggest part.
+namespace web
+
+/// Everything that is counted, the biggest first, as a JSON object of byte counts. Small things are left out.
+pub fn Page.memory(p: Page) -> str {
+    let parts: Vec<(str, u64)> = []
+    for i in 0..p.runtimes.len_linear() { p.runtimes[i].memory(mut parts) }
+    for d in 0..p.host.documents() { frame_memory(p.host, d, mut parts) }
+    p.host.pictures.memory(mut parts)
+    p.host.paint_cache.memory(mut parts)
+    js.tally(mut parts, "fonts", p.host.db.memory())
+    parts.sort_by({ a, b => b.1.cmp(a.1) })
+    let out: Vec<str> = []
+    for x in parts { if x.1 > 0 { out.push("\"${x.0}\":${x.1}") } }
+    "{${std.text.join(out, ",")}}"
+}
+
+priv fn frame_memory(h: Host, d: u32, mut parts: Vec<(str, u64)>) {
+    let v = frame_view(h, d)
+    let doc = frame_tree(h, d)
+    js.tally(mut parts, "nodes", doc.nodes.cap() * std.mem.size_of<dom.Node>())
+    js.tally(mut parts, "document text", v.body.len())
+    let s = v.styles
+    js.tally(mut parts, "styles", s.pool.cap() * std.mem.size_of<css.ComputedStyle>() + s.texts.cap() * std.mem.size_of<css.TextStyle>())
+    js.tally(mut parts, "style lookups", s.of_node.cap() * 4 + s.prints.cap() * std.mem.size_of<css.Print>() + s.under.cap() * 4 + s.met.cap() * 4)
+    js.tally(mut parts, "style sheet text", v.css.memory())
+    let t = v.tree
+    js.tally(mut parts, "boxes", t.boxes.cap() * std.mem.size_of<layout.LBox>())
+    js.tally(mut parts, "lines of text", t.lines.cap() * std.mem.size_of<layout.Line>() + t.frags.cap() * std.mem.size_of<layout.Frag>() + t.text.len())
+    for r in t.runs { js.tally(mut parts, "glyph runs", r.glyphs.cap() * std.mem.size_of<fonts.Glyph>() + std.mem.size_of<fonts.Run>()) }
+}

@@ -13,15 +13,17 @@ Measured on 2026-12-30 on this PC (16 GB RAM, 8 cores), with other programs open
 
 1. **Always run `build-engine.cmd`.** It has all the fast settings in it and shows the progress.
 2. **Collect engine changes** and build them together. Every engine build costs at least the 3.5 minutes that any build takes.
-3. **Try the risky parts first in a tiny program** with the same compiler (`.tools\env.cmd 21f blood build …`). That takes seconds; a mistake found by an engine build costs 4 to 6 minutes.
-4. **Changes to the window (`app/`) need no engine build.** Neither do things the window can ask the engine for (`Runtime.evaluate`, `Network.getCookies`, …).
-5. The build is only over when `engine\out\blood-browser.exe` has a new date; the code check ends long before. Then test: see "After a build".
+3. **Check first:** `..\.tools\env.cmd 21f blood check pkg/app` in `engine` finds every mistake in 6 minutes, without touching the saved results. One part alone (`pkg/netio`) takes 25 seconds, and `blood test pkg/awstls` tries it.
+4. **Try the risky parts first in a tiny program** with the same compiler (`.tools\env.cmd 21f blood build …`). That takes seconds; a mistake found by an engine build costs 4 to 6 minutes.
+5. **Changes to the window (`app/`) need no engine build.** Neither do things the window can ask the engine for (`Runtime.evaluate`, `Network.getCookies`, …).
+6. The build is only over when `engine\out\blood-browser.exe` has a new date; the code check ends long before. Then test: see "After a build".
 
 ## When to start from nothing
 
 Almost never. The compiler keeps its results in `.work\db2` and redoes only what a change touches. Use `build-engine.cmd full` only when
 
 - the compiler itself was changed,
+- something at the very bottom changed that nearly everything is built on, such as `engine\pkg\awstls` or a service's functions: with the saved results one core was still checking after 35 minutes on 2026-12-31, or
 - `.work\db2` is damaged or gone, or
 - a separate `blood check` was run with the same folder (see "What to avoid").
 
@@ -75,8 +77,9 @@ The new engine is `engine\out\blood-browser.exe`. Test it before it replaces `di
 | `node test\serve.mjs engine\out\blood-browser.exe` | every command the window uses |
 | `node test\rest.mjs engine\out\blood-browser.exe` | a tab that isn't shown rests, and wakes up again |
 | `node test\leave.mjs engine\out\blood-browser.exe` | the next page arrives whole, whatever the one before does |
+| `node test\names.mjs engine\out\blood-browser.exe` | a name that takes seconds to look up holds up nobody else |
 | `node test\hang.mjs engine\out\blood-browser.exe` | scripts can't make the engine hang |
 | `node test\tls.mjs engine\out\blood-browser.exe` | encryption, with AWS-LC and with the built-in code |
-| `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `quick.ps1`, `media.ps1`, `pieces.ps1`, `telex.ps1` | the real window; set `ARTERY_ENGINE` to the new engine first |
+| `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `identity.ps1`, `scroll.ps1`, `quick.ps1`, `media.ps1`, `pieces.ps1`, `telex.ps1` | the real window; set `ARTERY_ENGINE` to the new engine first |
 
 Keep the old engine as a copy until the new one has been used for a while.

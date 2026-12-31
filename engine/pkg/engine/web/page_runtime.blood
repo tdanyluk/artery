@@ -144,7 +144,8 @@ priv fn execute_task(mut rt: js.Runtime, fresh: bool) -> bool {
     let ok = run_task(mut rt) catch {
         js.Throw { v } => {
             if rt.terminated { late = .Some(v) }
-            let why = rt.format_uncaught(v)
+            // Nobody hears why a script ended with its page, and its error can name text that was cut short.
+            let why = if rt.host.tools.cut { "" } else { rt.format_uncaught(v) }
             if !rt.host.tools.cut && (!rt.terminated || (now() < cutoff && !capped)) {
                 if script { report_script_error(mut rt, v, source_ix) } else { rt.host.note(why) }
             }

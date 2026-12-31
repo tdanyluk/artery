@@ -1,0 +1,25 @@
+/// What pictures take, for tools that look for the biggest part.
+namespace paint
+
+priv fn add(mut parts: Vec<(str, u64)>, name: str, bytes: u64) { if bytes > 0 { parts.push((name.clone(), bytes)) } }
+
+pub fn Images.memory(v: Images, mut parts: Vec<(str, u64)>) {
+    let files: u64 = 0
+    let pixels: u64 = 0
+    for p in v.items {
+        match p {
+            .Encoded(e) => files += e.bytes.cap()
+            .Pixels(b) => pixels += b.px.cap()
+            _ => {}
+        }
+    }
+    add(mut parts, "picture files", files)
+    add(mut parts, "canvas pixels", pixels)
+}
+
+pub fn Cache.memory(c: Cache, mut parts: Vec<(str, u64)>) {
+    let pixels: u64 = 0
+    c.decoded.for_each { _, b => pixels += b.px.cap() }
+    add(mut parts, "decoded pictures", pixels)
+    add(mut parts, "letters", c.glyphs.bytes + c.strike_bytes)
+}

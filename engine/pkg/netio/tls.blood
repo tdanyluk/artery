@@ -6,9 +6,6 @@
 /// Neither stands in for the other: when the chosen one can't start, every encrypted connection fails.
 namespace net
 
-priv const AWS_BROKEN: str = "AWS-LC could not start, so nothing can be encrypted. BLOOD_BROWSER_TLS=builtin chooses the built-in TLS code."
-priv const AWS_ROOTS: str = "AWS-LC could not load the trusted certificates, so nothing can be encrypted. BLOOD_BROWSER_TLS=builtin chooses the built-in TLS code."
-
 pub struct TlsOptions {
     pub host: str
     pub alpn: Vec<str> = []
@@ -26,54 +23,6 @@ pub struct TlsError {
 
 @derive(Copy, Eq, Show)
 pub enum TlsStep { Shaking, Open, Closed }
-
-/// "aws-lc", "builtin", or what was asked for when it is neither. AWS-LC is the default where the program has it.
-pub fn tls_choice(asked: str) -> str {
-    if !asked.is_empty() { return net.own(asked) }
-    if std.os.target() is .Windows { "aws-lc" } else { "builtin" }
-}
-
-/// The choice in words, for `doctor`.
-pub fn tls_words(asked: str) -> str needs { awstls.Native } {
-    let choice = tls_choice(asked)
-    if choice == "builtin" { return "builtin (Blood's own code, unaudited)" }
-    if choice != "aws-lc" { return "BLOOD_BROWSER_TLS must be aws-lc or builtin; encrypted connections fail" }
-    let name = awstls.name()
-    let client = awstls.Native.client(0)
-    awstls.Native.client_free(client)
-    if name.is_empty() || client == 0 { "aws-lc, which can't start here; encrypted connections fail" } else { "aws-lc ($name)" }
-}
-
-/// What connections share. One of the two is there, unless `broken` says why no connection can be made.
-pub struct TlsClient {
-    priv own: Vec<tls12.Client> = []
-    priv aws: u64 = 0
-    /// The certificates added to `aws`, for messages and for finding the next one.
-    priv extra: Vec<Vec<u8>> = []
-    priv broken: str = ""
-}
-
-pub fn TlsClient.release(move client: TlsClient) needs { awstls.Native } {
-    if client.aws != 0 { awstls.Native.client_free(client.aws) }
-}
-
-/// Add a certificate (DER or PEM) that may help build a chain. It is not trusted by itself.
-pub fn TlsClient.add_intermediate(mut client: TlsClient, bytes: [u8]) needs { awstls.Native } {
-    if !client.own.is_empty() { let _ = client.own[0].add_intermediate(bytes); return }
-    if client.aws == 0 || bytes.len() == 0 { return }
-    let ders: Vec<Vec<u8>> = []
-    if bytes[0] == 0x30 { ders.push(std.slice.to_vec(bytes)) } else { ders = pem_certificates(bytes) }
-    for der in move ders {
-        if awstls.Native.extra(client.aws, der.view_of()) == 1 && client.extra.len() < 256 { client.extra.push(move der) }
-    }
-}
-
-/// Forget sessions and added certificates, but not the roots.
-pub fn TlsClient.reset_sessions(mut client: TlsClient) needs { awstls.Native } {
-    if !client.own.is_empty() { client.own[0].reset_sessions() }
-    if client.aws != 0 { awstls.Native.forget(client.aws) }
-    client.extra.clear()
-}
 
 pub struct Tls {
     /// The built-in connection, or none.
@@ -157,68 +106,4 @@ pub fn Tls.close(move t: Tls, mut out: std.bytes.Bytes) needs { awstls.Native } 
     let _ = awstls.Native.bye(t.aws)
     out.push_bytes(awstls.take(t.aws, awstls.WIRE, awstls.look(t.aws).wire))
     awstls.Native.release(t.aws)
-}
-
-/// Drop it without a word.
-pub fn Tls.release(move t: Tls) needs { awstls.Native } {
-    if t.aws != 0 { awstls.Native.release(t.aws) }
-}
-
-/// What was agreed, once the step has been `Open`.
-pub fn Tls.info(t: Tls) -> tls12.Info needs { awstls.Native } {
-    if !t.own.is_empty() { return t.own[0].info() }
-    let i = awstls.look(t.aws)
-    tls12.Info {
-        version: if i.version == 0x0304 { .Tls13 } else { .Tls12 }
-        suite: tls12.suite_name(i.suite.to_u16()), group: tls12.group_name(i.group.to_u16())
-        resumed: false, not_after: 0
-    }
-}
-
-/// The server's own certificate in DER, or nothing.
-pub fn Tls.certificate(t: Tls) -> Vec<u8> needs { awstls.Native } {
-    if !t.own.is_empty() { return std.slice.to_vec(t.own[0].certificate()) }
-    let sent = awstls.take(t.aws, awstls.CERTS, awstls.look(t.aws).certs)
-    if sent.len() < 4 { return [] }
-    let n = std.bytes.load_u32_be(sent.view_of(), 0).to_u64()
-    if n > sent.len() - 4 { return [] }
-    std.slice.to_vec(sent.view_range(4, 4 + n))
-}
-
-@cold
-priv fn Tls.aws_error(t: Tls, client: TlsClient, i: awstls.Info) -> TlsError needs { awstls.Native } {
-    if i.why == awstls.WHY_CERT {
-        let chain = awstls.take(t.aws, awstls.CERTS, i.certs)
-        for der in client.extra {
-            chain.push_u32_be(der.len().to_u32())
-            chain.push_bytes(der.view_of())
-        }
-        return tls_error(tls12.explain_refusal(aws_fault(i.code), i.depth.to_u8(), chain.view_of(), t.host, t.now))
-    }
-    let words = std.text.from_utf8_lossy(awstls.take(t.aws, awstls.TEXT, i.text))
-    let what = if i.why == awstls.WHY_ALERT { "The server ended the TLS connection" } else { "The TLS connection to the server failed" }
-    TlsError { kind: .Tls, message: "$what: $words (AWS-LC)." }
-}
-
-/// The numbers of `awstls.c`.
-priv fn aws_fault(code: u32) -> tls.CertError {
-    match code {
-        1 => .NotVersion3
-        2 => .UnsupportedKey
-        3 => .UnsupportedSignature
-        4 => .BadSignature
-        5 => .NotYetValid
-        6 => .Expired
-        7 => .UnknownIssuer
-        8 => .NotCa
-        9 => .CaAsLeaf
-        10 => .PathLenExceeded
-        11 => .ChainTooDeep
-        12 => .KeyUsage
-        13 => .ExtendedKeyUsage
-        14 => .UnknownCriticalExtension
-        15 => .NameMismatch
-        16 => .NameConstraints
-        _ => .BadEncoding
-    }
 }

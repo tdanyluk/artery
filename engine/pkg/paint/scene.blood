@@ -13,6 +13,7 @@ priv struct View {
     images: view Images
     scene: view Scene
     scale: f32
+    video: Option<base.Color> = .None
 }
 
 /// A box that's painted on its own in stacking order: a stacking context, or a positioned box with

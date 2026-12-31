@@ -93,12 +93,15 @@ priv fn cast_one(mut c: Cdp, mut p: web.Page, i: u64, marks: u64) needs { std.ta
     if c.casts[i].height > 0.0 { fit = std.f64.min(fit, c.casts[i].height / (size.h * was).to_f64()) }
     p.host.o.scale = was * fit.to_f32()
     let clip = base.Rect { x: p.host.view.scroll.x, y: p.host.view.scroll.y, w: size.w, h: size.h }
+    p.host.o.video = .Some(base.BLACK)
     let shot = try screenshot(mut p, clip, false)
+    let video = if shot is .Ok(m) { video_part(mut p, clip, m) } else { "" }
+    p.host.o.video = .None
     p.host.o.scale = was
     c.casts[i].at = std.perf.now_ns()
     c.casts[i].marks = marks
     let raster.Bitmap { w, h, px } = match move shot { .Ok(m) => move m, .Err(_) => return }
-    let hash = std.bytes.load_u64_le(std.hash.blake3(px), 0)
+    let hash = std.bytes.load_u64_le(std.hash.blake3(px), 0) ^ std.bytes.load_u64_le(std.hash.blake3(video), 0)
     if c.casts[i].sent > 0 && hash == c.casts[i].hash { return }
     c.casts[i].hash = hash
     c.casts[i].seen += 1
@@ -109,6 +112,6 @@ priv fn cast_one(mut c: Cdp, mut p: web.Page, i: u64, marks: u64) needs { std.ta
     c.casts[i].waiting += 1
     let session = c.casts[i].session
     let at = p.host.io.now_ms() / 1000.0
-    let meta = "{\"offsetTop\":0,\"pageScaleFactor\":1,\"deviceWidth\":${num(size.w.to_f64())},\"deviceHeight\":${num(size.h.to_f64())},\"scrollOffsetX\":${num(clip.x.to_f64())},\"scrollOffsetY\":${num(clip.y.to_f64())},\"timestamp\":${num(at)}}"
+    let meta = "{\"offsetTop\":0,\"pageScaleFactor\":1,\"deviceWidth\":${num(size.w.to_f64())},\"deviceHeight\":${num(size.h.to_f64())},\"scrollOffsetX\":${num(clip.x.to_f64())},\"scrollOffsetY\":${num(clip.y.to_f64())},\"timestamp\":${num(at)},\"still\":[${still_list(p)}]$video}"
     c.emit_to(session, "Page.screencastFrame", "{\"data\":\"${std.enc.base64_str(bytes, .Standard)}\",\"metadata\":$meta,\"sessionId\":${c.casts[i].sent}}")
 }

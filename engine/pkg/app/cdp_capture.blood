@@ -31,6 +31,11 @@ priv fn capture_background(mut p: web.Page, v: std.json.Value, alpha: bool) -> s
     let small = p.host.view.phone.is_some() && scale > 0.0 && scale < 1.0 && (scale - p.host.shown_size().1.to_f64()).abs() < 0.001
     if scale != 1.0 && scale > 0.0 && !small { p.host.o.scale = was * scale.to_f32() }
     let transparent = alpha && format != "jpeg"
+    // Ours: for a client that scrolls the picture itself and keeps these parts, listed with each screencast frame, in place.
+    p.host.o.without_still = j_bool(v, "withoutStill", false)
+    defer p.host.o.without_still = false
+    if p.host.o.without_still { p.host.o.video = .Some(base.BLACK) }
+    defer p.host.o.video = .None
     let shot = try {
         let area = p.screenshot_clip(web.ShotOptions { clip, transparent })?
         if !small && format != "jpeg" && move tall_shot(mut p, area, transparent) is .Some(tall) {

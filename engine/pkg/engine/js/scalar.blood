@@ -105,11 +105,11 @@ priv fn scalar_call(mut rt: Runtime, f: Value, number: u32, args: u32, argc: u32
     let limit = std.num.min(room, frames * info.regs.to_u64()).to_u32()
     if limit < info.regs { return EMPTY }
     let result = scalar_run(rt.code[info.scalar..info.end], rt.stack[args..args + argc], info.regs,
-                            limit, rt.deadline_ns, mut rt.fuel)
+                            limit, rt.deadline_ns, mut rt.fuel, mut rt.host)
     if result.is_empty() {
         // Don't repeatedly speculate down the same overflowing subtree.
         rt.funcs[number].scalar = 0
-        rt.poll()?
+        rt.poll(true)?
     }
     result
 }
@@ -119,7 +119,7 @@ priv fn scalar_call(mut rt: Runtime, f: Value, number: u32, args: u32, argc: u32
 /// in dispatch. No allocation, GC or recursion on the native stack.
 @inline(never)
 @overflow(wrap)
-priv fn scalar_run(code: [u32], args: [Value], stride: u32, limit: u32, deadline: u64, mut fuel: i32) -> Value {
+priv fn scalar_run(code: [u32], args: [Value], stride: u32, limit: u32, deadline: u64, mut fuel: i32, mut host: web.Host) -> Value {
     let slots: [i64; 1024] = [0; 1024]
     for i in 0..args.len() { slots[5 + i] = args[i].as_int().to_i64() }
     let base: u32 = 0
@@ -180,7 +180,8 @@ priv fn scalar_run(code: [u32], args: [Value], stride: u32, limit: u32, deadline
                     if slots[base + b] != Q_FUNCTION || base + 2 * stride > limit { return EMPTY }
                     fuel -= 1
                     if fuel <= 0 {
-                        if deadline != 0 && std.perf.now_ns() >= deadline { return EMPTY }
+                        let t = if deadline != 0 || host.tools.on { std.perf.now_ns() } else { 0 }
+                        if deadline != 0 && t >= deadline || t != 0 && t >= host.tools.look_at && web.script_away(mut host, t) { return EMPTY }
                         fuel = 256
                     }
                     let child = base + stride

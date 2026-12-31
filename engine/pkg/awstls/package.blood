@@ -4,10 +4,12 @@
 Package {
     name: "awstls"
     caps: []
+    test_caps: [.Net]
     ffi: Ffi {
-        symbols: ["awstls_version", "awstls_client", "awstls_client_free", "awstls_roots", "awstls_anchor", "awstls_deny", "awstls_extra", "awstls_forget", "awstls_open", "awstls_feed", "awstls_seal", "awstls_bye", "awstls_state", "awstls_take", "awstls_free"]
+        symbols: ["awstls_version", "awstls_client", "awstls_client_free", "awstls_roots", "awstls_anchor", "awstls_deny", "awstls_extra", "awstls_forget", "awstls_open", "awstls_feed", "awstls_seal", "awstls_bye", "awstls_state", "awstls_take", "awstls_free", "awstls_name_ask"]
         common: Link { c_sources: ["awstls.c"], c_flags: ["-std=c11", "-O2", "-Wall", "-Wextra"] }
         windows: Link {
+            c_sources: ["names_win.c"]
             include_dirs: ["vendor/windows-x64/include"]
             lib_dirs: ["vendor/windows-x64/lib"]
             libs: ["anomaly_awslc_ssl", "anomaly_awslc_crypto", "ws2_32", "advapi32", "bcrypt", "user32"]

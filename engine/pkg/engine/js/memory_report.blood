@@ -1,0 +1,35 @@
+/// What a script heap takes, for tools that look for the biggest part.
+namespace js
+
+/// Add `bytes` to the part called `name`.
+pub fn tally(mut parts: Vec<(str, u64)>, name: str, bytes: u64) {
+    for i in 0..parts.len() { if parts[i].0 == name { parts[i].1 += bytes; return } }
+    parts.push((name.clone(), bytes))
+}
+
+pub fn Runtime.memory(rt: Runtime, mut parts: Vec<(str, u64)>) {
+    tally(mut parts, "js cells", rt.heap.len() * 8)
+    tally(mut parts, "js cells room", (rt.heap.cap() - rt.heap.len()) * 8)
+    tally(mut parts, "js text", rt.latin.len() + rt.wide.len() * 2)
+    tally(mut parts, "js text room", rt.latin.cap() - rt.latin.len() + (rt.wide.cap() - rt.wide.len()) * 2)
+    for b in rt.buffers { tally(mut parts, "js buffers", b.cap()) }
+    tally(mut parts, "js code", rt.code.cap() * 4 + rt.kernels.cap() * 4 + rt.packet.cap() * 8 + rt.call_positions.cap() * 8)
+    tally(mut parts, "js sites", rt.sites.cap() * std.mem.size_of<Site>() + rt.quick.cap())
+    tally(mut parts, "js consts and funcs", rt.consts.cap() * 8 + rt.funcs.cap() * std.mem.size_of<Func>())
+    tally(mut parts, "js stack and marks", rt.stack.cap() * 8 + rt.marks.cap() * 4 + rt.young.cap() * 8 + rt.runs.cap() * 8 + rt.live_chars.cap() * 8 + rt.live_wide.cap() * 8 + rt.atoms.cap() * 4)
+    for s in rt.scope_infos { tally(mut parts, "js scope names", s.names.cap() * std.mem.size_of<Key>() + std.mem.size_of<ScopeInfo>()) }
+    tally(mut parts, "js shapes", rt.shapes.cap() * std.mem.size_of<Shape>() + rt.transitions.cap() * std.mem.size_of<Transition>())
+    for t in rt.tables { tally(mut parts, "js shapes", t.props.cap() * std.mem.size_of<Prop>() + t.index.cap() * 4 + std.mem.size_of<PropTable>()) }
+    for u in rt.units { u.memory(mut parts) }
+}
+
+priv fn Unit.memory(u: Unit, mut parts: Vec<(str, u64)>) {
+    let t = u.tree
+    tally(mut parts, "script text", t.source.cap() + t.extra.cap())
+    tally(mut parts, "script nodes", t.nodes.cap() * std.mem.size_of<js.ast.Node>() + t.lists.cap() * 4 + t.nums.cap() * 8)
+    tally(mut parts, "script strings", t.strs.cap() * std.mem.size_of<js.ast.StrRange>() + js.parse.names_bytes(t.names))
+    tally(mut parts, "script funcs", t.funcs.cap() * std.mem.size_of<js.ast.Func>() + t.spans.cap() * std.mem.size_of<js.parse.Span>())
+    tally(mut parts, "script scopes", t.scopes.cap() * std.mem.size_of<js.ast.Scope>() + t.bindings.cap() * std.mem.size_of<js.ast.Binding>())
+    tally(mut parts, "script refs", t.refs.cap() * std.mem.size_of<js.ast.Ref>())
+    tally(mut parts, "script links", u.names.cap() * 8 + u.keys.cap() * std.mem.size_of<Key>() + u.bindings.cap() * std.mem.size_of<NameIC>() + u.lines.cap() * 4)
+}

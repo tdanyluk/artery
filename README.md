@@ -19,14 +19,14 @@ Video and sound play, also on YouTube.
 
 The red icon opens your homepage. Right-click it to make the page you are on the homepage; the star in the address bar adds it to the favorites. The ribbon button lists the favorites, to open, rename or remove them. All of it is kept in `settings.json` next to the program.
 
-Right-click the title bar for the task manager, which shows memory, processor use and load time, and to switch photos, audio and video off or on. The settings have the same. Right-click a page, a link or a tab for its own menu.
+Right-click the title bar for the task manager, which shows memory, processor use and load time, and to switch photos, audio and video off or on. The settings have the same, and a field for the homepage. There you can also choose what pages are told this browser is: Blood Browser's own identifier, or that of the Chrome on this PC. Right-click a page, a link or a tab for its own menu.
 
 ## How it works
 
 - `app/` is the window, written in Blood with its official `ui`, `http` (WebSocket) and `image` packages.
 - `engine/` is Blood Browser with the unmerged Windows port (pull request 303, commit `fc07dc5`). One change: `packaging/windows/build-x64.sh` no longer compiles `roots.c`, which the port replaced.
 - The window starts `engine\blood-browser.exe serve --cdp` on a free local port with a random token, shows the pictures it streams, and sends mouse and keyboard input back.
-- Scrolling doesn't wait for the engine: the window keeps the page as tiles, nearest first, and a small picture of the whole page fills in where a tile isn't ready.
+- Scrolling doesn't wait for the engine: the window keeps the page as tiles, nearest first, and a small picture of the whole page fills in where a tile isn't ready. Headers and side bars that stay in place are left out of the tiles; the engine lists them with every picture, and the window keeps them still.
 
 ## Speed and memory against Chrome
 

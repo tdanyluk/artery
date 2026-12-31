@@ -192,11 +192,6 @@ priv fn Io.conn_ask(mut io: Io, ci: u32, host: str) needs { std.sys.Net, std.sys
         .Known(a) => io.conn_resolved(ci, a)
         .Missing => io.conn_resolved(ci, [])
         .Ask => {
-            if std.os.target() is .Windows {
-                let addrs = provide { std.sys.Dns.Live } { io.dns.system_lookup(host, io.now) }
-                io.conn_resolved(ci, addrs)
-                return
-            }
             io.conns[ci.to_u64()].asking = net.own(host)
             io.dns_ask(host)
         }
@@ -343,50 +338,6 @@ pub fn Io.load_roots(mut io: Io) needs { std.sys.Fs, std.sys.TlsRoots, awstls.Na
         if client.aws == 0 { client.broken = AWS_BROKEN } else if !io.config.insecure && !io.aws_roots(client.aws) { client.broken = AWS_ROOTS }
     } else { client.broken = "BLOOD_BROWSER_TLS must be aws-lc or builtin, so nothing can be encrypted." }
     io.roots.push(move client)
-}
-
-/// The system's trusted certificates may have changed. Connections go on as they are.
-pub fn Io.refresh_roots(mut io: Io) needs { std.sys.Fs, std.sys.TlsRoots, awstls.Native } {
-    if io.roots.is_empty() || io.config.insecure { return }
-    if !io.roots[0].own.is_empty() {
-        let store = io.read_roots()
-        io.roots[0].own[0].replace_roots(move store)
-        return
-    }
-    let client = io.roots[0].aws
-    if client == 0 { return }
-    let ok = io.aws_roots(client)
-    io.roots[0].broken = if ok { "" } else { AWS_ROOTS }
-}
-
-pub fn Io.drop_roots(mut io: Io) needs { awstls.Native } {
-    while move (try io.roots.pop()) is .Ok(client) { client.release() }
-}
-
-/// As `read_roots`, for AWS-LC. What the system distrusts goes in first. `false` when that failed, for then
-/// nobody may be trusted.
-priv fn Io.aws_roots(io: Io, client: u64) -> bool needs { std.sys.Fs, std.sys.TlsRoots, awstls.Native } {
-    if awstls.Native.roots(client) != 1 || !aws_system_roots(client) { return false }
-    for path in io.config.ca_files.clone() {
-        for der in pem_certificates(std.sys.Fs.read(path) ?? []) { let _ = awstls.Native.anchor(client, der.view_of(), 0) }
-    }
-    true
-}
-
-priv fn aws_system_roots(client: u64) -> bool needs { std.sys.TlsRoots, awstls.Native } {
-    // Without a store of the system's there is nobody to trust, which each handshake then says.
-    let source = std.sys.TlsRoots.system_roots() ?? return true
-    match source {
-        std.sys.RootSource.Pem { bytes } => {
-            for der in pem_certificates(bytes.view_of()) { let _ = awstls.Native.anchor(client, der.view_of(), 0) }
-        }
-        std.sys.RootSource.Der { certs, ca_only, denied } => {
-            for der in denied { if awstls.Native.deny(client, der.view_of()) != 1 { return false } }
-            let only = if ca_only { 1u32 } else { 0u32 }
-            for der in certs { let _ = awstls.Native.anchor(client, der.view_of(), only) }
-        }
-    }
-    true
 }
 
 pub fn Io.read_roots(io: Io) -> tls.TrustStore needs { std.sys.Fs, std.sys.TlsRoots } {

@@ -1,0 +1,31 @@
+/// Places of videos that a client plays itself and draws under the page's own buttons and signs. The client marks them;
+/// their place is painted in one colour. Painted once black and once white, the difference tells how much of the video
+/// shows through what lies over it.
+namespace paint
+
+pub const PLAYED: str = "blood-played"
+
+/// Whether a client plays this one.
+pub fn plays(d: dom.Document, n: base.NodeId) -> bool {
+    if n.is_none() || n.ix >= d.nodes.len() || d.nodes[n.ix].name != base.atom.VIDEO { return false }
+    if d.atoms.find(PLAYED) is .Some(a) { d.has_attr(n, a) } else { false }
+}
+
+/// How much shows through each pixel of `white`, as a grey picture. `black` is the larger one, and has it at `x`, `y`.
+/// `None` when nothing lies over it.
+pub fn shows_through(black: raster.Bitmap, white: raster.Bitmap, x: u32, y: u32) -> Option<Vec<u8>> {
+    let out: Vec<u8> = Vec.with_capacity(white.px.len())
+    let free = true
+    for r in 0..white.h.to_u64() {
+        let from = ((y.to_u64() + r) * black.w.to_u64() + x.to_u64()) * 4
+        for c in 0..white.w.to_u64() {
+            let light = white.px[(r * white.w.to_u64() + c) * 4 + 1]
+            let dark = black.px[from + c * 4 + 1]
+            let t = if light > dark { light - dark } else { 0u8 }
+            if t != 255 { free = false }
+            for _ in 0..3 { out.push(t) }
+            out.push(255)
+        }
+    }
+    if free { .None } else { .Some(move out) }
+}

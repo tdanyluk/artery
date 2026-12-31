@@ -1,0 +1,32 @@
+namespace paint
+
+test "parts that stay in place are listed, and the page can be painted without them" {
+    let d = dom.Document.new()
+    let h = d.create_element("html")
+    d.append(d.root, h)
+    let body = d.create_element("body")
+    d.append(h, body)
+    for name in ["p", "nav", "p", "header"] { let n = d.create_element(name); d.append(body, n) }
+    let e = css.Engine.new(css.Media {})
+    e.set_sheets([css.parse_sheet("html,body,p,nav,header{display:block;margin:0}p{height:300px}nav{height:20px;width:50px;position:sticky;top:10px;background:#0f0}header{position:fixed;top:0;left:60px;width:40px;height:8px;background:#f00}", "")])
+    let st = e.style_all(mut d)
+    let db = fonts.FontDb.new()
+    let t = layout.run(d, st, mut db, Map.new(), layout.Options { viewport: base.Size { w: 100.0, h: 100.0 } })
+    // Nothing sticks yet at the top.
+    assert still_parts(t, st, base.Point { x: 0.0, y: 0.0 }).len() == 1
+    let at = base.Point { x: 0.0, y: 400.0 }
+    t.repin(at)
+    let parts = still_parts(t, st, at)
+    assert parts.len() == 2
+    for s in parts {
+        if s.area.w == 40.0 { assert s.area.x == 60.0 && s.area.y == 0.0 && s.from < 0.0 && s.to > 1000.0 }
+        else { assert s.area.w == 50.0 && s.area.y == 10.0 && s.from == 290.0 && s.to == 590.0 }
+    }
+    let cache = Cache.new()
+    let o = Options { clip: rect(0.0, 400.0, 100.0, 100.0) }
+    let all = render_with(mut cache, t, d, st, mut db, Images.new(), o)
+    o.without_still = true
+    let page = render_with(mut cache, t, d, st, mut db, Images.new(), o)
+    assert pixel(all, 5, 15) == base.Color { r: 0, g: 255, b: 0, a: 255 } && pixel(all, 70, 4) == base.Color { r: 255, g: 0, b: 0, a: 255 }
+    assert pixel(page, 5, 15) == base.WHITE && pixel(page, 70, 4) == base.WHITE
+}

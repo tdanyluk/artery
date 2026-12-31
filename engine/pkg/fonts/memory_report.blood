@@ -1,0 +1,8 @@
+/// What the files of fonts take, for tools that look for the biggest part.
+namespace fonts
+
+pub fn FontDb.memory(db: FontDb) -> u64 {
+    let n: u64 = 0
+    for f in db.files { n += f.data.cap() }
+    n
+}

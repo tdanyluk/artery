@@ -1,0 +1,45 @@
+/// Where the videos are that a client plays itself: paint/video.blood.
+namespace web
+
+/// The part of `clip` that holds them all, those in frames included. Empty when there are none.
+pub fn Host.video_place(mut h: Host, clip: base.Rect) -> base.Rect {
+    let nodes: Vec<u32> = []
+    for i in 0..h.view.tree.boxes.len() {
+        let n = h.view.tree.boxes[i].node
+        if paint.plays(h.doc, n) { nodes.push(n.ix) }
+    }
+    for (node, d) in frame_docs(h) {
+        let me = h.at
+        h.enter(d)
+        if frame_plays(mut h, 0) { nodes.push(node) }
+        h.enter(me)
+    }
+    let all = base.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    for n in nodes {
+        let r = (h.content_box(base.NodeId { ix: n }) ?? continue).intersect(clip)
+        if r.is_empty() { continue }
+        all = if all.is_empty() { r } else { all.union(r) }
+    }
+    all
+}
+
+priv fn frame_docs(h: Host) -> Vec<(u32, u32)> {
+    let out: Vec<(u32, u32)> = []
+    h.view.frames.for_each { node, d => out.push((node, d)) }
+    out
+}
+
+priv fn frame_plays(mut h: Host, depth: u32) -> bool {
+    if h.doc.atoms.find(paint.PLAYED).is_some() {
+        for i in 0..h.doc.nodes.len() { if paint.plays(h.doc, base.NodeId { ix: i.to_u32() }) { return true } }
+    }
+    if depth > 4 { return false }
+    for (_, d) in frame_docs(h) {
+        let me = h.at
+        h.enter(d)
+        let found = frame_plays(mut h, depth + 1)
+        h.enter(me)
+        if found { return true }
+    }
+    false
+}

@@ -88,8 +88,8 @@ priv struct Group {
     root_attempts: Vec<[u8; 32]> = []
 }
 
-/// `tx` holds what a TCP connection has still to send from `tx_at` on, and `rx` part of an answer.
-priv struct DnsWait { look: Lookup, fd: Vec<std.os.Fd>, live: bool, tx: std.bytes.Bytes, tx_at: u64 = 0, rx: std.bytes.Bytes }
+/// `tx` holds what a TCP connection has still to send from `tx_at` on, and `rx` part of an answer. `key`: windows_names.blood.
+priv struct DnsWait { look: Lookup, fd: Vec<std.os.Fd>, live: bool, tx: std.bytes.Bytes, tx_at: u64 = 0, rx: std.bytes.Bytes, key: [u8; 32] = [0u8; 32] }
 
 pub linear struct Io {
     config: net.Config
@@ -570,7 +570,7 @@ pub fn Io.dns_ask(mut io: Io, host: str) needs { std.sys.Net, std.sys.Poll, std.
         io.lookups[slot].look = move look
         io.lookups[slot].live = true
     }
-    io.dns_send(slot)
+    if std.os.target() is .Windows { io.name_ask(slot) } else { io.dns_send(slot) }
 }
 
 pub fn Io.dns_drop_socket(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll } {
@@ -612,7 +612,7 @@ priv fn Io.dns_send(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll, std.s
     }
 }
 
-priv fn Io.dns_done(mut io: Io, i: u64, addrs: Vec<std.sys.IpAddr>) needs { std.sys.Net, std.sys.Random, std.sys.Poll, awstls.Native } {
+pub fn Io.dns_done(mut io: Io, i: u64, addrs: Vec<std.sys.IpAddr>) needs { std.sys.Net, std.sys.Random, std.sys.Poll, awstls.Native } {
     io.dns_drop_socket(i)
     io.lookups[i].live = false
     let host = io.lookups[i].look.host.clone()
@@ -625,6 +625,7 @@ priv fn Io.dns_done(mut io: Io, i: u64, addrs: Vec<std.sys.IpAddr>) needs { std.
 
 priv fn Io.dns_event(mut io: Io, i: u64, gen: u32) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     if i >= io.lookups.len_linear() || !io.lookups[i].live || io.lookups[i].look.gen != gen { return }
+    if std.os.target() is .Windows { io.name_event(i); return }
     if io.lookups[i].look.stream { io.dns_stream_event(i); return }
     for _ in 0..32 {
         if io.lookups[i].fd.is_empty_linear() { return }
@@ -710,6 +711,7 @@ priv fn Io.dns_finish(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll, std
 priv fn Io.dns_tick(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
     if !io.lookups[i].live { return }
     if io.now < io.lookups[i].look.deadline_ns { io.soon(io.lookups[i].look.deadline_ns); return }
+    if std.os.target() is .Windows { io.dns_done(i, []); return }
     match io.lookups[i].look.expired() {
         .Done => io.dns_finish(i)
         _ => io.dns_send(i)

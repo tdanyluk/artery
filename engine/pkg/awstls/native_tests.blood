@@ -21,3 +21,19 @@ test "a client and a connection of it end in either order, and one without roots
         Native.release(c)
     }
 }
+
+test "Windows sends the addresses of a name to a port, with the key it was given" {
+    if std.os.target() is .Windows {
+        provide { std.sys.Net.Live, Native } {
+            let f = std.sys.bind_udp(std.sys.SocketAddr.localhost(0))?
+            defer { std.sys.Net.close(move f) ?? () }
+            let port = std.sys.Net.local_port(f)?.to_u32()
+            let key = [9u8; 32]
+            assert Native.name_ask(b"127.0.0.1", key, port) == 1
+            let got = std.bytes.Bytes.new()
+            let n = std.sys.Net.recv_upto(f, mut got, 600)?
+            assert n == 37 && got.byte(0) == 9 && got.byte(31) == 9 && got.byte(32) == 4 && got.byte(33) == 127 && got.byte(36) == 1
+            assert Native.name_ask(b"", key, port) == 0 && Native.name_ask(b"a\0b", key, port) == 0 && Native.name_ask(b"a", key[..5], port) == 0
+        }
+    }
+}

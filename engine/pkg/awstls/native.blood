@@ -18,6 +18,8 @@ pub shareable extern service Native {
     fn state(conn: u64, mut out: Info) = "awstls_state"
     fn take(conn: u64, which: u32, mut out: [u8]) -> u64 = "awstls_take"
     fn release(conn: u64) = "awstls_free"
+    /// Only on Windows: names_win.c.
+    fn name_ask(host: [u8], key: [u8], port: u32) -> i32 = "awstls_name_ask"
 }
 
 /// What `feed` and `seal` answer.

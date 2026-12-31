@@ -293,23 +293,6 @@ priv fn names_text(src: [u8], p: Peek) -> str {
 
 priv fn reader_of(s: std.bytes.Span) -> Reader { Reader { at: s.off.to_u64(), end: s.off.to_u64() + s.len.to_u64() } }
 
-/// Words, an issuer's address and the untrusted chain for a chain that another verifier refused. `chain` holds
-/// [32-bit big-endian length][DER]..., the server's own certificate first. This decides nothing.
-@cold
-pub fn explain_refusal(fault: tls.CertError, depth: u8, chain: [u8], host: str, now: i64) -> Error {
-    let certs: Vec<std.bytes.Span> = []
-    let at: u64 = 0
-    while chain.len - at >= 4 {
-        let n = std.bytes.load_u32_be(chain, at).to_u64()
-        at += 4
-        if n == 0 || n > chain.len - at { break }
-        certs.push(std.bytes.Span { off: at.to_u32(), len: n.to_u32() })
-        at += n
-    }
-    if certs.is_empty() { return Error { kind: .BadCertificate, message: "The server's certificate can't be read." } }
-    explain(tls.CertRejected { fault, depth }, chain, certs, host, now)
-}
-
 @cold
 priv fn explain(e: tls.CertRejected, src: [u8], certs: Vec<std.bytes.Span>, host: str, now: i64) -> Error {
     let answer = e.fault.alert().code()

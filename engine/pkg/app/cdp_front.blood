@@ -1076,20 +1076,3 @@ priv fn tool_worker_env() -> Vec<str> needs { std.sys.Env } {
     }
     env
 }
-
-/// Who encrypts for the pages of this process, by flag, environment or default.
-priv fn tls_choice_of(flag: str) -> str needs { std.sys.Env } {
-    net.tls_choice(if flag.is_empty() { std.sys.Env.var("BLOOD_BROWSER_TLS") ?? "" } else { flag })
-}
-
-/// Hand a flag's choice to page processes. Without one they read the variable they inherit.
-priv fn set_tls(mut env: Vec<str>, flag: str) {
-    if flag.is_empty() { return }
-    env.retain { e => !lower_ascii(e).starts_with("blood_browser_tls=") }
-    env.push("BLOOD_BROWSER_TLS=$flag")
-}
-
-priv fn tls_flag(value: str) -> str fails { ApiError } {
-    if !(value is "aws-lc" | "builtin") { fail bad("--tls must be aws-lc or builtin") }
-    base.own(value)
-}

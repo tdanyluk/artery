@@ -36,7 +36,7 @@ priv fn screenshot(mut page:web.Page,clip:base.Rect,transparent:bool) -> raster.
     }
     page.host.prepare_pictures(clip)
     web.paint_selection(mut page.host)
-    let options = web.screen_paint(clip,scale,backdrop,page.host.o.print,page.host.o.lcd_text)
+    let options = web.screen_paint(clip,scale,backdrop,page.host.o.print,page.host.o.lcd_text,page.host.o.without_still,page.host.o.video)
     let out = paint_prepared(mut page.host, options)
     page.host.clock.mark("paint")
     if page.host.repaint_for_fonts() { return page.host.paint(clip,backdrop) }

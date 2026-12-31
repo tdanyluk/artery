@@ -138,6 +138,8 @@ pub struct Tree {
     /// At most one set of measured runs, retained only during geometry edits.
     pub retained:Vec<Retained> = []
     pub pins:Vec<Pin> = []
+    /// Where the viewport was at the last `repin`.
+    pub pinned_at:base.Point = base.Point { x:0.0, y:0.0 }
     pub boxes: Vec<LBox>
     pub lines: Vec<Line>
     pub frags: Vec<Frag>
@@ -233,6 +235,7 @@ pub fn Tree.scroll_to(mut t:Tree,b:u32,x:f32,y:f32) {
 /// Reapply pins after restoring scroll offsets. The web host crops page
 /// coordinates at the viewport origin instead of scrolling box zero.
 pub fn Tree.repin(mut t:Tree, viewport:base.Point) {
+    t.pinned_at = viewport
     for i in 0..t.pins.len() {
         let pin = t.pins[i]
         let n = pin.box

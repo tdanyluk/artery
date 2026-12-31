@@ -1,0 +1,55 @@
+/// Windows looks names up itself, so that its hosts file, its DNS settings and VPNs count. `getaddrinfo` returns only
+/// with an answer, which can take ten seconds, so a thread of its own waits for it. The answer comes to a UDP socket on
+/// this computer that the poller watches, like one from a name server.
+namespace net
+
+/// Windows itself gives up earlier.
+priv const NAME_NS: u64 = 20 * SEC
+
+pub fn Io.name_ask(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
+    io.dns_drop_socket(i)
+    let key = io.random32()
+    let host = std.bytes.Bytes.new()
+    host.push_str(io.lookups[i].look.host)
+    let .Ok(f) = move (try std.sys.bind_udp(std.sys.SocketAddr.localhost(0))) else { io.dns_done(i, []); return }
+    let token = std.sys.Token { raw: TOKEN_DNS | (io.lookups[i].look.gen.to_u64() << 32) | i }
+    let ok = try {
+        std.sys.Net.set_nonblocking(f, true)?
+        let port = std.sys.Net.local_port(f)?
+        std.sys.Poll.register_fd(mut io.poller, f.borrow(), token, std.sys.Interest.of(.Readable))?
+        awstls.Native.name_ask(host.view_of(), key, port.to_u32()) == 1
+    } catch { std.sys.IoError { .. } => false }
+    io.lookups[i].fd.push_linear(move f)
+    if !ok { io.dns_done(i, []); return }
+    io.lookups[i].key = key
+    io.lookups[i].look.wait_system(io.now + NAME_NS)
+    io.soon(io.lookups[i].look.deadline_ns)
+}
+
+pub fn Io.name_event(mut io: Io, i: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
+    for _ in 0..32 {
+        if io.lookups[i].fd.is_empty_linear() { return }
+        io.net_in.clear()
+        let got = read_packet(io.lookups[i].fd, mut io.net_in, 4096)
+        if got < 0 { if got == -2 { io.dns_done(i, []) }; return }
+        if name_answer(io.net_in, io.lookups[i].key) is .Some(addrs) { io.dns_done(i, addrs); return }
+    }
+}
+
+/// The addresses in an answer of `awstls_name_ask`: 4 or 6 before the bytes of each. `None` when it isn't ours.
+pub fn name_answer(m: [u8], key: [u8; 32]) -> Option<Vec<std.sys.IpAddr>> {
+    if m.len() < 32 { return .None }
+    for i in 0..32 { if m[i] != key[i] { return .None } }
+    let out: Vec<std.sys.IpAddr> = []
+    let at: u64 = 32
+    while at < m.len() {
+        if m[at] == 4 && at + 5 <= m.len() {
+            out.push(.V4(std.sys.Ipv4Addr.from_bits(std.bytes.load_u32_be(m, at + 1))))
+            at += 5
+        } else if m[at] == 6 && at + 17 <= m.len() {
+            out.push(.V6(std.sys.Ipv6Addr { hi: std.bytes.load_u64_be(m, at + 1), lo: std.bytes.load_u64_be(m, at + 9) }))
+            at += 17
+        } else { return .None }
+    }
+    .Some(move out)
+}

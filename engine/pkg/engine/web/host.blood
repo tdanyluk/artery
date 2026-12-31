@@ -56,6 +56,10 @@ pub struct PageOptions {
     pub phone: bool = false
     /// Opt in only for a known RGB stripe output. Default screenshots are grayscale.
     pub lcd_text: bool = false
+    /// Paint without the parts that stay in place while the page scrolls.
+    pub without_still: bool = false
+    /// The colour of videos a client plays itself.
+    pub video: Option<base.Color> = .None
     /// Optional installed family for the generic monospace preference.
     pub fixed_font: str = ""
     pub print: bool = false

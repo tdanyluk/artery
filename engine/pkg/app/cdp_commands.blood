@@ -79,6 +79,7 @@ priv fn switches(mut c: Cdp, p: web.Page, session: u32, domain: str, method: str
             .Some("{}")
         }
         "Performance.getMetrics" => .Some("{\"metrics\":${page_metrics(p)}}")
+        "Blood.memory" => .Some("{\"parts\":${p.memory()}}")
         // This browser has no page-level security assessment yet. Do not claim
         // subscription success: callers need an explicit error rather than waiting
         // for visibleSecurityStateChanged events that cannot be produced safely.

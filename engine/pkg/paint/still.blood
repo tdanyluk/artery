@@ -1,0 +1,59 @@
+/// Parts that stay where they are on the screen while the page scrolls: fixed boxes, and sticky ones while they stick.
+/// A client that slides pictures of the page itself paints the page without them, and keeps them in place.
+namespace paint
+
+/// `area` is on the screen now. It stays there while the page is scrolled to between `from` and `to`; beyond, it moves
+/// with the page.
+@derive(Copy)
+pub struct Still { pub box: u32, pub area: base.Rect, pub from: f32, pub to: f32 }
+
+/// More than this share of the screen is a page of its own rather than a part of it.
+priv const MOST_OF_SCREEN: f32 = 0.45
+priv const MANY: u64 = 16
+priv const EVERYWHERE: f32 = 1.0e9
+
+/// In tree order. `scroll` is where the page is, and the boxes are pinned for it.
+pub fn still_parts(t: layout.Tree, st: css.Styles, scroll: base.Point) -> Vec<Still> {
+    let out: Vec<Still> = []
+    let screen = rect(0.0, 0.0, t.viewport.w, t.viewport.h)
+    for pin in t.pins {
+        if pin.port != 0 || pin.box >= t.boxes.len() || out.len() >= MANY { continue }
+        let b: view layout.LBox = t.boxes[pin.box]
+        if b.style >= st.pool.len() || st.pool[b.style].opacity == 0.0 { continue }
+        let area = t.page_rect(pin.box).offset(0.0 - scroll.x, 0.0 - scroll.y)
+        let seen = area.intersect(screen)
+        if seen.w <= 0.0 || seen.h <= 0.0 || seen.w * seen.h > MOST_OF_SCREEN * screen.w * screen.h { continue }
+        if pin.fixed { out.push(Still { box: pin.box, area, from: 0.0 - EVERYWHERE, to: EVERYWHERE }); continue }
+        let moved = b.y - pin.y
+        let (least, most) = sticky_room(t, pin)
+        if moved > 0.5 && moved < most - 0.5 { out.push(Still { box: pin.box, area, from: scroll.y - moved, to: scroll.y + most - moved }) }
+        if moved < -0.5 && moved > least + 0.5 { out.push(Still { box: pin.box, area, from: scroll.y - moved + least, to: scroll.y - moved }) }
+    }
+    out
+}
+
+/// How far up and down a sticky box can move in its containing block, as in `Tree.repin`.
+priv fn sticky_room(t: layout.Tree, pin: layout.Pin) -> (f32, f32) {
+    let p = t.boxes[pin.box].origin
+    if p >= t.boxes.len() { return (0.0, 0.0) }
+    let b: view layout.LBox = t.boxes[p]
+    let inside = if p == 0 { b.scroll_h } else { b.h - b.border.t - b.border.b }
+    (std.f32.min(b.border.t + b.padding.t - pin.y, 0.0), std.f32.max(b.border.t + inside - b.padding.b - t.boxes[pin.box].h - pin.y, 0.0))
+}
+
+/// Take the items of these boxes out of the scene. What `put_back` needs to undo it.
+priv fn take_out(mut sc: Scene, parts: [Still]) -> Vec<(u64, Vec<u32>)> {
+    let was: Vec<(u64, Vec<u32>)> = []
+    if parts.is_empty() { return was }
+    for i in 0..sc.items.len() {
+        let kids: Vec<u32> = []
+        for k in sc.items[i].kids {
+            let b = sc.items[k].box
+            if !parts.any({ s => s.box == b }) { kids.push(k) }
+        }
+        if kids.len() < sc.items[i].kids.len() { was.push((i, std.mem.replace(mut sc.items[i].kids, move kids))) }
+    }
+    was
+}
+
+priv fn put_back(mut sc: Scene, move was: Vec<(u64, Vec<u32>)>) { for (i, kids) in move was { sc.items[i].kids = kids } }

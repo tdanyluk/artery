@@ -50,6 +50,10 @@ pub struct Options {
     pub backdrop: base.Color = base.WHITE
     /// Opt in only for a known RGB stripe display. Offscreen and transparent surfaces use grayscale coverage.
     pub lcd: bool = false
+    /// Without the parts that stay in place while the page scrolls: still.blood.
+    pub without_still: bool = false
+    /// The colour of videos a client plays itself: video.blood.
+    pub video: Option<base.Color> = .None
 }
 
 pub fn Images.new() -> Images { Images { by_url: Map.new(), items: [] } }
