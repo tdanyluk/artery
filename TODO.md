@@ -1,5 +1,12 @@
 # To do
 
+- [ ] **Now, important,** asked on 2026-12-31, side by side with the Linux version. Shared code, built and tested on one system only:
+  - [ ] **While scrolling, lines overlap in a strange way.** Must never happen.
+  - [ ] **YouTube works fully, it is our demo piece:** it gets stuck while loading; scrolling past an edge has to work fully; then everything else a visitor uses.
+  - [ ] Some pictures don't load when scrolling down (perhaps try again a few times).
+  - [ ] Enter doesn't start a search on chatgpt.com.
+  - [ ] A page's own right-click menu always comes before ours, on every site. A right-click on a YouTube video has to open YouTube's menu (loop, copy the address, ...).
+  - [ ] Copy and Paste in a right-click menu for all input boxes and for text of the page. Not in the title bar any more.
 - [x] **Urgent:** the page's own buttons over a video (YouTube's player) can't be seen, also when they are see-through. Asked on 2026-12-31. Quick fix first: the engine paints a played video black and white and sends how much shows through (`paint/video.blood`, `cdp_video.blood`). Step 3 of the next item replaces it.
 - [ ] **telex.hu: half the memory of Edge**, a goal of its own, asked on 2026-12-31 ("take it seriously", "try to beat it 2x if possible").
   - Measured after 30 s with the same window size (`.work/mem.mjs`): the page's own process 465 MB here, 298 MB in Edge; all processes 483 MB here without our window, 539 MB in Edge. Goal: about 150 MB for the page and 270 MB for all.
@@ -15,7 +22,6 @@
   - [x] Look, like Windows 11 and Chrome: laid over the right edge, takes no width. At rest a thin rounded handle, about 6 px wide, 3 px from the edge, no track, no arrows. Mouse within about 14 px of the edge: widens smoothly to about 10 px, with a faint track. Half see-through grey that shows on light and dark pages, stronger under the mouse, stronger again while dragging. Handle at least 32 px long. Fades out about 1 s after the last scroll or mouse move over the page, comes back with either. All sizes follow the screen's scale.
   - [x] Dragging moves the page at once, with the rough picture until the sharp one comes, also when the mouse leaves the bar or the window. A click on the track moves one screen, holding repeats. Nothing on the bar reaches the page, everything beside it does. Hidden when the page fits and while a video is full screen. When the page grows while it loads, the handle doesn't jump during a drag. Each tab has its own state. Drawn again only when something on the bar changes.
   - [x] Unit tests: size and place of the handle, dragging to both ends, very long pages, pages that don't scroll. Window test: drag to the middle and the end, click the track, and the page gets none of it. Pictures on a light and a dark page: at rest, under the mouse, dragging.
-- [ ] Copy and Paste in the title bar's right-click menu, next to the task manager and the switches: for whatever has the cursor, the address bar or the page. Asked on 2026-12-31. Window build only.
 - [x] A right-click on the icon opens a small menu with "Use current page as homepage" instead of doing it at once. The empty page gets a nicer look, and the homepage is shown by its name or short site name, never as a raw link. Asked on 2026-12-31. Window build only.
 - [x] **Scrollbars inside pages** (menus, chats, code blocks), with the next engine build, asked on 2026-12-31: the same look, painted by the engine, draggable. Respect `scrollbar-width` (auto, thin, none), `scrollbar-color` and `::-webkit-scrollbar { display: none }`. Sideways bars too, also for a page wider than the window.
 - [ ] **Again and again: our engine code almost like a plugin**, asked on 2026-12-31. Every now and then, best right before an engine build, do a round that moves our code out of the original engine files into files of our own and leaves only small hooks, so that newer engine versions are easy to merge. Only where that makes sense, not for the number alone. Scripts in `merge/` help with a merge: `permission.py` takes the AWS-LC permission out of about 300 original lines before it and puts it back after. Count before and after with `git diff --diff-filter=M --shortstat ce9af66 -- engine`. 2026-12-31, before the first round: 1,064 added, 443 removed.
@@ -67,6 +73,9 @@
 - [ ] Linux: the window needs wgpu-native v29 (15 MB), font headers (1.2 MB) and an engine for Linux, all downloads: ask first. WSL Ubuntu first, then a small Debian without a Vulkan driver.
 - [x] Settings: switches for photos, audio and video. Test: `test/switches.ps1`.
 - [ ] Test in WSL (Linux), Ubuntu only. The user allowed WSL for this on 2026-12-30; other systems there stay untouched. The compiler on Windows can write Linux code (`--target x86_64-unknown-linux-gnu --emit ir`), a tiny program needs only the C library then. `app/media_linux.c` is written, not compiled yet.
+  - [ ] Test that it is the same on Linux as on Windows, asked on 2026-12-31: the same checks on both, pictures side by side, and a list of what differs. The user allowed the downloads (about 30 MB) that day.
+  - Use a current Ubuntu version, asked on 2026-12-31: a second one; the older one stays untouched.
+  - Rule, asked on 2026-12-31: as little difference as possible between the Linux and the Windows code. One code for both, Linux-only parts small and in files of their own, only where the system really differs.
 - [ ] **Next engine build**, collect first:
   - `hang.mjs`: endless calls (4.7 s) and heavy text work (6.5 s) still hold up leaving a page. The change for it (`LONG_NATIVE`) is built in, but has no effect. On YouTube the old page can hold up the next one for 5 to 9 s, probably for this reason (`.work/again.mjs`, about 1 in 6 with six engines at once).
   - A picture of a large page takes about a second while it loads (telex.hu), as the whole page is laid out again. The window asks for fewer then (`app/pace.blood`), which is only half a cure.

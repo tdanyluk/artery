@@ -47,6 +47,7 @@ pub fn draw_find(a: App, mut v: ui.View<Msg>) {
         v.key(.Escape, ui.Mods {}, .CloseFind)
         v.row("panel", ui.Box { w: .Fixed(FIND_W), h: .Fixed(42.0), gap: 4.0, align: .Center, style: panel }) { mut v =>
             v.text_field("text", if a.find.missing { "Not on this page" } else { "Find in page" }, a.find.text, ui.FieldSpec { w: .Fill, h: .Fixed(30.0), style: field }, { move change => .EditFind { change } })
+            v.on_right_click(.BoxMenu { field: .Find, x: std.f32.max(8.0, size.w - FIND_W - 24.0), y: a.top_h() + 52.0 })
             if a.find.missing { let red = v.style(ui.Style { color: .Some(rgb(0xFF8A9A)) }); v.label_styled("None", red) }
             icon_button(mut v, "up", "Previous", .Back, true, .FindNext { back: true }, 28.0, 16.0)
             icon_button(mut v, "down", "Next", .Forward, true, .FindNext { back: false }, 28.0, 16.0)

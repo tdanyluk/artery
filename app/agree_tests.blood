@@ -1,0 +1,80 @@
+namespace artery
+
+/// A picture of a page of "text" at `y`: dark marks whose pattern belongs to their place on the page, `down` lower than usual.
+fn written(y: f32, strip: i64, down: i64) -> Piece {
+    let (w, h) = (320i64, 200i64)
+    let pixels: Vec<u8> = Vec.filled((w * h * 4).to_u64(), 255u8)
+    for r in 0i64..h {
+        let on_page = y.to_i64() + r - down
+        for c in 0i64..w {
+            // Lines 20 apart, 12 high, each with marks of its own.
+            let line = on_page / 20
+            let dark = on_page >= 0 && on_page % 20 < 12 && ((c / 3 * 7 + line * line * 5 + line * 3) % 11) < 4
+            if dark { for k in 0i64..3 { pixels[((r * w + c) * 4 + k).to_u64()] = 20u8 } }
+        }
+    }
+    Piece { y, h: 200.0, strip, at_ms: 5_000, pic: image.Image { w: 320, h: 200, pixels: move pixels } }
+}
+
+fn written_page() -> App {
+    let a = App {}
+    a.scale = 1.0
+    a.page_w = 320.0
+    a.page_h = 200.0
+    a.now_ms = 6_000
+    a.p.scroll.fresh = false
+    a.p.scroll.length = 2_000.0
+    a.keep(written(0.0, -1, 0))
+    a
+}
+
+test "pictures of the same page fit, also one row apart, and those of a page that has shifted don't" {
+    let a = written_page()
+    assert a.fit_of(written(0.0, -1, 0), written(60.0, -1, 0)) is .Same
+    assert a.fit_of(written(0.0, -1, 0), written(60.0, -1, 1)) is .Same
+    assert a.fit_of(written(0.0, -1, 0), written(60.0, -1, 9)) is .Torn
+    assert a.fit_of(written(0.0, -1, 0), written(60.0, -1, 5)) is .Torn
+    assert a.fit_of(written(0.0, -1, 0), written(400.0, -1, 0)) is .Unknown
+    let blank = written(60.0, -1, 0)
+    for i in 0..blank.pic.pixels.len() { blank.pic.pixels[i] = 255u8 }
+    assert a.fit_of(written(0.0, -1, 0), blank) is .Unknown
+}
+
+test "a shifted page lets go of the older pictures" {
+    let a = written_page()
+    a.keep(written(136.0, 1, 0))
+    assert a.p.scroll.pieces.len() == 2 && !a.p.scroll.stiff
+    // The text moved down by 9 while the page stood still: the strip is of no use any more.
+    a.keep(written(0.0, -1, 9))
+    assert a.p.scroll.pieces.len() == 1 && !a.p.scroll.stiff && a.p.scroll.stale_ms == 6_000
+    // A strip of the page as it will be, before the frame on screen shows it: not beside each other either.
+    a.keep(written(136.0, 1, 30))
+    assert a.p.scroll.pieces.len() == 1 && a.p.scroll.pieces[0].strip == -1
+    // The next one is asked for a little later, or as soon as the page is scrolled.
+    assert a.strips_wait()
+    a.now_ms = 6_250
+    assert !a.strips_wait()
+}
+
+test "what stays in place while the page scrolls keeps the page from sliding" {
+    let a = written_page()
+    // The engine is at 60 now, and shows the same as before: something large lies over the page.
+    a.keep(Piece { y: 60.0, ..written(0.0, -1, 0) })
+    assert a.p.scroll.stiff && a.p.scroll.pieces.len() == 1 && a.p.scroll.shown == 60.0
+    a.p.scroll.target = 90.0
+    assert !a.slide(16.0) && a.p.scroll.shown == 60.0
+    let (_, n) = a.next_strips()
+    assert n == 0
+    // It's gone: two frames fit again.
+    a.keep(written(90.0, -1, 0))
+    a.keep(written(120.0, -1, 0))
+    assert !a.p.scroll.stiff
+}
+
+test "the page waits rather than show nothing" {
+    let a = written_page()
+    a.p.scroll.target = 100.0
+    assert !a.slide(16.0) && a.p.scroll.shown == 0.0
+    a.keep(written(100.0, -1, 0))
+    assert a.slide(16.0) && a.p.scroll.shown > 0.0
+}

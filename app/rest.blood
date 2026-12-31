@@ -18,7 +18,7 @@ fn App.tend_rest_memory(mut a: App) needs { Processes } {
     a.rest_ms = 0
     if a.touched() || a.p.loading || a.media.any({ m => m.playing }) { return }
     a.rested_ms = a.now_ms
-    if std.os.target() is .Windows { let _ = Processes.rest() }
+    let _ = Processes.rest()
 }
 
 test "memory is given back once after a page has settled, and again only after somebody did something" {

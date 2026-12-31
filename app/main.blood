@@ -15,7 +15,7 @@ fn take_pictures(mut a: App, mut work: Option<std.sys.Thread<Decoded>>) -> bool 
     if work.is_none() && !a.p.scroll.data.is_empty() {
         let strip = a.p.scroll.data_strip
         let at_ms = if strip == SMALL { a.p.scroll.small_ms } else { a.p.scroll.strip_ms }
-        let todo = Undecoded { data: std.mem.replace(mut a.p.scroll.data, ""), turn: a.p.scroll.turn, strip, at_ms, strip_px: a.page_h * a.scale }
+        let todo = Undecoded { data: std.mem.replace(mut a.p.scroll.data, ""), turn: a.p.scroll.turn, strip, at_ms, strip_px: a.page_h * a.scale, lead_px: lead_of(1, a.page_h) * a.scale }
         match move std.sys.Thread.spawn(move todo, std.sys.Thread.Options {}, decode_strips) {
             .Ok(t) => { if move std.mem.replace(mut work, .Some(move t)) is .Some(old) { let _ = std.sys.Thread.join(move old) } }
             .Err(e) => { let std.sys.Thread.SpawnError { arg, .. } = move e; if a.take_strips(decode_strips(move arg)) { any = true } }
@@ -72,21 +72,17 @@ fn save_changes(mut a: App) needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
 
 /// Entries chosen in the menu of the title bar.
 fn tend_title_menu(mut a: App) needs { Caption } {
-    if !(std.os.target() is .Windows) { return }
     let s = a.settings.clone()
     match Caption.chosen() {
         1 => a.on_choice(.Tasks)
         2 => a.on_choice(.Allow { kind: .Photos, on: !s.photos })
         3 => a.on_choice(.Allow { kind: .Audio, on: !s.audio })
         4 => a.on_choice(.Allow { kind: .Video, on: !s.video })
-        5 => a.copy_here()
-        6 => a.want_paste = true
         _ => {}
     }
 }
 
 fn tick_title_menu(s: Settings) needs { Caption } {
-    if !(std.os.target() is .Windows) { return }
     let on = [s.photos, s.audio, s.video]
     for i in 0..3 { Caption.tick(i.to_i32() + 2, if on[i] { 1 } else { 0 }) }
 }

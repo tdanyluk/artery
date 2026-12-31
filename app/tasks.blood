@@ -2,11 +2,8 @@
 namespace artery
 
 shareable extern service Processes {
-    @target(os: "windows")
     fn cores() -> i32 = "artery_cores";
-    @target(os: "windows")
     fn list(mut out: [f64]) -> i32 = "artery_processes";
-    @target(os: "windows")
     fn rest() -> i32 = "artery_rest";
 }
 
@@ -31,7 +28,7 @@ fn share(more: f64, ms: u64, cores: f64) -> f64 { if ms == 0 || more < 0.0 { 0.0
 /// Look again if the task manager is open and it is time.
 pub fn App.tend_tasks(mut a: App) needs { Processes } {
     if !a.tasks.open || a.now_ms < a.tasks.looked_ms + LOOK_MS { return }
-    if std.os.target() is .Windows { a.look_at_processes() }
+    a.look_at_processes()
     a.tasks.looked_ms = a.now_ms
     a.command(ID_PAGES, "", "Blood.processes", "{}")
     let at = a.at

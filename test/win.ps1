@@ -1,7 +1,8 @@
 $env:ARTERY_ICON = "$PSScriptRoot\test.ico" # a red D, so test windows can be told from your own
 # Sends mouse and key messages to one window and takes pictures of it.
 # `$MoreCode`: C# that goes with it, for the tests that need more.
-Add-Type -ReferencedAssemblies System.Drawing, System.Core (@'
+# With ARTERY_LINUX set the same tests steer the Linux version instead (linux\win.ps1).
+$Code = @'
 using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Imaging; using System.Linq; using System.Threading; using System.Runtime.InteropServices;
 public static class W {
   [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
@@ -50,7 +51,9 @@ public static class W {
     var c = bmp.GetPixel(a, b); return c.R + "," + c.G + "," + c.B; } }
   public static void Shot(IntPtr h, string path) { R r; GetClientRect(h, out r); using (var b = new Bitmap(r.Ri, r.B)) { using (var g = Graphics.FromImage(b)) { var dc = g.GetHdc(); PrintWindow(h, dc, 3); g.ReleaseHdc(dc); } b.Save(path); } }
 }
-'@ + $MoreCode)
+'@
+if ($env:ARTERY_LINUX) { . "$PSScriptRoot\..\linux\win.ps1"; $Code = (Use-Linux $Code) + $Far; if ($MoreCode -match 'class Keys2') { $MoreCode = '' } }
+Add-Type -ReferencedAssemblies System.Drawing, System.Core, System ($Code + $MoreCode)
 [void][W]::SetThreadDpiAwarenessContext([IntPtr]-4)
 # For the tests: start `$Exe`, wait for a window title. They count failures in `$script:fails`.
 function Start-App($page) { $script:app = if ($page) { Start-Process $Exe -ArgumentList $page -PassThru } else { Start-Process $Exe -PassThru }

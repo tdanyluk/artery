@@ -1,10 +1,11 @@
-/// Copy and Paste from the menu of the title bar, for whatever has the cursor.
+/// Cut, Copy and Paste for the boxes to type in: those of the window by their right-click menu, and the page.
 namespace artery
 
 /// What is selected on the page, also in a box to type in. Never a password.
 const SELECTED: str = "(() => { const e = document.activeElement; try { if (e && typeof e.value === 'string' && e.selectionStart !== e.selectionEnd) return e.type === 'password' ? '' : e.value.slice(e.selectionStart, e.selectionEnd); } catch {} return String(getSelection()); })()"
 
-enum Typing { Address, Name, Home, Page }
+/// The boxes of the window, and the page.
+pub enum Typing { Address, Name, Home, Find, Answer, Page }
 
 fn App.typing(a: App) -> Typing {
     if a.editing { return .Address }
@@ -12,15 +13,43 @@ fn App.typing(a: App) -> Typing {
     if a.panel { .Home } else { .Page }
 }
 
-pub fn App.copy_here(mut a: App) {
-    let text = match a.typing() {
-        .Address => a.address.selected()
-        .Name => a.name.selected()
-        .Home => a.home.selected()
-        .Page => { a.copy_selection(); return }
+/// Do something with the text of a box of the window.
+fn App.in_box(mut a: App, b: Typing, work: |mut ui.TextField| -> ()) {
+    match b {
+        .Address => work(mut a.address)
+        .Name => work(mut a.name)
+        .Home => work(mut a.home)
+        .Find => work(mut a.find.text)
+        .Answer => work(mut a.p.answer)
+        .Page => {}
     }
-    if !text.is_empty() { a.copied = .Some(text) }
 }
+
+/// The menu of a box of the window, below its left end at `x`, `y`.
+pub fn App.box_menu(mut a: App, move b: Typing, x: f32, y: f32) {
+    let text = ""
+    let some = false
+    a.in_box(b.clone()) { mut f => text = f.selected(); some = f.value.len > 0 }
+    a.menu = .Some(Menu { x, y, field: .Some(b), items: [
+        Item { name: "Cut", act: .Cut, on: !text.is_empty() }
+        Item { name: "Copy", act: .Copy, on: !text.is_empty() }
+        Item { name: "Paste", act: .Paste }
+        Item { name: "Select all", act: .SelectAll, on: some }
+    ], text })
+}
+
+/// What was chosen there.
+fn App.pick_in_box(mut a: App, move b: Typing, act: Act, move text: str) {
+    match act {
+        .Copy => a.copied = .Some(text)
+        .Cut => { a.copied = .Some(text); a.in_box(b.clone()) { mut f => let _ = f.cut() }; a.box_changed(b) }
+        .Paste => { a.want_paste = true; a.paste_to = .Some(b) }
+        .SelectAll => a.in_box(b) { mut f => let end = f.value.len; f.select(0, end) }
+        _ => {}
+    }
+}
+
+fn App.box_changed(mut a: App, b: Typing) { if b is .Find { a.find.missing = false } }
 
 /// The page answers with ID_COPY.
 pub fn App.copy_selection(mut a: App) {
@@ -31,10 +60,8 @@ pub fn App.copy_selection(mut a: App) {
 
 pub fn App.paste_here(mut a: App, text: str) {
     let line = text.replace("\r", "").replace("\n", " ")
-    match a.typing() {
-        .Address => { let _ = a.address.paste(line) }
-        .Name => { let _ = a.name.paste(line) }
-        .Home => { let _ = a.home.paste(line) }
-        .Page => a.page_command("Input.insertText", "{\"text\":${std.json.encode(text)}}")
-    }
+    let to = std.mem.replace(mut a.paste_to, .None) ?? a.typing()
+    if to is .Page { a.page_command("Input.insertText", "{\"text\":${std.json.encode(text)}}"); return }
+    a.in_box(to.clone()) { mut f => let _ = f.paste(line) }
+    a.box_changed(to)
 }

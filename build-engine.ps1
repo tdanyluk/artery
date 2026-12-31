@@ -9,9 +9,10 @@
 # -Db is where the compiler keeps its results, so that a small change needs only a small rebuild. An empty folder
 # makes a full build. Never run `blood check` with the same folder: the next build would take many times longer.
 # -Attach watches a build that already runs (the number of its cmd.exe), -Instead freezes the watcher it had until the build ends.
+# -Linux writes the Linux code instead (linux\engine.cmd, with results in a folder of its own); see BUILD.md.
 # -RamMB and -LimitMB set fixed limits instead. -Show only prints the limits.
 param([int]$LimitMB = 0, [int]$RamMB = 0, [int]$Jobs = 0, [int]$KeepFreeMB = 1200, [switch]$Show,
-  [int]$PauseRamMB = 1200, [int]$ResumeRamMB = 2000, [int]$NeedRamMB = 900, [int]$MinTotalMB = 1300, [int]$MinDiskGB = 6, [int]$Every = 30, [string]$Process = 'blood', [switch]$Dev, [string]$Compiler = '21f', [string]$Db = '../.work/db2', [int]$Attach = 0, [int]$Instead = 0)
+  [int]$PauseRamMB = 1200, [int]$ResumeRamMB = 2000, [int]$NeedRamMB = 900, [int]$MinTotalMB = 1300, [int]$MinDiskGB = 6, [int]$Every = 30, [string]$Process = 'blood', [switch]$Dev, [string]$Compiler = '21f', [string]$Db = '../.work/db2', [int]$Attach = 0, [int]$Instead = 0, [switch]$Linux)
 $ErrorActionPreference = 'Stop'
 Add-Type @'
 using System; using System.ComponentModel; using System.Runtime.InteropServices;
@@ -63,7 +64,7 @@ $env:PERF_HEAP = 'nt'; $env:BLOOD_QUERY_PROFILE = '1' # the helper's quick alloc
 if ($Jobs) { $env:BLOOD_JOBS = "$Jobs"; $env:BLOOD_THREADS = "$Jobs" } # 0: as many workers as the compiler wants
 Set-Location "$PSScriptRoot\engine"
 # After a change at the very bottom one core checks nearly everything again, for over half an hour. From nothing all cores do it.
-if ($Db -and !$Attach -and (Test-Path $Db) -and (Test-Path out/blood-browser.exe)) {
+if ($Db -and !$Attach -and !$Linux -and (Test-Path $Db) -and (Test-Path out/blood-browser.exe)) {
   $built = (Get-Item out/blood-browser.exe).LastWriteTime
   $deep = @(Get-ChildItem pkg/awstls, pkg/netio, pkg/net, pkg/tls12, pkg/base, pkg/css, pkg/engine/js -Recurse -Filter *.blood | Where-Object { $_.LastWriteTime -gt $built })
   if ($deep) {
@@ -73,9 +74,11 @@ if ($Db -and !$Attach -and (Test-Path $Db) -and (Test-Path out/blood-browser.exe
   }
 }
 $t = Get-Date
+$kind = if ($Linux) { 'linux' } elseif ($Dev) { 'dev' } else { 'full' }
+$run = if ($Linux) { '..\linux\engine.cmd' } else { '' }
 $mode = if ($Dev) { ' --dev' } else { '' } # --dev compiles sooner, but pages run about ten times slower
 $dbFlag = if ($Db) { " --db $Db" } else { '' } # no spaces in it: env.cmd passes the words on one by one
-$build = if ($Attach) { Get-Process -Id $Attach } else { Start-Process cmd -ArgumentList "/c ..\.tools\env.cmd $Compiler blood$dbFlag build app.main$mode -o out/blood-browser.exe --self-profile" -NoNewWindow -PassThru }
+$build = if ($Attach) { Get-Process -Id $Attach } else { Start-Process cmd -ArgumentList "/c $(if ($run) { $run } else { "..\.tools\env.cmd $Compiler blood$dbFlag build app.main$mode -o out/blood-browser.exe --self-profile" })" -NoNewWindow -PassThru }
 $null = $build.Handle
 $n = 0; $held = @{}; $lowRam = [int]::MaxValue; $lowAt = ''; $ram = $free; $capNow = Get-RamCap 0 $free
 $paused = @(); $why = ''; $asked = $false; $since = $null; $pauses = 0; $pausedSec = 0
@@ -137,8 +140,8 @@ try { while (!$build.WaitForExit(20)) {
 $t = $begun
 if ($Instead) { [Cap]::Resume((Get-Process -Id $Instead).Handle) }
 $code = $build.ExitCode
-if ($code -eq 0 -and $lastWork -and !$Attach) { "$(Get-Date -f 'yyyy-MM-dd HH:mm'),$(if ($Dev) { 'dev' } else { 'full' }),$([int]$lastWork),$([int]((Get-Date) - $t).TotalSeconds)" | Add-Content "$PSScriptRoot\.work\build-times.csv" }
+if ($code -eq 0 -and $lastWork -and !$Attach) { "$(Get-Date -f 'yyyy-MM-dd HH:mm'),$kind,$([int]$lastWork),$([int]((Get-Date) - $t).TotalSeconds)" | Add-Content "$PSScriptRoot\.work\build-times.csv" }
 "lowest free RAM $lowRam MB at $lowAt (pause below $PauseRamMB, resume above $ResumeRamMB)"
-if (!$Attach) { "$(Get-Date -f 'yyyy-MM-dd HH:mm'),$(if ($Dev) { 'dev' } else { 'full' }),$code,$lowRam,$pauses,$([int]$pausedSec),$PauseRamMB,$ResumeRamMB" | Add-Content "$PSScriptRoot\.work\build-ram.csv" }
+if (!$Attach) { "$(Get-Date -f 'yyyy-MM-dd HH:mm'),$kind,$code,$lowRam,$pauses,$([int]$pausedSec),$PauseRamMB,$ResumeRamMB" | Add-Content "$PSScriptRoot\.work\build-ram.csv" }
 "exit $code after $([int]((Get-Date) - $t).TotalSeconds) s, peak $([Cap]::PeakMB()) MB of $LimitMB MB"
 exit $code

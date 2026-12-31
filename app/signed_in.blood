@@ -1,5 +1,6 @@
 /// Staying signed in, if the user wants that: the cookies that have an end date are then kept beside the settings.
 /// Windows encrypts them for this user, so a copy of the file is worth nothing on another PC or account.
+/// On Linux the file isn't encrypted, but only the user can read it.
 namespace artery
 
 pub const ID_JAR: u64 = 13
@@ -55,7 +56,6 @@ fn jar_path() -> str needs { std.sys.Env, std.sys.Process } {
 
 /// What was kept last time. Empty when there is nothing, or when it was made by another user.
 fn open_jar() -> str needs { Files, std.sys.Env, std.sys.Process, std.sys.Fs } {
-    if !(std.os.target() is .Windows) { return "" }
     let sealed = std.sys.Fs.read(jar_path()) catch { _ => return "" }
     let room: Vec<u8> = Vec.filled(JAR_ROOM, 0u8)
     let n = Files.open(sealed, mut room)
@@ -71,7 +71,6 @@ fn start_jar(mut a: App) needs { Files, std.sys.Env, std.sys.Process, std.sys.Fs
 
 /// Keep what is new, or forget everything when the user doesn't want it any more.
 fn tend_jar(mut a: App) needs { Files, std.sys.Env, std.sys.Process, std.sys.Fs } {
-    if !(std.os.target() is .Windows) { return }
     if !a.settings.stay { a.jar.text = "" }
     if a.jar.text == a.jar.kept { return }
     a.jar.kept = a.jar.text.clone()
@@ -80,6 +79,7 @@ fn tend_jar(mut a: App) needs { Files, std.sys.Env, std.sys.Process, std.sys.Fs 
     let n = Files.seal(a.jar.text, mut room)
     if n <= 0 { return }
     room.truncate(n.to_u64())
+    if Files.own(jar_path()) == 0 { return }
     std.sys.Fs.write(jar_path(), room) catch { _ => {} }
 }
 

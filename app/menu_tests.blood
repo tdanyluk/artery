@@ -115,15 +115,27 @@ test "copy and paste go to whatever has the cursor" {
     a.address.set("one two")
     a.editing = true
     a.address.select(4, 7)
-    a.copy_here()
-    assert (a.copied ?? "") == "two"
+    a.box_menu(.Address, 1.0, 1.0)
+    a.pick(.Copy)
+    assert (a.copied ?? "") == "two" && a.menu.is_none()
     a.paste_here("2\n")
     assert a.address.value.starts_with("one 2") && a.outbox.is_empty()
     a.editing = false
     a.paste_here("x\ny")
     assert a.outbox.len() == 1 && a.outbox[0].contains("x\\ny")
-    a.copy_here()
+    a.copy_selection()
     assert a.outbox.len() == 2 && a.outbox[1].contains("getSelection")
+    // A box of the window keeps its own menu's choice, whatever has the cursor.
+    a.find.text.set("red icon")
+    a.box_menu(.Find, 1.0, 1.0)
+    a.pick(.SelectAll)
+    a.box_menu(.Find, 1.0, 1.0)
+    a.pick(.Cut)
+    assert (a.copied ?? "") == "red icon" && a.find.text.value.is_empty()
+    a.box_menu(.Find, 1.0, 1.0)
+    a.pick(.Paste)
+    a.paste_here("barn")
+    assert a.find.text.value == "barn" && a.outbox.len() == 2
 }
 
 test "a right-click on the icon opens its menu" {

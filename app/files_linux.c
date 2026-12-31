@@ -1,0 +1,81 @@
+// Files outside of the page. The Linux half of files_win.c; texts are UTF-8.
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+// What the command writes, without the end of the last line. Returns the length, 0 when it fails or writes nothing.
+static int answer(const char *command, uint8_t *out, size_t room) {
+    FILE *p = popen(command, "r");
+    if (!p) return 0;
+    size_t n = fread(out, 1, room, p);
+    if (pclose(p) != 0 || n == room) return 0;
+    while (n > 0 && out[n - 1] == '\n') n--;
+    return (int)n;
+}
+
+// A path as C wants it. Returns 0 when it is too long.
+static int plain(const uint8_t *path, size_t n, char *out, size_t room) {
+    if (n == 0 || n >= room) return 0;
+    memcpy(out, path, n);
+    out[n] = 0;
+    return 1;
+}
+
+// The user's Downloads folder, whatever it is called in their language. Returns its length, 0 when there is none.
+int artery_files_downloads(uint8_t *out, size_t room) {
+    const char *home = getenv("HOME");
+    int n = answer("xdg-user-dir DOWNLOAD 2>/dev/null", out, room);
+    // The answer is the home folder itself when no other was ever set.
+    if (!home || (n > 0 && ((size_t)n != strlen(home) || memcmp(out, home, (size_t)n)))) return n;
+    n = snprintf((char *)out, room, "%s/Downloads", home);
+    return n > 0 && (size_t)n < room ? n : 0;
+}
+
+// Opens the folder of a file. Never opens the file itself. The program in between ends at once, so none is left over.
+void artery_files_reveal(const uint8_t *path, size_t n) {
+    char folder[4096];
+    while (n > 0 && path[n - 1] != '/') n--;
+    if (!plain(path, n, folder, sizeof folder)) return;
+    pid_t between = fork();
+    if (between == 0) {
+        if (fork() == 0) execlp("xdg-open", "xdg-open", folder, (char *)NULL);
+        _exit(0);
+    }
+    if (between > 0) waitpid(between, NULL, 0);
+}
+
+// Linux has no such mark: a new file can't be run there until the user allows it.
+int artery_files_mark(const uint8_t *path, size_t n) { (void)path; (void)n; return 1; }
+
+// GNOME's dialog or KDE's. Writes the chosen paths, one per line. Returns their length, 0 when it was cancelled.
+int artery_files_choose(int many, uint8_t *out, size_t room) {
+    return answer(many ? "if command -v zenity >/dev/null; then zenity --file-selection --multiple --separator='\n' 2>/dev/null; "
+                         "else kdialog --getopenfilename . --multiple --separate-output 2>/dev/null; fi"
+                       : "if command -v zenity >/dev/null; then zenity --file-selection 2>/dev/null; "
+                         "else kdialog --getopenfilename . 2>/dev/null; fi", out, room);
+}
+
+// Not every Linux can encrypt for one user. So the text stays as it is, in a file that is the user's alone.
+static int copied(const uint8_t *from, size_t n, uint8_t *out, size_t room) {
+    if (n > room) return 0;
+    memcpy(out, from, n);
+    return (int)n;
+}
+int artery_files_seal(const uint8_t *text, size_t n, uint8_t *out, size_t room) { return copied(text, n, out, room); }
+int artery_files_open(const uint8_t *text, size_t n, uint8_t *out, size_t room) { return copied(text, n, out, room); }
+
+// Makes the file if there is none, and lets only the user read it. Returns 0 when that can't be done.
+int artery_files_own(const uint8_t *path, size_t n) {
+    char name[4096];
+    if (!plain(path, n, name, sizeof name)) return 0;
+    int f = open(name, O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+    if (f < 0) return 0;
+    int good = fchmod(f, 0600) == 0;
+    close(f);
+    return good;
+}

@@ -129,15 +129,12 @@ pub fn field_style(mut v: ui.View<Msg>, active: bool, right: f32 = 12.0) -> ui.S
 }
 
 shareable extern service Caption {
-    @target(os: "windows")
     fn tint(back: u32, text: u32) -> i32 = "artery_title_bar";
-    @target(os: "windows")
     fn chosen() -> i32 = "artery_title_chosen";
-    @target(os: "windows")
     fn tick(i: i32, on: i32) = "artery_title_tick";
 }
 
-/// Give Windows' own title bar the colour of the toolbar's surroundings. Older Windows versions keep theirs.
+/// Give Windows' own title bar the colour of the toolbar's surroundings. Older Windows versions and Linux keep theirs.
 pub fn tint_title_bar() needs { Caption } {
-    if std.os.target() is .Windows { let _ = Caption.tint(C_TITLE, C_TEXT) }
+    let _ = Caption.tint(C_TITLE, C_TEXT)
 }

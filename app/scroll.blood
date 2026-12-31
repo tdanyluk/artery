@@ -52,6 +52,11 @@ pub struct Scroll {
     asked_ms: u64 = 0
     /// The wheel didn't move the page here, so don't slide it until the pointer is elsewhere.
     held: bool = false
+    /// Pictures of this page don't fit together, so it is shown only as the engine draws it: agree.blood.
+    stiff: bool = false
+    /// How many strips in a row didn't fit to the frame, and when the last one came.
+    refused: u32 = 0
+    refused_ms: u64 = 0
     /// The next frame shows another page. Until it is on screen, the old page is.
     fresh: bool = true
     /// Strips drawn before this moment are out of date.
@@ -153,6 +158,7 @@ pub fn App.frame_at(mut a: App, y: f32) {
 pub fn App.start_page(mut a: App, y: f32) {
     a.p.scroll.fresh = false
     a.p.scroll.held = false
+    a.p.scroll.stiff = false
     a.p.scroll.pieces.clear()
     a.p.scroll.small.clear()
     a.p.scroll.engine = y
@@ -186,16 +192,24 @@ pub fn App.new_page(mut a: App) {
 /// Slide towards the target. True when the picture moved.
 pub fn App.slide(mut a: App, ms: f32) -> bool {
     let left = a.p.scroll.target - a.p.scroll.shown
-    if left == 0.0 { return false }
+    if left == 0.0 || a.p.scroll.stiff { return false }
     if left.abs() < 0.6 { a.p.scroll.shown = a.p.scroll.target; return true }
     // The same feel at any frame rate: about two thirds of the way every 40 ms.
     let part = std.f32.min(1.0, ms / (ms + 40.0) * 1.3)
-    a.p.scroll.shown += left * part
+    let next = a.p.scroll.shown + left * part
+    // Rather wait for a picture than show nothing. The one for the target may be there already.
+    if a.p.scroll.small.is_empty() && !a.p.scroll.pieces.is_empty() && !a.covers(next) {
+        if !a.covers(a.p.scroll.target) { return false }
+        next = a.p.scroll.target
+    }
+    a.p.scroll.shown = next
     true
 }
 
 /// Keep a decoded picture. A frame replaces the previous one unless that shows something nothing else does.
 pub fn App.keep(mut a: App, move p: Piece) {
+    if !a.agree_on(p) { return }
+    if p.strip < 0 && a.p.scroll.stiff { a.p.scroll.shown = p.y }
     if p.strip >= 0 {
         let k = p.strip
         a.p.scroll.pieces.retain { x => x.strip != k }
@@ -302,7 +316,7 @@ fn App.need(a: App, k: i64) -> u32 {
 /// two at once, because the engine needs about as long for one as for two.
 pub fn App.next_strips(a: App) -> (i64, i64) {
     let h = a.page_h
-    if a.p.scroll.fresh || h < 1.0 || a.p.scroll.length <= h + 1.0 { return (0, 0) }
+    if a.p.scroll.fresh || a.p.scroll.stiff || a.strips_wait() || h < 1.0 || a.p.scroll.length <= h + 1.0 { return (0, 0) }
     let here = (a.p.scroll.target / h).to_i64()
     let ahead = a.side(true)
     let back = a.side(false)
@@ -330,6 +344,9 @@ fn App.run_of(a: App, k: i64, step: i64, state: u32) -> (i64, i64) {
     (if step > 0 { k } else { k - n + 1 }, n)
 }
 
+/// How much earlier than its place strip `k` begins.
+pub fn lead_of(k: i64, page_h: f32) -> f32 { if k <= 0 { 0.0 } else { std.f32.min(LEAD, page_h / 2.0) } }
+
 fn App.capture(mut a: App, strip: i64, y: f32, h: f32, scale: f32, quality: u32) {
     let w = a.page_w
     a.p.scroll.strip = strip
@@ -343,13 +360,14 @@ fn App.ask_strips(mut a: App, k: i64, n: i64) {
     a.p.scroll.strip_ms = a.now_ms
     a.p.scroll.frames_seen = a.p.scroll.frames
     let h = std.f32.min(a.page_h * n.to_f32(), a.p.scroll.length - y)
-    a.capture(k, y, h, 1.0, 90u32)
+    let lead = lead_of(k, a.page_h)
+    a.capture(k, y - lead, h + lead, 1.0, 90u32)
 }
 
 /// Whether to draw the small picture of the whole page, which fills in where there is no strip yet.
 fn App.wants_small(a: App, missing: bool) -> bool {
     let s = a.p.scroll
-    if s.fresh || s.length <= a.page_h + 1.0 || s.length > 200_000.0 { return false }
+    if s.fresh || s.stiff || s.length <= a.page_h + 1.0 || s.length > 200_000.0 { return false }
     if s.small_ms == 0 { return true }
     if missing || a.now_ms < s.moved_ms + 300 { return false }
     s.small_ms < s.stale_ms && a.now_ms > s.small_ms + 1_500 || s.frames != s.small_frames && a.now_ms > s.small_ms + 30_000

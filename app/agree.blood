@@ -1,0 +1,131 @@
+/// Whether two pictures of the page fit together.
+///
+/// The window shows pictures of the page side by side that were made at different times. A page may change in between: a
+/// late picture or an advert pushes the text down, or something large stays in place while the rest scrolls. Then the
+/// old picture must not be seen beside the new one, or lines would be cut and doubled. So the two are compared where
+/// they show the same part of the page. If the text there differs, the older picture goes.
+namespace artery
+
+/// Compared in squares of this many pixels.
+const CELL: i64 = 16
+/// So many squares with something in them say enough.
+const ENOUGH: u32 = 6
+/// One in so many squares may differ, for what moves on the page. Real pages shifted by 3 rows differ in one of 4 or more,
+/// the same page in none.
+const MAY_DIFFER: u32 = 5
+/// Each strip begins this much earlier, so that it can be compared with the one before it.
+pub const LEAD: f32 = 64.0
+
+pub enum Fit { Same, Torn, Unknown }
+
+/// Two pictures over each other, in pixels: row `top_a` of the one is row `top_b` of the other. `skip` holds what stays
+/// in place on the screen, in rows of the overlap: that never fits.
+struct Over { a: view image.Image, b: view image.Image, top_a: i64, top_b: i64, rows: i64, skip: Vec<Part> }
+
+fn brightness(p: view image.Image, x: i64, y: i64) -> i64 {
+    let i = ((y * p.w.to_i64() + x) * 4).to_u64()
+    (p.pixels[i].to_i64() + p.pixels[i + 1].to_i64() * 2 + p.pixels[i + 2].to_i64()) / 4
+}
+
+/// The square at `x`, `y`: 0 when one of the two is plain there, 1 when both show the same, 2 when they don't.
+fn Over.square(o: Over, x: i64, y: i64) -> u32 {
+    let (low_a, high_a, low_b, high_b, far) = (255i64, 0i64, 255i64, 0i64, 0i64)
+    let apart: [i64; 64] = [0i64; 64]
+    for i in 0i64..64 {
+        let (px, py) = (x + i % 8 * 2, y + i / 8 * 2)
+        let (p, q) = (brightness(o.a, px, o.top_a + py), brightness(o.b, px, o.top_b + py))
+        low_a = std.num.min(low_a, p); high_a = std.num.max(high_a, p)
+        low_b = std.num.min(low_b, q); high_b = std.num.max(high_b, q)
+        apart[i.to_u64()] = (p - q).abs()
+    }
+    if high_a - low_a < 50 || high_b - low_b < 50 { return 0u32 }
+    let most = std.num.max(high_a - low_a, high_b - low_b)
+    for d in apart { if d * 3 > most { far += 1 } }
+    if far > 6 { 2u32 } else { 1u32 }
+}
+
+/// Upper, middle and lower part count for themselves: a page often shifts only below some point.
+fn Over.fit(o: Over) -> Fit {
+    let w = std.num.min(o.a.w, o.b.w).to_i64()
+    let zones = if o.rows >= CELL * 12 { 3i64 } else { 1i64 }
+    let known = false
+    for z in 0i64..zones {
+        let (some, off) = (0u32, 0u32)
+        let y = o.rows * z / zones
+        while y + CELL <= o.rows * (z + 1) / zones {
+            let x = 0i64
+            while x + CELL <= w {
+                if !o.skip.any({ s => x < s.x + s.w && x + CELL > s.x && y < s.y + s.h && y + CELL > s.y }) {
+                    let is = o.square(x, y)
+                    if is > 0u32 { some += 1 }
+                    if is == 2u32 { off += 1 }
+                }
+                x += CELL * 2
+            }
+            y += CELL
+        }
+        if some >= ENOUGH && off * MAY_DIFFER > some { return .Torn }
+        if some >= ENOUGH { known = true }
+    }
+    if known { .Same } else { .Unknown }
+}
+
+/// What stays in place in `p`, in rows of the overlap that begins at row `top` of it.
+fn App.staying(a: App, p: Piece, top: i64, mut out: Vec<Part>) {
+    for s in p.still { let at = a.pixels_of(s, s.y); out.push(Part { x: at.x, y: at.y - top, w: at.w, h: at.h }) }
+}
+
+/// Compare two pictures of the page. Their places are rounded to whole pixels, so they may be one row apart.
+pub fn App.fit_of(a: App, p: Piece, q: Piece) -> Fit {
+    let (at_p, at_q) = ((p.y * a.scale).round().to_i64(), (q.y * a.scale).round().to_i64())
+    let from = std.num.max(at_p, at_q)
+    let rows = std.num.min(at_p + p.pic.h.to_i64(), at_q + q.pic.h.to_i64()) - from - 2
+    if rows < CELL * 2 { return .Unknown }
+    let torn = false
+    for shift in [0i64, 1i64, -1i64] {
+        let (top_p, top_q) = (from - at_p + 1, from - at_q + 1 + shift)
+        let skip: Vec<Part> = []
+        a.staying(p, top_p, mut skip)
+        a.staying(q, top_q, mut skip)
+        match (Over { a: p.pic, b: q.pic, top_a: top_p, top_b: top_q, rows, skip }).fit() {
+            .Same => return .Same
+            .Torn => torn = true
+            .Unknown => {}
+        }
+        // Nothing to see: one row further won't tell more.
+        if !torn { return .Unknown }
+    }
+    .Torn
+}
+
+/// Let go of what doesn't fit to the new picture `p`. False when `p` itself is of no use.
+fn App.agree_on(mut a: App, p: Piece) -> bool {
+    let frame = p.strip < 0
+    let (torn, same) = (false, false)
+    for q in a.p.scroll.pieces {
+        // Only two frames of a page that has scrolled in between tell whether it can be slid at all.
+        let telling = frame && q.strip < 0 && (q.y - p.y).abs() * a.scale >= 8.0
+        match a.fit_of(p, q) {
+            .Torn => { torn = true; if telling { a.p.scroll.stiff = true } }
+            .Same => { if telling { same = true } }
+            .Unknown => {}
+        }
+    }
+    if same && !torn { a.p.scroll.stiff = false }
+    if !torn { if same || !frame { a.p.scroll.refused = 0 }; return true }
+    a.p.scroll.small.clear()
+    a.p.scroll.stale_ms = a.now_ms
+    if frame { a.p.scroll.pieces.clear(); return true }
+    // The page has changed since the frame on screen was made. That stays until the next one comes.
+    a.p.scroll.pieces.retain { x => x.strip < 0 }
+    a.p.scroll.refused += 1
+    a.p.scroll.refused_ms = a.now_ms
+    false
+}
+
+/// Something that moves all the time would have every strip refused: wait longer each time, until the page is scrolled.
+pub fn App.strips_wait(a: App) -> bool {
+    let s = a.p.scroll
+    if s.refused == 0 || s.moved_ms > s.refused_ms { return false }
+    a.now_ms < s.refused_ms + (125u64 << std.num.min(s.refused, 8u32).to_u64())
+}

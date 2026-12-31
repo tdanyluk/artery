@@ -2,7 +2,7 @@
 namespace artery
 
 /// What the picture thread gets, and what it makes of it.
-pub struct Undecoded { data: str, turn: u64, strip: i64, at_ms: u64, strip_px: f32 }
+pub struct Undecoded { data: str, turn: u64, strip: i64, at_ms: u64, strip_px: f32, lead_px: f32 }
 pub struct Decoded { turn: u64, strip: i64, at_ms: u64, pics: Vec<image.Image> }
 
 pub fn decode(data: str) -> Option<image.Image> {
@@ -11,27 +11,27 @@ pub fn decode(data: str) -> Option<image.Image> {
     .Some(image.decode(bytes.view_of(), image.Caps.default()) catch { _ => return .None })
 }
 
-/// Decode a picture and cut it into strips.
+/// Decode a picture and cut it into strips. Each begins `lead_px` earlier than its place, so the rows there are in two
+/// of them; the first strip of a page has none before it.
 pub fn decode_strips(move u: Undecoded) -> Decoded {
     let out = Decoded { turn: u.turn, strip: u.strip, at_ms: u.at_ms, pics: [] }
     let pic = decode(u.data) ?? return move out
-    if u.strip == SMALL || pic.h.to_f32() <= u.strip_px + 1.0 { out.pics.push(move pic); return move out }
+    if u.strip == SMALL { out.pics.push(move pic); return move out }
+    let first = if u.strip == 0 { 0.0f32 } else { u.lead_px }
     let row = pic.w.to_u64() * 4
     let h = pic.h.to_u64()
-    let at = 0u64
-    let i = 1u64
-    while at < h {
-        let end = std.num.min(h, (u.strip_px * i.to_f32()).round().to_u64())
+    let i = 0.0f32
+    loop {
+        let begin = first + u.strip_px * i
+        let from = std.f32.max(0.0, begin - u.lead_px).round().to_u64()
+        let to = std.num.min(h, (begin + u.strip_px).round().to_u64())
         // A leftover of a row or two is rounding, not a strip.
-        if end > at + 2 {
-            let pixels = Vec.filled((end - at) * row, 255u8)
-            pixels.copy_from_slice(0, pic.pixels.view_of(), at * row, (end - at) * row)
-            out.pics.push(image.Image { w: pic.w, h: (end - at).to_u32(), pixels: move pixels })
-        }
-        at = std.num.max(end, at + 1)
-        i += 1
+        if (begin.round().to_u64()) + 2 >= to { return move out }
+        let pixels = Vec.filled((to - from) * row, 255u8)
+        pixels.copy_from_slice(0, pic.pixels.view_of(), from * row, (to - from) * row)
+        out.pics.push(image.Image { w: pic.w, h: (to - from).to_u32(), pixels: move pixels })
+        i += 1.0
     }
-    move out
 }
 
 /// Take in what the picture thread made, unless the page changed meanwhile.
@@ -45,7 +45,7 @@ pub fn App.take_strips(mut a: App, move d: Decoded) -> bool {
         // Only a strip of today's width fits.
         if (pic.w.to_f32() - a.page_w * a.scale).abs() < 2.0 {
             let h = pic.h.to_f32() / a.scale
-            a.keep(Piece { y: k.to_f32() * a.page_h, h, strip: k, at_ms: d.at_ms, pic: move pic })
+            a.keep(Piece { y: k.to_f32() * a.page_h - lead_of(k, a.page_h), h, strip: k, at_ms: d.at_ms, pic: move pic })
         }
         k += 1
     }

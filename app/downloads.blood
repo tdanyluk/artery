@@ -2,17 +2,12 @@
 namespace artery
 
 shareable extern service Files {
-    @target(os: "windows")
     fn downloads(mut out: [u8]) -> i32 = "artery_files_downloads";
-    @target(os: "windows")
     fn reveal(path: [u8]) = "artery_files_reveal";
-    @target(os: "windows")
     fn mark(path: [u8]) -> i32 = "artery_files_mark";
-    @target(os: "windows")
     fn choose(many: i32, mut out: [u8]) -> i32 = "artery_files_choose";
-    @target(os: "windows")
     fn seal(plain: [u8], mut out: [u8]) -> i32 = "artery_files_seal";
-    @target(os: "windows")
+    fn own(path: [u8]) -> i32 = "artery_files_own";
     fn open(sealed: [u8], mut out: [u8]) -> i32 = "artery_files_open";
 }
 

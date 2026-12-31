@@ -104,6 +104,8 @@ pub struct App {
     opening: Vec<Opening> = []
     media_name: str = ""
     want_paste: bool = false
+    /// The box it goes to. Without one: whatever has the cursor.
+    paste_to: Option<Typing> = .None
     copied: Option<str> = .None
 }
 

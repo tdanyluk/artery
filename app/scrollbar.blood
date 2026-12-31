@@ -76,7 +76,7 @@ fn App.go_to(mut a: App, y: f32) {
 fn App.drag(mut a: App, y: f32) {
     a.p.bar.top = y - (a.p.bar.grab ?? return)
     a.go_to(page_at(a.page_h, a.p.scroll.length, a.p.bar.top))
-    a.p.scroll.shown = a.p.scroll.target
+    if !a.p.scroll.stiff { a.p.scroll.shown = a.p.scroll.target }
     a.redraw = true
 }
 

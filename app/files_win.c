@@ -71,6 +71,9 @@ int artery_files_choose(int many, uint8_t *out, size_t room) {
     return (int)used;
 }
 
+// Nothing to do: the text in the file is encrypted.
+int artery_files_own(const uint8_t *path, size_t n) { (void)path; (void)n; return 1; }
+
 static int copied(BOOL ok, DATA_BLOB *from, uint8_t *out, size_t room) {
     int n = ok && from->cbData <= room ? (int)from->cbData : 0;
     memcpy(out, from->pbData, n);

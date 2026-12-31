@@ -1,0 +1,17 @@
+#!/bin/bash
+# In Ubuntu: joins the compiled parts of one program. usage: link.sh window|engine
+# Makes ~/artery/Artery or ~/artery/engine/blood-browser.
+set -e
+root=$(cd "$(dirname "$0")/.." && pwd); app=~/artery; parts=~/artery-parts/$1; mkdir -p $app/engine $parts
+out=$app/engine/blood-browser; libs=
+if [ "$1" = window ]; then
+  out=$app/Artery; cp -u $root/.work/linux/wgpu/lib/libwgpu_native.so $app/
+  libs="$app/libwgpu_native.so -lfontconfig -lharfbuzz -lfreetype -ldbus-1 -lxcb -lxkbcommon -lwayland-client"
+fi
+# Over the Windows drive the linker needs minutes to read them, a copy seconds.
+for old in $parts/*.o; do [ -e "$root/.work/linux/obj-$1/${old##*/}" ] || rm -f "$old"; done
+cp -u $root/.work/linux/obj-$1/*.o $parts/
+# Beside the old one first, so that a stopped link leaves no half program.
+gcc -o $out.new $parts/*.o -Wl,--gc-sections -Wl,-rpath,'$ORIGIN' $libs -lm -ldl -pthread
+mv -f $out.new $out
+ls -la $out

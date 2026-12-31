@@ -69,6 +69,7 @@ pub fn draw_ask(a: App, ask: Ask, mut v: ui.View<Msg>) {
             v.col("message", ui.Box { gap: 2.0 }) { mut v => for line in lines_of(ask.message, LINE_LETTERS) { v.label(line) } }
             if ask.kind == "prompt" { v.on_click(.FocusAnswer) }
             if ask.kind == "prompt" { v.text_field("text", "", a.p.answer, ui.FieldSpec { w: .Fill, h: .Fixed(34.0), style: field }, { move change => .EditAnswer { change } }) }
+            if ask.kind == "prompt" { v.on_right_click(.BoxMenu { field: .Answer, x: v.vp().w / 2.0, y: a.top_h() + 130.0 }) }
             v.row("buttons", ui.Box { w: .Fill, gap: 8.0, justify: .End, align: .Center }) { mut v =>
                 if a.p.asks >= MANY_ASKS { plain_button(mut v, "hush", "No more questions", .Hush) }
                 if ask.kind != "alert" { plain_button(mut v, "no", if ask.kind == "beforeunload" { "Stay" } else { "Cancel" }, .Answer { yes: false }) }

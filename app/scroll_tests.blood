@@ -74,7 +74,8 @@ test "strips are drawn ahead, several at once, away from the engine's own window
 
 fn nines(n: u64) -> Vec<image.Image> {
     let out: Vec<image.Image> = []
-    for _ in 0..n { out.push(image.Image { w: 10, h: 100, pixels: Vec.filled(4000, 9u8) }) }
+    // With the rows before their place: lead_of.
+    for _ in 0..n { out.push(image.Image { w: 10, h: 150, pixels: Vec.filled(6000, 9u8) }) }
     out
 }
 

@@ -10,6 +10,7 @@ pub enum Msg {
     Stop
     Home
     HomeMenu
+    BoxMenu { field: Typing, x: f32, y: f32 }
     HomeFromPage
     EditHome { change: ui.FieldChange }
     AsChrome { on: bool }
@@ -95,6 +96,7 @@ fn draw_bar(a: App, mut v: ui.View<Msg>) {
         v.on_right_click(.HomeMenu)
         v.stack("field", ui.Box { w: .Fill, h: .Fixed(32.0) }) { mut v =>
             v.text_field("address", "Search or enter an address", a.address, ui.FieldSpec { w: .Fill, h: .Fixed(32.0), style: field }, { move change => .Edit { change } })
+            v.on_right_click(.BoxMenu { field: .Address, x: 170.0, y: a.top_h() - 8.0 })
             v.row("inside", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: inside }) { mut v =>
                 icon_button(mut v, "star", if marked { "Remove from the favorites" } else { "Add to the favorites" }, .Star { full: marked }, true, .ToggleMark, 28.0, 18.0)
             }
@@ -208,6 +210,7 @@ fn App.on_reading(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
 fn App.on_choice(mut a: App, move msg: Msg) {
     match move msg {
         .HomeMenu => a.home_menu()
+        .BoxMenu { field, x, y } => a.box_menu(field, x, y)
         .HomeFromPage => a.home_from_page()
         .EditHome { change } => { let _ = a.home.apply_change(change) }
         .AsChrome { on } => a.changes.push(.AsChrome { on })
