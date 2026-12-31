@@ -45,11 +45,13 @@ private:
     bool kept_ = false;
 };
 
+bool isUsers(const fs::path &name) { return name == kSettings || name == kTabs || name == kCookies; }
+
 std::vector<fs::path> namesIn(const fs::path &folder)
 {
     std::vector<fs::path> names;
     for (const auto &entry : fs::directory_iterator(folder))
-        if (const fs::path name = entry.path().filename(); name != kNew && name != kOld && name != kSettings)
+        if (const fs::path name = entry.path().filename(); name != kNew && name != kOld && !isUsers(name))
             names.push_back(name);
     return names;
 }
@@ -156,6 +158,7 @@ void uninstall(const fs::path &folder, const Report &report)
         report.progress(double(i + 1) / double(files.size()));
     }
     fs::remove(folder / kFileList, ignored);
+    fs::remove(folder / kCookies, ignored);
     removeAll(folder / kNew);
     removeAll(folder / kOld);
     // Folders that are empty now, from the inside out; what isn't ours stays

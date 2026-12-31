@@ -15,8 +15,10 @@ try {
   Check 'the engine is the same, byte for byte' $same
   Check 'Windows lists it' ((Get-ItemProperty $key | Where-Object DisplayName -eq 'Artery Test').InstallLocation -eq $to)
   [IO.File]::WriteAllText("$to\settings.json", '{"home":"mine"}'); [IO.File]::WriteAllText("$to\Artery.exe", 'old')
+  [IO.File]::WriteAllText("$to\tabs.json", 'mine'); [IO.File]::WriteAllText("$to\cookies.dat", 'mine')
   Check 'updates' ((Run $Setup $quiet) -eq 0); "INFO updated in $ms ms"
   Check 'the program is new and the settings stayed' (((Get-Item "$to\Artery.exe").Length -gt 1MB) -and (Get-Content "$to\settings.json" -Raw) -like '*mine*')
+  Check 'so did the tabs and the cookies' ((Test-Path "$to\tabs.json") -and (Test-Path "$to\cookies.dat"))
   Check 'nothing is left over' (!(Test-Path "$to\.setup-old") -and !(Test-Path "$to\.setup-new"))
   # A setup file with a wrong byte in it changes nothing.
   $bytes = [IO.File]::ReadAllBytes($Setup); $bytes[$bytes.Length - 3000000] = $bytes[$bytes.Length - 3000000] -bxor 255; $bad = "$env:TEMP\artery-setup-damaged.exe"
@@ -28,7 +30,7 @@ try {
   Check 'with its window it closes by itself when done' ($app.WaitForExit(20000) -and $app.ExitCode -eq 0)
   Check 'removes' ((Run "$to\uninstall.exe" '--quiet') -eq 0)
   # The test version writes opened.txt instead of opening the browser.
-  Check 'only the settings are left' ((@(Get-ChildItem $to -Recurse -File | Where-Object Name -ne 'opened.txt').Name -join ',') -eq 'settings.json')
+  Check 'only the settings and tabs are left, not the cookies' ((@(Get-ChildItem $to -Recurse -File | Where-Object Name -ne 'opened.txt').Name -join ',') -eq 'settings.json,tabs.json')
   Check 'and Windows forgot it' (!(Get-ItemProperty $key | Where-Object DisplayName -eq 'Artery Test'))
   "$script:fails failed"
 } finally { Remove-Item $to -Recurse -Force -ErrorAction SilentlyContinue }
