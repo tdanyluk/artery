@@ -66,7 +66,7 @@ fn save_changes(mut a: App) needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
     bytes.push_str(s.text())
     std.sys.Fs.write(settings_path(), std.bytes.Bytes.into_vec(move bytes)) catch { _ => { a.p.status = "Not saved: settings.json can't be written."; return } }
     let old = std.mem.replace(mut a.settings, move s)
-    if old.photos != a.settings.photos { a.limit_all() }
+    if old.photos != a.settings.photos || old.scripts != a.settings.scripts { a.limit_all() }
     if old.as_chrome != a.settings.as_chrome { a.identify_all() }
 }
 
@@ -78,13 +78,14 @@ fn tend_title_menu(mut a: App) needs { Caption } {
         2 => a.on_choice(.Allow { kind: .Photos, on: !s.photos })
         3 => a.on_choice(.Allow { kind: .Audio, on: !s.audio })
         4 => a.on_choice(.Allow { kind: .Video, on: !s.video })
+        5 => a.on_choice(.Allow { kind: .Scripts, on: !s.scripts })
         _ => {}
     }
 }
 
 fn tick_title_menu(s: Settings) needs { Caption } {
-    let on = [s.photos, s.audio, s.video]
-    for i in 0..3 { Caption.tick(i.to_i32() + 2, if on[i] { 1 } else { 0 }) }
+    let on = [s.photos, s.audio, s.video, s.scripts]
+    for i in 0..4 { Caption.tick(i.to_i32() + 2, if on[i] { 1 } else { 0 }) }
 }
 
 fn show_title(a: App, sh: ui.Window) needs { ui.WindowHost } {

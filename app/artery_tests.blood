@@ -219,7 +219,9 @@ test "a damaged settings file is not taken for an empty one" {
     assert s.photos && s.audio && s.video
     s.apply(.Allow { kind: .Audio, on: false })
     let back = settings_in(s.text()) ?? Settings {}
-    assert back.photos && !back.audio && back.video
+    assert back.photos && !back.audio && back.video && back.scripts
+    s.apply(.Allow { kind: .Scripts, on: false })
+    assert !(settings_in(s.text()) ?? Settings {}).scripts
 }
 
 test "photos that are switched off are refused" {
@@ -228,7 +230,10 @@ test "photos that are switched off are refused" {
     a.limit_all()
     assert a.outbox[0].contains("Fetch.enable") && a.outbox[0].contains("Image")
     a.receive("{\"method\":\"Fetch.requestPaused\",\"sessionId\":\"S1\",\"params\":{\"requestId\":\"7\"}}")
-    assert a.outbox[1].contains("Fetch.failRequest") && a.outbox[1].contains("\"7\"")
+    assert a.outbox[2].contains("Fetch.failRequest") && a.outbox[2].contains("\"7\"")
+    a.settings.scripts = false
+    a.limit_all()
+    assert a.outbox[4].contains("setScriptExecutionDisabled") && a.outbox[4].contains("true")
 }
 
 test "the toolbar works without a real window" {

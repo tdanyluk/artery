@@ -6,7 +6,13 @@
   - [ ] Some pictures don't load when scrolling down (perhaps try again a few times).
   - [ ] Enter doesn't start a search on chatgpt.com.
   - [ ] A page's own right-click menu always comes before ours, on every site. A right-click on a YouTube video has to open YouTube's menu (loop, copy the address, ...).
+  - [ ] A switch for scripts, next to those for photos, audio and video.
   - [ ] Copy and Paste in a right-click menu for all input boxes and for text of the page. Not in the title bar any more.
+- [ ] **Sign-in and private mode**, asked on 2026-12-31, after the current work (YouTube and Linux):
+  - [ ] 1. Remove the "Stay signed in" switch from the settings. Normal windows always keep cookies, so one stays signed in after a restart, like in other browsers. This also applies if the switch was saved as off.
+  - [ ] 2. A private mode, opened with an icon or link (toolbar or tab right-click menu) and Ctrl+Shift+N. It opens a separate, clearly marked window that starts without the saved cookies. When it closes, it leaves no cookies, open tabs or other traces on disk.
+  - [ ] 3. A "Clear cookies" button in the settings, which signs out everywhere. Ask before clearing.
+  - [ ] 4. On Linux, encrypt the saved cookie file, as on Windows.
 - [x] **Urgent:** the page's own buttons over a video (YouTube's player) can't be seen, also when they are see-through. Asked on 2026-12-31. Quick fix first: the engine paints a played video black and white and sends how much shows through (`paint/video.blood`, `cdp_video.blood`). Step 3 of the next item replaces it.
 - [ ] **telex.hu: half the memory of Edge**, a goal of its own, asked on 2026-12-31 ("take it seriously", "try to beat it 2x if possible").
   - Measured after 30 s with the same window size (`.work/mem.mjs`): the page's own process 465 MB here, 298 MB in Edge; all processes 483 MB here without our window, 539 MB in Edge. Goal: about 150 MB for the page and 270 MB for all.

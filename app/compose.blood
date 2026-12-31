@@ -135,7 +135,7 @@ fn App.offset(a: App, i: u64) -> i64 { (a.p.scroll.pieces[i].y * a.scale).round(
 fn App.draw_piece(mut a: App, i: u64, w: u64, h: u64) {
     let at = a.offset(i)
     let under: Vec<(Part, Vec<u8>)> = []
-    if at != 0 && !a.p.scroll.small.is_empty() {
+    if at != 0 {
         for s in a.p.scroll.pieces[i].still {
             let p = a.pixels_of(s, s.y)
             p.y += at

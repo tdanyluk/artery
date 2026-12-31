@@ -52,6 +52,7 @@ fn App.page_made(mut a: App, id: u64, v: std.json.Value) {
     a.page_command("Page.setInterceptFileChooserDialog", "{\"enabled\":true}")
     a.start_media()
     if !a.settings.photos { a.limit_photos() }
+    if !a.settings.scripts { a.limit_scripts() }
     if a.settings.as_chrome { a.identify() }
     if a.at == a.front { a.start_pictures() } else { a.send_size(); a.rest(true) }
     if !a.p.first_url.is_empty() {

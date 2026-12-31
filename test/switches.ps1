@@ -1,4 +1,4 @@
-# Switches photos, audio and video off and on in the real window's settings, and looks at what the page then gets.
+# Switches photos, audio, video and scripts off and on in the real window's settings, and looks at what the page then gets.
 param([string]$Exe = "$PSScriptRoot\..\dist\Artery.exe", [string]$Shots = "$PSScriptRoot\shots", [int]$Port = 8798)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\win.ps1"
@@ -16,7 +16,17 @@ function Test-Page($what, $photo, $audio, $video) {
 }
 function Switch-At($y) { [W]::Click($h, 1177, 61); Start-Sleep -Milliseconds 300; [W]::Shot($h, "$Shots\switches.png"); [W]::Click($h, 227, $y); Start-Sleep -Milliseconds 300; [W]::Click($h, 1177, 61); Start-Sleep -Milliseconds 300 }
 
-$photos, $audio, $video = 232, 277, 317
+# With scripts off the page and its frame report nothing, and the page's part for that case is loaded.
+function Test-NoScripts {
+  $skip = @((Invoke-RestMethod "$base/log") -split "`n").Count; [W]::Click($h, 101, 61); Start-Sleep -Milliseconds 1500
+  $log = @((Invoke-RestMethod "$base/log") -split "`n" | Select-Object -Skip $skip); $ran = @($log | Where-Object { $_ -like '/say*' })
+  if (!$ran -and $log -contains '/noscript.png' -and $log -contains '/frame') { 'PASS scripts off' } else { $script:fails++; "FAIL scripts off: saw $($log -join ' ')" }
+  $was = [W]::Color($h, 760, 520); [W]::RightClick($h, 700, 500); Start-Sleep -Milliseconds 500; [W]::Shot($h, "$Shots\switches-menu.png")
+  if ([W]::Color($h, 760, 520) -ne $was) { 'PASS a right-click still opens our menu' } else { $script:fails++; 'FAIL a right-click opens no menu' }
+  [W]::Key($h, 27); Start-Sleep -Milliseconds 300
+}
+
+$photos, $audio, $video, $scripts = 232, 277, 317, 357
 try {
   Start-Sleep -Milliseconds 700; Start-App "$base/"; Wait-Title 'the page opens' 'Switches*' 20; Start-Sleep -Milliseconds 500
   Test-Page 'everything on' load playing playing
@@ -26,6 +36,8 @@ try {
   $s = Get-Content $settings -Raw | ConvertFrom-Json
   if (!$s.photos -and !$s.audio -and !$s.video) { 'PASS the choices are saved' } else { $script:fails++; 'FAIL the choices are not saved' }
   [W]::TitleMenu($h, 1); Start-Sleep -Milliseconds 300; Test-Page 'photos on again from the title bar' load error error
+  Switch-At $scripts; Test-NoScripts
+  Switch-At $scripts; Test-Page 'scripts on again' load error error
 } finally {
   if ($app -and !$app.HasExited) { Stop-Process -Id $app.Id -Force }
   Stop-Process -Id $site.Id -Force -ErrorAction SilentlyContinue; Remove-Item $settings -ErrorAction SilentlyContinue

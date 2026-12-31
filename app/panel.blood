@@ -9,7 +9,9 @@ pub fn draw_settings(a: App, mut v: ui.View<Msg>, h: f32) {
     v.col("settings", ui.Box { h: .Fixed(h), gap: 14.0, style: page }) { mut v =>
         setting(mut v, "home", "Homepage") { mut v =>
             let field = field_style(mut v, false)
-            v.text_field("address", "None", a.home, ui.FieldSpec { w: .Fill, h: .Fixed(36.0), style: field }, { move change => .EditHome { change } })
+            v.row("typing", ui.Box { w: .Fill }) { mut v =>
+                v.text_field("address", "None", a.home, ui.FieldSpec { w: .Fill, h: .Fixed(36.0), style: field }, { move change => .EditHome { change } })
+            }
             v.on_right_click(.BoxMenu { field: .Home, x: 220.0, y: a.top_h() + 74.0 })
             plain_button(mut v, "set", "Use this page", .HomeFromPage)
         }
@@ -28,6 +30,7 @@ fn draw_loading(a: App, mut v: ui.View<Msg>) {
     setting(mut v, "photos", "What pages may load") { mut v => checkbox(mut v, "Photos", a.settings.photos, .Allow { kind: .Photos, on: !a.settings.photos }) }
     setting(mut v, "audio", "") { mut v => checkbox(mut v, "Audio (videos play without sound when it's off)", a.settings.audio, .Allow { kind: .Audio, on: !a.settings.audio }) }
     setting(mut v, "video", "") { mut v => checkbox(mut v, "Video", a.settings.video, .Allow { kind: .Video, on: !a.settings.video }) }
+    setting(mut v, "scripts", "") { mut v => checkbox(mut v, "Scripts (many pages need them to work)", a.settings.scripts, .Allow { kind: .Scripts, on: !a.settings.scripts }) }
     setting(mut v, "reload", "") { mut v => v.label_styled("Reload an open page to apply a change.", dim) }
 }
 

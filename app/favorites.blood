@@ -21,7 +21,7 @@ pub fn App.save_name(mut a: App) {
     if !title.is_empty() { a.changes.push(.Rename { url, title }) }
 }
 
-pub fn name_field(i: u64) -> ui.Id { ui.key("root").child("favorites").child("frame").child("panel").child("list").child("favorite$i").child("name") }
+pub fn name_field(i: u64) -> ui.Id { ui.key("root").child("favorites").child("frame").child("panel").child("list").child("favorite$i").child("typing").child("name") }
 
 /// The list below its button at the right end of the toolbar.
 pub fn draw_favorites(a: App, mut v: ui.View<Msg>) {
@@ -48,7 +48,9 @@ fn draw_favorite(a: App, mut v: ui.View<Msg>, i: u64) {
         if a.renaming is .Some(url) {
             if url == mark.url {
                 let field = field_style(mut v, true)
-                v.text_field("name", "Name of this favorite", a.name, ui.FieldSpec { w: .Fill, h: .Fixed(30.0), style: field }, { move change => .EditName { change } })
+                v.row("typing", ui.Box { w: .Fill }) { mut v =>
+                    v.text_field("name", "Name of this favorite", a.name, ui.FieldSpec { w: .Fill, h: .Fixed(30.0), style: field }, { move change => .EditName { change } })
+                }
                 v.on_right_click(.BoxMenu { field: .Name, x: v.vp().w - LIST_W, y: a.top_h() + 36.0 + FAVORITE_H * i.to_f32() })
                 icon_button(mut v, "save", "Save the name", .Tick, true, .SaveName, 30.0, 18.0)
                 return

@@ -26,11 +26,9 @@ try {
       Use-Box 157; Start-Sleep -Milliseconds 700
       [W]::Shot($h, "$PSScriptRoot\shots\start-paste.png")
       [Windows.Forms.Clipboard]::SetText('other')
-      [W]::Click($h, 700, 400); Start-Sleep -Milliseconds 400
-      [W]::Click($h, 500, 62); Start-Sleep -Milliseconds 600
       Use-Box 187; Use-Box 127; Start-Sleep -Milliseconds 700
       $got = [Windows.Forms.Clipboard]::GetText()
-      if ($got -ne 'other') { "PASS Copy in the menu of the address bar took the address ($($got.Length) letters)" } else { 'FAIL Copy in the menu of the address bar took nothing' }
+      if ($got -eq 'localhost:9/pasted') { "PASS Copy in the menu of the address bar took the address ($($got.Length) letters)" } else { 'FAIL Copy in the menu of the address bar took nothing' }
     } finally { if ($before) { [Windows.Forms.Clipboard]::SetText($before) } else { [Windows.Forms.Clipboard]::Clear() } }
   } else { 'skipped: Copy and Paste, as the clipboard holds something that is not text' }
 } finally { if (!$app.HasExited) { Stop-Process -Id $app.Id -Force } }

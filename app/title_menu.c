@@ -1,10 +1,10 @@
 // Our own entries in the menu that a right-click on the title bar opens.
 #include <windows.h>
 
-enum { LINE = -1, FIRST = 0x1000, STEP = 0x10, ENTRIES = 4 }; // Windows uses the last four bits itself, and all from 0xF000
+enum { LINE = -1, FIRST = 0x1000, STEP = 0x10, ENTRIES = 5 }; // Windows uses the last four bits itself, and all from 0xF000
 
-static const WCHAR *const NAMES[ENTRIES] = { L"Task manager", L"Photos", L"Audio", L"Video" };
-static const int ORDER[] = { 0, LINE, 1, 2, 3 };
+static const WCHAR *const NAMES[ENTRIES] = { L"Task manager", L"Photos", L"Audio", L"Video", L"Scripts" };
+static const int ORDER[] = { 0, LINE, 1, 2, 3, 4 };
 static HWND window;
 static WNDPROC before;
 static int chosen;

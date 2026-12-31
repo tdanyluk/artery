@@ -8,7 +8,7 @@ const SHOW: str = "&&(()=>{const r=getSelection().getRangeAt(0),b=r.getBoundingC
 
 pub struct Find { open: bool = false, text: ui.TextField = ui.TextField {}, missing: bool = false }
 
-pub fn find_field() -> ui.Id { ui.key("root").child("find").child("panel").child("text") }
+pub fn find_field() -> ui.Id { ui.key("root").child("find").child("panel").child("typing").child("text") }
 
 pub fn App.open_find(mut a: App) { if !a.p.session.is_empty() && a.p.trouble.is_none() { a.find.open = true; a.find.missing = false } }
 pub fn App.close_find(mut a: App) { a.find.open = false }
@@ -46,7 +46,9 @@ pub fn draw_find(a: App, mut v: ui.View<Msg>) {
         v.key(.Enter, ui.Mods { shift: true }, .FindNext { back: true })
         v.key(.Escape, ui.Mods {}, .CloseFind)
         v.row("panel", ui.Box { w: .Fixed(FIND_W), h: .Fixed(42.0), gap: 4.0, align: .Center, style: panel }) { mut v =>
-            v.text_field("text", if a.find.missing { "Not on this page" } else { "Find in page" }, a.find.text, ui.FieldSpec { w: .Fill, h: .Fixed(30.0), style: field }, { move change => .EditFind { change } })
+            v.row("typing", ui.Box { w: .Fill }) { mut v =>
+                v.text_field("text", if a.find.missing { "Not on this page" } else { "Find in page" }, a.find.text, ui.FieldSpec { w: .Fill, h: .Fixed(30.0), style: field }, { move change => .EditFind { change } })
+            }
             v.on_right_click(.BoxMenu { field: .Find, x: std.f32.max(8.0, size.w - FIND_W - 24.0), y: a.top_h() + 52.0 })
             if a.find.missing { let red = v.style(ui.Style { color: .Some(rgb(0xFF8A9A)) }); v.label_styled("None", red) }
             icon_button(mut v, "up", "Previous", .Back, true, .FindNext { back: true }, 28.0, 16.0)

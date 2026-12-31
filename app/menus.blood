@@ -23,6 +23,7 @@ const LOOK: str = r#"(() => {
   let text = '';
   try { text = now && now.type !== 'password' && typeof now.value === 'string' && now.selectionStart !== now.selectionEnd ? now.value.slice(now.selectionStart, now.selectionEnd) : String(getSelection()); } catch {}
   const found = { link: link ? String(link.href) : '', image: image ? image.currentSrc || image.src : '', text, edit };
+  if (SCRIPTS_OFF) return JSON.stringify({ ...found, own: false }); // no menu of its own then, and timers don't run
   return new Promise(done => {
     const end = own => { removeEventListener('contextmenu', see, true); done(JSON.stringify({ ...found, own })); };
     const see = event => setTimeout(() => end(event.defaultPrevented)); // the page may stop the event on its way, so look first and ask later
@@ -38,7 +39,7 @@ pub fn App.ask_menu(mut a: App, x: f32, y: f32) {
     if session.is_empty() { return }
     a.menu_x = x * a.enlarged()
     a.menu_y = y * a.enlarged() + a.top_h()
-    let source = LOOK.replace("(X, Y)", "($x, ${a.engine_y(y)})")
+    let source = LOOK.replace("(X, Y)", "($x, ${a.engine_y(y)})").replace("SCRIPTS_OFF", if a.settings.scripts { "false" } else { "true" })
     a.command(ID_MENU, session, "Runtime.evaluate", "{\"expression\":${std.json.encode(source)},\"returnByValue\":true,\"awaitPromise\":true}")
 }
 

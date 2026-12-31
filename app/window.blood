@@ -96,11 +96,11 @@ fn draw_bar(a: App, mut v: ui.View<Msg>) {
         v.on_right_click(.HomeMenu)
         v.stack("field", ui.Box { w: .Fill, h: .Fixed(32.0) }) { mut v =>
             v.text_field("address", "Search or enter an address", a.address, ui.FieldSpec { w: .Fill, h: .Fixed(32.0), style: field }, { move change => .Edit { change } })
-            v.on_right_click(.BoxMenu { field: .Address, x: 170.0, y: a.top_h() - 8.0 })
             v.row("inside", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: inside }) { mut v =>
                 icon_button(mut v, "star", if marked { "Remove from the favorites" } else { "Add to the favorites" }, .Star { full: marked }, true, .ToggleMark, 28.0, 18.0)
             }
         }
+        v.on_right_click(.BoxMenu { field: .Address, x: 170.0, y: a.top_h() - 8.0 })
         if !a.loads.is_empty() { icon_button(mut v, "loads", "Downloads", .Download, true, .Loads) }
         icon_button(mut v, "favorites", "Favorites", .Favorites, true, .Favorites)
         icon_button(mut v, "settings", "Settings", .Settings, true, .Settings)
@@ -241,5 +241,5 @@ pub fn App.looks(a: App) -> str {
     let page = "${a.p.loading}|${a.p.status}|${a.p.url}|${a.p.title}|${a.p.history_at}/${a.p.history_len}|${a.front}/${a.tabs.len()}|${a.p.trouble.is_some()}|${a.p.asks}${a.p.ask.is_some()}${a.p.answer.rev}:${a.p.answer.selection.anchor}:${a.p.answer.selection.caret}"
     let typed = "${a.address.rev}:${a.address.selection.anchor}:${a.address.selection.caret}|${a.name.rev}:${a.name.selection.anchor}:${a.name.selection.caret}|${a.home.rev}:${a.home.selection.anchor}:${a.home.selection.caret}"
     let open = "${a.loads_open}${a.panel}${a.tasks.open}${a.favorites}${a.menu.is_some()}${a.renaming.is_some()}${a.find.open}${a.find.missing}${a.find.text.rev}:${a.find.text.selection.anchor}:${a.find.text.selection.caret}|${a.turned}|${a.bar_looks()}"
-    "$page|$typed|$open|${s.home}|${s.marks.len()}|${s.aws}${s.as_chrome}${s.photos}${s.audio}${s.video}"
+    "$page|$typed|$open|${s.home}|${s.marks.len()}|${s.aws}${s.as_chrome}${s.photos}${s.audio}${s.video}${s.scripts}"
 }

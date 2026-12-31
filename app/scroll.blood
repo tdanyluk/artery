@@ -280,11 +280,27 @@ pub fn App.covers(a: App, y: f32) -> bool {
     let at = y
     while at < end {
         let next = at
-        for p in a.p.scroll.pieces { if p.y <= at + 0.5 && p.y + p.h > next { next = p.y + p.h } }
+        for p in a.p.scroll.pieces { let to = a.shown_to(p, y, at); if to > next { next = to } }
         if next <= at { return false }
         at = next
     }
     true
+}
+
+/// How far down piece `p` shows the page from `at` on, with the top of the screen at `y`. Not what a part that stays in
+/// place covered in it, unless that is drawn over the same rows again.
+fn App.shown_to(a: App, p: Piece, y: f32, at: f32) -> f32 {
+    if p.y > at + 0.5 || p.y + p.h <= at { return at }
+    let to = p.y + p.h
+    if (p.y - y).abs() * a.scale < 0.5 { return to }
+    for s in p.still {
+        let (top, end) = (p.y + s.y, p.y + s.y + s.h)
+        let drawn = y + s.y_at(y)
+        let from = if top >= drawn { std.f32.max(top, drawn + s.h) } else { top }
+        let until = if top < drawn { std.f32.min(end, drawn) } else { end }
+        if until > from + 1.0 && until > at + 0.5 && from < to { to = std.f32.max(at, from) }
+    }
+    to
 }
 
 /// How many strips fit in the memory set aside for them, and how many of those lie on the side of the page

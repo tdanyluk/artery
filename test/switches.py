@@ -7,8 +7,9 @@ const watch = (e, n) => { for (const t of ['load', 'error', 'playing']) e.addEve
 const img = new Image(); watch(img, 'photo'); img.src = '/photo.png';
 const v = document.createElement('video'); v.muted = true; v.width = 400; watch(v, 'video'); v.src = '/video.mp4'; v.play().catch(() => {});
 const s = new Audio(); s.muted = true; watch(s, 'audio'); s.src = '/audio.mp4'; s.play().catch(() => {});
-</script>"""
-SEND = {'/': ('text/html', PAGE), '/photo.png': ('image/png', (FILES / '../docs/memory-10-tabs.png').read_bytes()),
+</script><noscript><img src=/noscript.png></noscript><iframe src=/frame></iframe>"""
+FRAME = b"<script>fetch('/say?frame')</script>In a frame"
+SEND = {'/': ('text/html', PAGE), '/frame': ('text/html', FRAME), '/photo.png': ('image/png', (FILES / '../docs/memory-10-tabs.png').read_bytes()),
         '/video.mp4': ('video/mp4', (FILES / 'pieces/v360.mp4').read_bytes()), '/audio.mp4': ('audio/mp4', (FILES / 'pieces/a.mp4').read_bytes())}
 
 class Site(http.server.BaseHTTPRequestHandler):
