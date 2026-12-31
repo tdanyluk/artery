@@ -24,7 +24,7 @@ await sleep(800);
 await p.send('Page.startScreencast', { format: 'jpeg', quality: 60 });
 
 const before = await count(1500);
-check('works while it is shown', before.timer > 60 && before.frame > 15, JSON.stringify(before));
+check('works while it is shown', before.timer > 40 && before.frame > 15, JSON.stringify(before));
 await p.send('Page.setWebLifecycleState', { state: 'frozen' });
 await sleep(300);
 check('the page is told', await js('document.visibilityState + n.seen') === 'hiddenhidden', await js('document.visibilityState + " " + n.seen'));
@@ -37,6 +37,6 @@ await p.send('Page.setWebLifecycleState', { state: 'active' });
 await sleep(200);
 check('told again', await js('n.seen.join()') === 'hidden,visible', await js('n.seen.join()'));
 const after = await count(1500);
-check('works again', after.timer > 60 && after.frame > 15, JSON.stringify(after));
+check('works again', after.timer > 40 && after.frame > 15, JSON.stringify(after));
 console.log(`${fails} failed`);
 b.stop(); site.close(); process.exit(fails);

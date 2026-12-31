@@ -52,6 +52,15 @@ public static class W {
   public static void Shot(IntPtr h, string path) { R r; GetClientRect(h, out r); using (var b = new Bitmap(r.Ri, r.B)) { using (var g = Graphics.FromImage(b)) { var dc = g.GetHdc(); PrintWindow(h, dc, 3); g.ReleaseHdc(dc); } b.Save(path); } }
 }
 '@
+# The window under test with its engine and their helpers; which of them are still there; and the end of one.
+function Get-Family { $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, WorkingSetSize); $ids = @($app.Id)
+  for ($i = 0; $i -lt 3; $i++) { $ids = @($ids + ($all | Where-Object { $ids -contains $_.ParentProcessId }).ProcessId | Where-Object { $_ } | Select-Object -Unique) }
+  $all | Where-Object { $ids -contains $_.ProcessId } | ForEach-Object { [pscustomobject]@{ Id = $_.ProcessId; Parent = $_.ParentProcessId; Name = $_.Name -replace '\.exe$'; MB = [int]($_.WorkingSetSize / 1MB) } } }
+function Find-Left($ids) { @(Get-Process -Id $ids -ErrorAction SilentlyContinue).Id }
+function Stop-One($id) { Stop-Process -Id $id -Force }
+# Private windows that the window under test opened. They outlive it.
+function Find-Private { @((Get-CimInstance Win32_Process -Filter "Name='Artery.exe'" | Where-Object { $_.ParentProcessId -eq $app.Id -and $_.CommandLine -like '*--private*' }).ProcessId | Where-Object { $_ }) }
+function Stop-Private($ids) { Stop-Process -Id $ids -Force -ErrorAction SilentlyContinue }
 if ($env:ARTERY_LINUX) { . "$PSScriptRoot\..\linux\win.ps1"; $Code = (Use-Linux $Code) + $Far; if ($MoreCode -match 'class Keys2') { $MoreCode = '' } }
 Add-Type -ReferencedAssemblies System.Drawing, System.Core, System ($Code + $MoreCode)
 [void][W]::SetThreadDpiAwarenessContext([IntPtr]-4)

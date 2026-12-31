@@ -34,6 +34,10 @@ try {
   Wait-Title 'a page with a menu of its own' 'Mine*'; Start-Sleep -Milliseconds 400
   [W]::RightClick($h, 400, 300); Wait-Title 'gets the click' 'Own menu*'; Start-Sleep -Milliseconds 500
   Test-Menu 'and ours stays closed' 620 321 $false
+  [W]::Click($h, 600, 61); Start-Sleep -Milliseconds 200; [W]::Type($h, "$base/player"); [W]::Key($h, 13)
+  Wait-Title 'a player that keeps the click to itself' 'Player*'; Start-Sleep -Milliseconds 400
+  [W]::RightClick($h, 400, 300); Wait-Title 'gets it' 'Video menu*'; Start-Sleep -Milliseconds 500
+  Test-Menu 'and ours stays closed there too' 620 321 $false
   [W]::Click($h, 201, 22)
   if ($app.WaitForExit(4000)) { 'PASS only one tab was left' } else { $script:fails++; 'FAIL the other tab is still there' }
 } finally {

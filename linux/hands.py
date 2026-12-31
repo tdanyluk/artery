@@ -108,22 +108,34 @@ class Window:
         return raw if line == w * 4 else b"".join(raw[k * line:k * line + w * 4] for k in range(h))
 
 
+def family(top):
+    """Number, parent, name and MB in RAM of a program and all that it started."""
+    all_of, ids = {}, {top}
+    for n in filter(str.isdigit, os.listdir("/proc")):
+        try: said = dict(line.split(":", 1) for line in open(f"/proc/{n}/status") if ":" in line)
+        except OSError: continue
+        all_of[int(n)] = int(said["PPid"]), said["Name"].strip(), int(said.get("VmRSS", "0 kB").split()[0]) // 1024
+    for _ in range(3): ids |= {n for n, p in all_of.items() if p[0] in ids}
+    return ";".join("%d %d %s %d" % (n, *all_of[n]) for n in sorted(ids) if n in all_of)
+
+
 def answer(w, q):
     """What goes back: a text, or for a picture its size and its points."""
     do, x, y = q["do"], q.get("x", 0), q.get("y", 0)
     if do == "title": return w.title()
     if do == "size": return "%d %d" % w.size()
+    if do == "family": return family(w.pid)
     if do == "move": w.move(x, y)
     if do in ("down", "rightdown"): w.button(x, y, LEFT if do == "down" else RIGHT, 1)
     if do in ("up", "rightup"): w.button(x, y, LEFT if do == "up" else RIGHT, 0)
     if do == "wheel": w.wheel(x, y, q["by"])
     if do == "char": w.key(q["key"])
-    if do == "key": w.key(KEYS.get(q["key"], q["key"] + 32 if 65 <= q["key"] <= 90 else q["key"]), CTRL if q.get("ctrl") else 0)
+    if do == "key": w.key(KEYS.get(q["key"], q["key"] + 32 if 65 <= q["key"] <= 90 else q["key"]), (CTRL if q.get("ctrl") else 0) | (1 if q.get("shift") else 0))
     if do == "close": w.close()
     if do == "picture":
         wide, high = w.size()
         points = w.pixels(0, 0, wide, high)
-        return "P%d %d" % ((wide, high) if points else (0, 0)), points or b""
+        return "#%d %d" % ((wide, high) if points else (0, 0)), points or b""
     return ""
 
 

@@ -36,14 +36,13 @@ try {
   # One click selects the old address.
   [W]::Click($h, 500, 62); Start-Sleep -Milliseconds 80; [W]::Type($h, "$base/anim"); [W]::Key($h, 13); Wait-Log 'address bar' 'raf:'
   "INFO window: $([W]::Rate($h, 100, 100, 3000)); page: $(([regex]::Matches((Get-Log), 'raf:\d+') | Select-Object -Last 1).Value)"
-  $all = @($app.Id) + @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id)" | ForEach-Object { $_.ProcessId; Get-CimInstance Win32_Process -Filter "ParentProcessId=$($_.ProcessId)" | ForEach-Object ProcessId })
-  $mb = Get-Process -Id $all -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) $([int]($_.WorkingSet64/1MB)) MB" }
+  $all = @(Get-Family); $mb = $all | ForEach-Object { "$($_.Name) $($_.MB) MB" }
   "INFO memory: $($mb -join ', ')"
   [W]::PostMessageW($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
   if ($app.WaitForExit(5000)) { 'PASS window closes' } else { $script:fails++; 'FAIL window closes' }
   Start-Sleep -Milliseconds 800
-  $left = @(Get-Process -Id $all -ErrorAction SilentlyContinue)
-  if ($left.Count -eq 0) { 'PASS engine ends with the window' } else { $script:fails++; "FAIL still running: $($left.Name -join ', ')" }
+  $left = @(Find-Left $all.Id | Where-Object { $_ })
+  if ($left.Count -eq 0) { 'PASS engine ends with the window' } else { $script:fails++; "FAIL still running: $($left -join ', ')" }
 } finally {
   if ($app -and !$app.HasExited) { Stop-Process -Id $app.Id -Force }
   Stop-Process -Id $site.Id -Force -ErrorAction SilentlyContinue

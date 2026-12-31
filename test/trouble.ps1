@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $script:fails = 0
 $env:ARTERY_SETTINGS = "$env:TEMP\artery-test-$Port.json"; Remove-Item $env:ARTERY_SETTINGS -ErrorAction SilentlyContinue
 $site = Start-Process python -ArgumentList "`"$PSScriptRoot\server.py`"", $Port -PassThru -WindowStyle Hidden
-function Engine { Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id) and Name='blood-browser.exe'" }
+function Engine { $all = @(Get-Family); $top = $all | Where-Object Name -eq 'Artery'; $all | Where-Object { $_.Name -eq 'blood-browser' -and $_.Parent -eq $top.Id } }
 function Check($what, $ok) { if ($ok) { "PASS $what" } else { "FAIL $what"; $script:fails++ } }
 try {
   Start-Sleep -Milliseconds 700
@@ -17,9 +17,9 @@ try {
   Start-Sleep 1
   $old = Engine; Check 'one engine runs' ($old -and @($old).Count -eq 1)
   # This test's own engine: it is a child of the window started above.
-  Stop-Process -Id $old.ProcessId -Force
+  Stop-One $old.Id
   Start-Sleep 4
-  $new = Engine; Check 'another engine took its place' ($new -and $new.ProcessId -ne $old.ProcessId)
+  $new = Engine; Check 'another engine took its place' ($new -and $new.Id -ne $old.Id)
   [W]::Wheel($h, 500, 400, -120)
   Wait-Title 'and the page is back and scrolls' '[1-9]* heard 0*' 8
   [W]::Shot($h, "$Shots\trouble-back.png")

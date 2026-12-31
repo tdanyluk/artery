@@ -73,7 +73,7 @@ The second row compares different builds, so it isn't proof of how much the allo
 
 ## After a build
 
-The new engine is `engine\out\blood-browser.exe`. Test it before it replaces `dist\engine\blood-browser.exe`. `bash test/engine.sh` runs the first six of these side by side, in half a minute:
+The new engine is `engine\out\blood-browser.exe`. Test it before it replaces `dist\engine\blood-browser.exe`. `bash test/engine.sh` runs all but the last of these side by side, in half a minute:
 
 | Test | What it checks |
 |---|---|
@@ -83,6 +83,22 @@ The new engine is `engine\out\blood-browser.exe`. Test it before it replaces `di
 | `node test\names.mjs engine\out\blood-browser.exe` | a name that takes seconds to look up holds up nobody else |
 | `node test\hang.mjs engine\out\blood-browser.exe` | scripts can't make the engine hang |
 | `node test\tls.mjs engine\out\blood-browser.exe` | encryption, with AWS-LC and with the built-in code |
-| `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `identity.ps1`, `scroll.ps1`, `quick.ps1`, `media.ps1`, `pieces.ps1`, `telex.ps1` | the real window; set `ARTERY_ENGINE` to the new engine first |
+| `node test\wheel.mjs engine\out\blood-browser.exe` | scrolling: what stays within its box and what goes on to the page |
+| `node test\idle.mjs engine\out\blood-browser.exe` | work that a page puts off is done although its timers never pause |
+| `node test\typed.mjs engine\out\blood-browser.exe` | styles see what is typed; lost pictures are asked for again |
+| `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `identity.ps1`, `scroll.ps1`, `quick.ps1`, `media.ps1`, `pieces.ps1`, `signed_in.ps1`, `private.ps1`, `telex.ps1` | the real window; set `ARTERY_ENGINE` to the new engine first |
 
 Keep the old engine as a copy until the new one has been used for a while.
+
+## Linux
+
+Windows compiles, Ubuntu only joins the parts. So the results of the Windows builds stay useful, and Ubuntu needs little memory. The code is the same for both. What differs is in files of its own: `app\*_linux.c` beside `app\*_win.c`, and the folder `linux`.
+
+| Step | Where | Time |
+|---|---|---|
+| 1. `linux/setup.sh` as root, then `linux/headers.sh` | Ubuntu 26.04 in WSL, once | minutes |
+| 2. `linux\window.cmd` or `powershell .\build-engine.ps1 -Linux` | Windows | 40 s, or about 16 minutes |
+| 3. `python linux\objects.py window` or `engine` | Windows | 30 s |
+| 4. `bash linux/link.sh window` or `engine` | Ubuntu | seconds |
+
+The programs are then in `~/artery` in Ubuntu. The window tests run against them when `ARTERY_LINUX` is set to 1: `linux\win.ps1` swaps only the functions that press keys and take pictures.

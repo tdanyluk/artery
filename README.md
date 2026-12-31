@@ -9,6 +9,7 @@ Start `dist\Artery.exe`, or pass an address: `dist\Artery.exe example.com`. To i
 | Ctrl+L | Edit the address |
 | Ctrl+D | Add the page to the favorites, or remove it |
 | Ctrl+T, Ctrl+W, Ctrl+Tab | New tab, close tab, next tab |
+| Ctrl+Shift+N | New private window |
 | Ctrl+R, F5 | Reload |
 | Alt+Left, Alt+Right | Back, forward |
 | Ctrl+C, Ctrl+V | Copy from and paste into the page |
@@ -18,7 +19,9 @@ Start `dist\Artery.exe`, or pass an address: `dist\Artery.exe example.com`. To i
 
 **This is a prototype. Don't sign in to anything with it.** Encryption goes through AWS-LC, Amazon's widely used library, but nobody has checked the rest of the browser for security.
 
-Video and sound play, also on YouTube. Downloads go into your Downloads folder, and pages can ask for files to upload. The settings can bring back the tabs of last time and keep you signed in: both are off at first, and the cookies are encrypted for your Windows account.
+Video and sound play, also on YouTube. Downloads go into your Downloads folder, and pages can ask for files to upload. You stay signed in after a restart: the cookies are kept encrypted, on Windows for your account, on Linux with a key in the desktop's keyring. "Clear cookies" in the settings signs you out everywhere. The settings can also bring back the tabs of last time.
+
+A private window (Ctrl+Shift+N, or right-click a tab) is purple. It starts signed out and leaves no cookies and tabs behind. What you download and add to the favorites stays.
 
 The red icon opens your homepage. Right-click it to make the page you are on the homepage; the star in the address bar adds it to the favorites. The ribbon button lists the favorites, to open, rename or remove them. All of it is kept in `settings.json` next to the program.
 
@@ -63,4 +66,4 @@ Pages that hand a video over in pieces, as YouTube does, use the window's own `M
 
 `.github/workflows/engine.yml` builds and tests the engine on GitHub instead.
 
-Tests: `test.cmd` for the window's logic, `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `quick.ps1`, `media.ps1`, `pieces.ps1`, `find.ps1`, `files.ps1`, `last_tabs.ps1`, `signed_in.ps1`, `player.ps1`, `boxes.ps1`, `ask.ps1`, `trouble.ps1` and `telex.ps1` for the real window (their windows have a red D as their icon), `node test\serve.mjs dist\engine\blood-browser.exe` for the engine.
+Tests: `test.cmd` for the window's logic, `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `quick.ps1`, `media.ps1`, `pieces.ps1`, `find.ps1`, `files.ps1`, `last_tabs.ps1`, `signed_in.ps1`, `private.ps1`, `player.ps1`, `boxes.ps1`, `ask.ps1`, `trouble.ps1` and `telex.ps1` for the real window (their windows have a red D as their icon), `node test\serve.mjs dist\engine\blood-browser.exe` for the engine.

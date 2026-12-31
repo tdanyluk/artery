@@ -46,11 +46,14 @@ fn draw_loading(a: App, mut v: ui.View<Msg>) {
 
 fn draw_encryption(a: App, mut v: ui.View<Msg>) {
     let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+    // AWS-LC comes with the Windows version only.
+    let both = std.path.host_flavor() is .Windows
     setting(mut v, "tls", "Encryption") { mut v =>
-        choice(mut v, "aws", "AWS-LC", a.settings.aws, .Encrypt { aws: true })
-        choice(mut v, "own", "Built-in", !a.settings.aws, .Encrypt { aws: false })
+        if both { choice(mut v, "aws", "AWS-LC", a.settings.aws, .Encrypt { aws: true }) }
+        choice(mut v, "own", "Built-in", !both || !a.settings.aws, .Encrypt { aws: false })
     }
-    setting(mut v, "tlsnote", "") { mut v => v.label_styled("The built-in code has not been audited. A change applies the next time Artery starts.", dim) }
+    let when = if both { " A change applies the next time Artery starts." } else { "" }
+    setting(mut v, "tlsnote", "") { mut v => v.label_styled("The built-in code has not been audited.$when", dim) }
 }
 
 fn draw_identity(a: App, mut v: ui.View<Msg>) {

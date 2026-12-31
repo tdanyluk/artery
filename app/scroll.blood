@@ -16,6 +16,8 @@ const SMALL_PIXELS: f32 = 2_000_000.0
 pub const SMALL: i64 = -2
 /// How long a picture of a page that keeps changing is good for.
 const FRESH_MS: u64 = 4_000
+/// The wheel rests after this long.
+const REST_MS: u64 = 300
 /// Stop waiting for an answer after this long: the page it was for may be gone.
 const PATIENCE_MS: u64 = 4_000
 
@@ -46,6 +48,8 @@ pub struct Scroll {
     x: f32 = 0.0
     y: f32 = 0.0
     mods: u32 = 0
+    /// Counts turns of the wheel: one goes on until the wheel rests or the pointer is elsewhere. The engine keeps to the box that a turn began in.
+    spin: u32 = 0
     /// Movement the engine has been told about and hasn't answered.
     sent: f32 = 0.0
     asks: u32 = 0
@@ -86,6 +90,7 @@ fn App.limit(a: App, y: f32) -> f32 {
 /// The wheel turned over the page.
 pub fn App.wheel(mut a: App, x: f32, y: f32, dx: f32, dy: f32, mods: u32) {
     let far = (x - a.p.scroll.x).abs() + (y - a.p.scroll.y).abs()
+    if a.p.scroll.spin == 0u32 || far > 40.0 || a.now_ms > a.p.scroll.moved_ms + REST_MS { a.p.scroll.spin += 1u32 }
     if a.p.scroll.held && far > 40.0 { a.p.scroll.held = false }
     if !a.p.scroll.held { a.p.scroll.x = x; a.p.scroll.y = y }
     a.p.scroll.dx += dx
@@ -111,7 +116,8 @@ pub fn App.flush_wheel(mut a: App) {
     let x = a.p.scroll.x
     let y = a.p.scroll.y
     let mods = a.p.scroll.mods
-    a.page_command("Input.dispatchMouseEvent", "{\"type\":\"mouseWheel\",\"x\":$x,\"y\":$y,\"modifiers\":$mods,\"buttons\":0,\"deltaX\":$dx,\"deltaY\":$dy}")
+    let turn = a.p.scroll.spin
+    a.page_command("Input.dispatchMouseEvent", "{\"type\":\"mouseWheel\",\"turn\":$turn,\"x\":$x,\"y\":$y,\"modifiers\":$mods,\"buttons\":0,\"deltaX\":$dx,\"deltaY\":$dy}")
     a.ask_scroll()
 }
 

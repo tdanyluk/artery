@@ -65,16 +65,24 @@ static int store(void *lib, const uint8_t *key) {
     return keep && keep(&schema, NULL, "Artery cookies", hex, NULL, &error, "use", "cookies", NULL) && !error;
 }
 
-// Writes the key, a new one the first time. Returns its length, 0 when none can be kept.
-int artery_files_key(uint8_t *out, size_t room) {
-    if (room < KEY) return 0;
+// The key, a new one the first time. False when none can be kept.
+static int find_key(uint8_t *out) {
     void *lib = dlopen("libsecret-1.so.0", RTLD_LAZY), *error = NULL;
     Lookup find = lib ? (Lookup)dlsym(lib, "secret_password_lookup_sync") : NULL;
-    if (find && from_hex(find(&schema, NULL, &error, "use", "cookies", NULL), out)) return KEY;
+    if (find && from_hex(find(&schema, NULL, &error, "use", "cookies", NULL), out)) return 1;
     int old = read_key(out);
     if (!old && getrandom(out, KEY, 0) != KEY) return 0;
     char path[4096];
     // A keyring that is there by now takes over the key of the file.
-    if (find && !error && store(lib, out)) { if (old && key_path(path, sizeof path, 0)) unlink(path); return KEY; }
-    return old || write_key(out) ? KEY : 0;
+    if (find && !error && store(lib, out)) { if (old && key_path(path, sizeof path, 0)) unlink(path); return 1; }
+    return old || write_key(out);
+}
+
+// Writes the key and returns its length, or 0. The keyring is asked once only.
+int artery_files_key(uint8_t *out, size_t room) {
+    static uint8_t key[KEY];
+    static int known;
+    if (room < KEY || !(known = known || find_key(key))) return 0;
+    memcpy(out, key, KEY);
+    return KEY;
 }

@@ -18,7 +18,7 @@ try {
   $size = if (Test-Path $got) { (Get-Item $got).Length } else { -1 }
   Check 'a download arrives whole' ($size -eq 280000) "$size bytes"
   $mark = Get-Content $got -Stream Zone.Identifier -ErrorAction SilentlyContinue
-  Check 'Windows knows it came from the internet' ("$mark" -like '*ZoneId=3*') "$mark"
+  if (!$env:ARTERY_LINUX) { Check 'Windows knows it came from the internet' ("$mark" -like '*ZoneId=3*') "$mark" }
   # The list of downloads has the keyboard until it is closed.
   [W]::Key($h, 27); Start-Sleep -Milliseconds 300; $null = [Keys2]::Ctrl($h, 0x50); for ($i = 0; $i -lt 50 -and !(Test-Path $pdf); $i++) { Start-Sleep -Milliseconds 100 }
   Start-Sleep -Milliseconds 300; [W]::Shot($h, "$Shots\files-pdf.png")

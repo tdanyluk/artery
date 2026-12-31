@@ -7,7 +7,7 @@ $settings = "$env:TEMP\artery-test-$Port.json"; Remove-Item $settings -ErrorActi
 $site = Start-Process python -ArgumentList "`"$PSScriptRoot\server.py`"", $Port -PassThru -WindowStyle Hidden
 try {
   Start-Sleep -Milliseconds 700; Start-App "$base/links"
-  Wait-Title 'start page' 'Links*' 20; Start-Sleep -Milliseconds 400
+  Wait-Title 'start page' 'Links*' 20; Start-Sleep 1
   [W]::Click($h, 150, 86 + 80); Wait-Title 'link opens a new tab' 'Page two*'; Start-Sleep -Milliseconds 500; [W]::Shot($h, "$Shots\tabs-1.png")
   [W]::Click($h, 100, 20); Wait-Title 'first tab is still there' 'Links*'; Start-Sleep -Milliseconds 500; [W]::Shot($h, "$Shots\tabs-2.png")
   [W]::Click($h, 150, 86 + 165); Wait-Title 'script opens a tab' 'Page two*'; Start-Sleep -Milliseconds 300

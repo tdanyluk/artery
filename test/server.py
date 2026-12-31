@@ -17,6 +17,8 @@ TWO = f"<!doctype html><title>Page two</title>{STYLE}{REPORT}<h1>Page two</h1><s
 LINKS = f"<!doctype html><title>Links</title>{STYLE}{REPORT}<a style='top:60px;background:#cfc' target=_blank href='/two'>Page two in a new tab</a><button style='top:140px' onclick=\"window.open('/two?script')\">Open from a script</button><script>say('links')</script>"
 
 OWN = f"<!doctype html><title>Mine</title>{STYLE}{REPORT}<script>addEventListener('contextmenu', e => {{ e.preventDefault(); document.title = 'Own menu' }})</script>"
+# As video players do: the event goes no further than the picture, so nothing else on the page hears of it.
+PLAYER = f"<!doctype html><title>Player</title>{STYLE}{REPORT}<div id=v style='height:600px'></div><script>v.addEventListener('contextmenu', e => {{ e.preventDefault(); e.stopPropagation(); document.title = 'Video menu' }})</script>"
 # Goes back in the history when it's clicked, and says so when it is still there afterwards.
 STAY = "<!doctype html><title>Stay</title><p>Click anywhere.</p><script>addEventListener('click', () => { history.back(); setTimeout(() => document.title = 'Still here', 300) })</script>"
 
@@ -78,6 +80,7 @@ class H(BaseHTTPRequestHandler):
         elif self.path in ("/two", "/two?script"): body = TWO
         elif self.path == "/links": body = LINKS
         elif self.path == "/own": body = OWN
+        elif self.path == "/player": body = PLAYER
         elif self.path == "/stay": body = STAY
         elif self.path == "/anim": body = ANIM
         elif self.path in ("/bar?light", "/bar?dark"): body = bar(self.path.endswith("dark"))
