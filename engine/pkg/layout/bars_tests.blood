@@ -1,0 +1,29 @@
+namespace layout
+
+priv fn barred(scroll: f32) -> LBox {
+    LBox { kind: .Block, style: 0, w: 110.0, h: 210.0, border: base.Edges { l: 5.0, r: 5.0, t: 5.0, b: 5.0 }, scroll_w: 100.0, scroll_h: 800.0, scroll_y: scroll }
+}
+
+test "a bar shows how much there is and where, and a thumb put somewhere gives the offset back" {
+    assert barred(0.0).bar(false, 10.0).is_none()
+    let top = barred(0.0).bar(true, 10.0) ?? { assert false; return }
+    assert top.track == base.Rect { x: 95.0, y: 5.0, w: 10.0, h: 200.0 } && top.thumb.y == 5.0 && top.thumb.h == 50.0
+    let end = barred(600.0).bar(true, 10.0) ?? { assert false; return }
+    assert end.thumb.y + end.thumb.h == 205.0
+    for y in [0.0f32, 150.0, 300.0, 600.0] {
+        let b = barred(y).bar(true, 10.0) ?? { assert false; return }
+        assert (b.offset(b.thumb.y) - y).abs() < 0.01
+    }
+}
+
+test "no bar where everything fits or where there is no room, and two leave the corner free" {
+    let x = barred(0.0)
+    x.scroll_h = 200.0
+    assert x.bar(true, 10.0).is_none()
+    x = barred(0.0)
+    x.scroll_w = 300.0
+    let b = x.bar(true, 10.0) ?? { assert false; return }
+    assert b.track.h == 190.0
+    x.h = 30.0
+    assert x.bar(true, 10.0).is_none()
+}

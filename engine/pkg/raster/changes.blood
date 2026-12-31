@@ -1,0 +1,186 @@
+/// Which part of a picture two lists of notes disagree about.
+namespace raster
+
+/// More separate parts than this cost more walks over the page than they save.
+priv const PARTS: u64 = 3
+/// How far ahead to look for the same note in the old list.
+priv const AHEAD: u64 = 400
+
+fn Area.is_empty(a: Area) -> bool { a.x1 <= a.x0 || a.y1 <= a.y0 }
+pub fn Area.size(a: Area) -> u64 { if a.is_empty() { 0 } else { (a.x1 - a.x0).to_u64() * (a.y1 - a.y0).to_u64() } }
+fn Area.with(a: Area, b: Area) -> Area { Area { x0: imin(a.x0, b.x0), y0: imin(a.y0, b.y0), x1: imax(a.x1, b.x1), y1: imax(a.y1, b.y1) } }
+pub fn Area.both(a: Area, b: Area) -> Area { Area { x0: imax(a.x0, b.x0), y0: imax(a.y0, b.y0), x1: imin(a.x1, b.x1), y1: imin(a.y1, b.y1) } }
+
+/// Add `a` to at most `PARTS` areas that lie apart, joining those that cost the least.
+pub fn add_area(mut list: Vec<Area>, a: Area) {
+    if a.is_empty() { return }
+    let a = a
+    let i: u64 = 0
+    while i < list.len() {
+        let u = list[i].with(a)
+        // Joined when that draws hardly more than both on their own.
+        if u.size() <= (list[i].size() + a.size()) * 5 / 4 { a = u; let _ = try list.swap_remove(i); i = 0; continue }
+        i += 1
+    }
+    list.push(a)
+    if list.len() <= PARTS { return }
+    let (bi, bj, best) = (0u64, 1u64, std.u64.MAX)
+    for i in 0..list.len() {
+        for j in i + 1..list.len() {
+            let more = list[i].with(list[j]).size().saturating_sub(list[i].size() + list[j].size())
+            if more < best { best = more; bi = i; bj = j }
+        }
+    }
+    let joined = list[bi].with(list[bj])
+    let _ = try list.swap_remove(bj)
+    let _ = try list.swap_remove(bi)
+    add_area(mut list, joined)
+}
+
+@inline
+fn area_of(n: Note) -> Area { Area { x0: n.x0, y0: n.y0, x1: n.x1, y1: n.y1 } }
+
+/// The same thing, but more or less of it shows: a clip moved, or the edge of the window did.
+fn add_edges(mut out: Vec<Area>, a: Note, b: Note) {
+    if a.x0 == b.x0 && a.y0 == b.y0 && a.x1 == b.x1 && a.y1 == b.y1 { return }
+    let all = area_of(a).with(area_of(b))
+    let same = area_of(a).both(area_of(b))
+    if same.is_empty() { add_area(mut out, area_of(a)); add_area(mut out, area_of(b)); return }
+    add_area(mut out, Area { x0: all.x0, y0: all.y0, x1: all.x1, y1: same.y0 })
+    add_area(mut out, Area { x0: all.x0, y0: same.y1, x1: all.x1, y1: all.y1 })
+    add_area(mut out, Area { x0: all.x0, y0: same.y0, x1: same.x0, y1: same.y1 })
+    add_area(mut out, Area { x0: same.x1, y0: same.y0, x1: all.x1, y1: same.y1 })
+}
+
+/// Outside of the areas in `out`, both lists have the same notes in the same order, so the same picture.
+/// Parts beyond `view` don't matter: they aren't in the new picture.
+pub fn changed(old: Vec<Note>, new: Vec<Note>, view: Area) -> Vec<Area> {
+    let out: Vec<Area> = []
+    let from: u64 = 0
+    let least = std.num.min(old.len(), new.len())
+    let edges: Vec<Area> = []
+    while from < least && old[from].id == new[from].id { add_edges(mut edges, old[from], new[from]); keep_in(mut out, mut edges, view); from += 1 }
+    let tail: u64 = 0
+    while tail < least - from && old[old.len() - 1 - tail].id == new[new.len() - 1 - tail].id {
+        add_edges(mut edges, old[old.len() - 1 - tail], new[new.len() - 1 - tail])
+        keep_in(mut out, mut edges, view)
+        tail += 1
+    }
+    middle(old, new, from, old.len() - tail, new.len() - tail, view, mut out)
+    out
+}
+
+fn keep_in(mut out: Vec<Area>, mut parts: Vec<Area>, view: Area) {
+    if parts.is_empty() { return }
+    for p in parts { add_area(mut out, p.both(view)) }
+    parts.clear()
+}
+
+/// Walk both lists side by side. A note that is further on in the old list means that those before it are gone.
+fn middle(old: Vec<Note>, new: Vec<Note>, from: u64, old_end: u64, new_end: u64, view: Area, mut out: Vec<Area>) {
+    // The next place of the same number, for each place in the old list, and the first one of each number.
+    let first: Map<u64, u64> = Map.new()
+    let later: Vec<u64> = Vec.filled(old_end - from, std.u64.MAX)
+    let i = old_end
+    while i > from {
+        i -= 1
+        if first.lookup(old[i].id) is .Some(k) { later[i - from] = k }
+        first.insert(old[i].id, i)
+    }
+    let at = from
+    let edges: Vec<Area> = []
+    for j in from..new_end {
+        let k = first.lookup(new[j].id) ?? std.u64.MAX
+        while k != std.u64.MAX && k < at { k = later[k - from] }
+        if k == std.u64.MAX || k - at > AHEAD { add_area(mut out, area_of(new[j]).both(view)); continue }
+        first.insert(new[j].id, k)
+        while at < k { add_area(mut out, area_of(old[at]).both(view)); at += 1 }
+        add_edges(mut edges, old[k], new[j])
+        keep_in(mut out, mut edges, view)
+        at = k + 1
+    }
+    while at < old_end { add_area(mut out, area_of(old[at]).both(view)); at += 1 }
+}
+
+/// Every area a filter looks at has to be drawn whole when anything in it changed.
+pub fn add_looks(mut out: Vec<Area>, looks: Vec<Area>, view: Area) {
+    for _ in 0..8 {
+        let before = total(out)
+        for l in looks {
+            let l = l.both(view)
+            let hit = false
+            for a in out { if !a.both(l).is_empty() { hit = true } }
+            if hit { add_area(mut out, l) }
+        }
+        if total(out) == before { return }
+    }
+    out.clear()
+    out.push(view)
+}
+
+pub fn total(list: Vec<Area>) -> u64 {
+    let n: u64 = 0
+    for a in list { n += a.size() }
+    n
+}
+
+/// The parts of `view` that `old` didn't show.
+pub fn uncovered(old: Area, view: Area) -> Vec<Area> {
+    let same = old.both(view)
+    if same.is_empty() { return [view] }
+    let out: Vec<Area> = []
+    for a in [Area { x0: view.x0, y0: view.y0, x1: view.x1, y1: same.y0 }, Area { x0: view.x0, y0: same.y1, x1: view.x1, y1: view.y1 },
+              Area { x0: view.x0, y0: same.y0, x1: same.x0, y1: same.y1 }, Area { x0: same.x1, y0: same.y0, x1: view.x1, y1: same.y1 }] {
+        if !a.is_empty() { out.push(a) }
+    }
+    out
+}
+
+/// From pixels of the page to those of the picture at `x`, `y`, and out to whole blocks of a JPEG, which is how such
+/// parts travel. One pixel more all round: rounding can differ by that.
+pub fn grown(a: Area, x: i32, y: i32, w: u32, h: u32) -> Area {
+    Area {
+        x0: imax(0, a.x0 - x - 1) / 16 * 16, y0: imax(0, a.y0 - y - 1) / 16 * 16
+        x1: imin(w.to_i32(), (imax(0, a.x1 - x + 1) + 15) / 16 * 16), y1: imin(h.to_i32(), (imax(0, a.y1 - y + 1) + 15) / 16 * 16)
+    }
+}
+
+/// Move the content of a picture. What comes in at the edges keeps whatever was there.
+pub fn shift(mut b: Bitmap, dx: i32, dy: i32) {
+    let (w, h) = (b.w.to_i32(), b.h.to_i32())
+    if (dx == 0 && dy == 0) || dx.abs() >= w || dy.abs() >= h { return }
+    let n = ((w - dx.abs()) * 4).to_u64()
+    let stride = (w * 4).to_u64()
+    let (sx, tx) = if dx > 0 { (0u64, (dx * 4).to_u64()) } else { ((0 - dx * 4).to_u64(), 0u64) }
+    let rows = h - dy.abs()
+    for i in 0..rows {
+        // From the side it moves to, so nothing is written over before it was read.
+        let to = if dy > 0 { h - 1 - i } else { i }
+        let s = (to - dy).to_u64() * stride + sx
+        let t = to.to_u64() * stride + tx
+        std.slice.copy_within(mut b.px[0..b.px.len()], t, s, n)
+    }
+}
+
+pub fn wipe(mut b: Bitmap, a: Area, color: base.Color) {
+    let px = premul(color)
+    for y in a.y0..a.y1 { fill_span(mut row_of(mut b, 0, 0, a.x0, a.x1, y), px) }
+}
+
+/// Parts of a picture below each other in one, each with its place, so they can travel together.
+pub fn stack(b: Bitmap, parts: Vec<Area>) -> Bitmap {
+    let (w, h) = (0i32, 0i32)
+    for a in parts { w = imax(w, a.x1 - a.x0); h += (a.y1 - a.y0 + 15) / 16 * 16 }
+    let out = Bitmap.new(w.to_u32(), h.to_u32())
+    let at = 0i32
+    for a in parts {
+        for y in a.y0..a.y1 {
+            let s = (y.to_u64() * b.w.to_u64() + a.x0.to_u64()) * 4
+            let t = ((at + y - a.y0).to_u64() * out.w.to_u64()) * 4
+            let n = (a.x1 - a.x0).to_u64() * 4
+            let _ = std.slice.copy_from(mut out.px[t..t + n], b.px[s..s + n])
+        }
+        at += (a.y1 - a.y0 + 15) / 16 * 16
+    }
+    out
+}

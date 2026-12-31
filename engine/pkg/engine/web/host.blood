@@ -58,6 +58,8 @@ pub struct PageOptions {
     pub lcd_text: bool = false
     /// Paint without the parts that stay in place while the page scrolls.
     pub without_still: bool = false
+    /// The client wants the scrollbars of boxes.
+    pub bars: bool = false
     /// The colour of videos a client plays itself.
     pub video: Option<base.Color> = .None
     /// Optional installed family for the generic monospace preference.

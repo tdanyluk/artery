@@ -1,0 +1,78 @@
+/// A picture made by drawing only what changed is the picture that drawing everything makes.
+namespace paint
+
+/// Steps of one page: the style sheet changes, and where the page is.
+priv struct Steps { d: dom.Document, db: fonts.FontDb, cache: Cache }
+
+priv fn steps() -> Steps {
+    let d = dom.Document.new()
+    let h = d.create_element("html")
+    d.append(d.root, h)
+    let body = d.create_element("body")
+    d.append(h, body)
+    for name in ["header", "p", "nav", "section", "p", "aside", "p", "footer", "p", "p"] {
+        let n = d.create_element(name)
+        d.append(body, n)
+        let t = d.create_text("Some words of $name to read, 12345 and more")
+        d.append(n, t)
+        let inner = d.create_element("b")
+        d.append(n, inner)
+        let words = d.create_text("bold")
+        d.append(inner, words)
+    }
+    Steps { d: move d, db: fonts.FontDb.new(), cache: Cache.new() }
+}
+
+priv const LOOKS: str = "html,body,p,nav,header,section,aside,footer{display:block;margin:0}body{font-size:14px;width:240px}
+p{height:90px;padding:4px 7.3px;background:#eef;border:1.3px solid #888;border-radius:6px;overflow:hidden}
+header{position:sticky;top:0;height:24px;background:rgba(255,255,255,.7);backdrop-filter:blur(4px)}
+nav{position:fixed;right:0;bottom:5px;width:50px;height:30px;background:#fd0;box-shadow:0 2px 8px #000}
+section{opacity:.6;height:70px;background:linear-gradient(90deg,#f00,#00f)}
+aside{filter:blur(2px);height:40px;background:#0a0}footer{transform:rotate(4deg);height:50px;background:#a0a}
+b{display:inline-block;width:20px;background:#0cc}"
+
+priv fn draw_both(mut s: Steps, more: str, y: f32) -> (raster.Bitmap, raster.Bitmap, u64) {
+    let e = css.Engine.new(css.Media {})
+    e.set_sheets([css.parse_sheet("$LOOKS$more", "")])
+    let st = e.style_all(mut s.d)
+    let t = layout.run(s.d, st, mut s.db, Map.new(), layout.Options { viewport: base.Size { w: 260.0, h: 200.0 } })
+    t.repin(base.Point { x: 0.0, y })
+    let o = Options { clip: rect(0.0, y, 260.0, 200.0), scale: 1.5 }
+    let plain = Cache.new()
+    let full = render_with(mut plain, t, s.d, st, mut s.db, Images.new(), o)
+    o.again = true
+    let out = render_with(mut s.cache, t, s.d, st, mut s.db, Images.new(), o)
+    s.cache.again.picture = raster.Bitmap { w: out.w, h: out.h, px: out.px.clone() }
+    let n = raster.total(s.cache.again.parts)
+    (move full, move out, n)
+}
+
+/// How many pixels are more than a rounding apart.
+priv fn wrong(a: raster.Bitmap, b: raster.Bitmap) -> u64 {
+    if a.w != b.w || a.h != b.h { return std.u64.MAX }
+    let n: u64 = 0
+    for i in 0..a.px.len() {
+        let (x, y) = (a.px[i].to_i32(), b.px[i].to_i32())
+        if (x - y).abs() > 3 { n += 1 }
+    }
+    n
+}
+
+test "pictures made from the last one are right, whatever changes and wherever the page is" {
+    let s = steps()
+    let all: u64 = 390 * 300
+    let wrongs: Vec<str> = []
+    let list: Vec<(str, f32)> = [
+        ("", 0.0), ("", 0.0), ("b{background:#c00}", 0.0), ("b{background:#c00;width:31px}", 0.0), ("section{opacity:.3}", 0.0)
+        ("section{opacity:.3}", 20.0), ("aside{background:#00f}", 20.0), ("aside{background:#00f}", 100.0), ("nav{right:20px}", 100.0)
+        ("footer{transform:rotate(9deg)}", 180.0), ("header{height:30px}", 180.0), ("header{height:30px}", 60.0), ("p{color:#a00}", 60.0), ("", 61.3), ("", 0.0)
+    ]
+    for i in 0..list.len() {
+        let (full, out, n) = draw_both(mut s, list[i].0, list[i].1)
+        let bad = wrong(full, out)
+        if bad != 0 { wrongs.push("step $i: $bad wrong, drew $n of $all") }
+        if i == 1 { assert n == 0 }
+        if i == 2 { assert n < all / 2 }
+    }
+    assert std.text.join(wrongs, "; ") == ""
+}

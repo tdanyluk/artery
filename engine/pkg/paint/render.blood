@@ -19,6 +19,7 @@ pub struct Cache {
     priv scene_pass: u64 = 0
     /// Only callers that invalidate via `scene_for` / `forget_scene` opt into Scene reuse.
     priv scene_armed: bool = false
+    pub again: Again = Again {}
 }
 
 pub fn Cache.new() -> Cache { Cache { glyphs: new_glyphs(), decoded: Map.new() } }
@@ -58,6 +59,7 @@ priv struct Painter {
     /// Drawing the mask for `background-clip: text`: text only, all of it black.
     text_mask: bool
     lcd: bool = false
+    bars: bool = false
 }
 
 /// Boxes nested deeper than this aren't painted, so a hostile page can't run the stack out.
@@ -136,7 +138,7 @@ pub fn render_jobs(mut cache:Cache,tree:layout.Tree,doc:dom.Document,styles:css.
     // A solid white viewport needs only one fill. Don't allocate and
     // zero an RGBA surface, then blend an opaque rectangle over it.
     let white = o.backdrop == base.WHITE
-    let canvas = if white {
+    let canvas = if o.again { raster.Canvas.new(1, 1) } else if white {
         raster.Canvas.over(raster.Bitmap { w, h, px: Vec.filled(w.to_u64() * h.to_u64() * 4, 255) })
     } else { raster.Canvas.new(w, h) }
     canvas.bound_work()
@@ -154,7 +156,7 @@ pub fn render_jobs(mut cache:Cache,tree:layout.Tree,doc:dom.Document,styles:css.
     let v = View { tree, doc, css: styles, images, scene, scale, video: o.video }
     let p = Painter {
         c: Device { canvas: move canvas }, cache: std.mem.replace(mut cache, Cache.new()), m: base.IDENTITY
-        cull: rect(0.0, 0.0, w.to_f32(), h.to_f32()), states: [], depth: 0, text_mask: false, lcd:o.lcd && o.backdrop.a == 255
+        cull: rect(0.0, 0.0, w.to_f32(), h.to_f32()), states: [], depth: 0, text_mask: false, lcd:o.lcd && o.backdrop.a == 255, bars: o.bars
     }
     concat(mut p, scaling(scale, scale).mul(translate(0.0 - sane(o.clip.x), 0.0 - sane(o.clip.y))))
     let page = p.cull
@@ -173,10 +175,17 @@ pub fn render_jobs(mut cache:Cache,tree:layout.Tree,doc:dom.Document,styles:css.
     let backdrop = if scene.dark_canvas && o.backdrop == base.WHITE {
         css.resolve_color(.Kw(css.kw.CANVAS), css.ColorCtx { dark: true }).c
     } else { o.backdrop }
-    if !white || scene.dark_canvas { p.c.fill_rect(grow(page, 1.0), backdrop) }
-    if tree.boxes.len() > 0 {
-        paint_canvas(mut p, mut db, v, page)
-        paint_item(mut p, mut db, v, 0, 0)
+    let kept = raster.Bitmap { w: 0, h: 0, px: [] }
+    if o.again {
+        let next = draw_again(mut p, mut db, v, move std.mem.replace(mut p.cache.again, Again {}), o.clip, w, h, backdrop)
+        kept = std.mem.replace(mut next.picture, raster.Bitmap { w: 0, h: 0, px: [] })
+        p.cache.again = move next
+    } else {
+        if !white || scene.dark_canvas { p.c.fill_rect(grow(page, 1.0), backdrop) }
+        if tree.boxes.len() > 0 {
+            paint_canvas(mut p, mut db, v, page)
+            paint_item(mut p, mut db, v, 0, 0)
+        }
     }
     p.cache.pending.clear()
     cache = move p.cache
@@ -185,7 +194,7 @@ pub fn render_jobs(mut cache:Cache,tree:layout.Tree,doc:dom.Document,styles:css.
         cache.scene_key = key
         cache.cached_scene = .Some(move scene)
     }
-    p.c.canvas.finish()
+    if o.again { kept } else { p.c.canvas.finish() }
 }
 
 priv fn save(mut p: Painter) {
@@ -393,7 +402,7 @@ priv fn paint_item_body(mut p: Painter, mut db: fonts.FontDb, v: View, ix: u32, 
         paint_item(mut p, mut db, v, kids[k], base_box)
         k += 1
     }
-    if own && b != 0 && !inline && has_outline(style(v, b)) {
+    if own && b != 0 && !inline && (p.bars || has_outline(style(v, b))) {
         save(mut p)
         if chain { clip_chain(mut p, v, b, base_box) }
         paint_outline(mut p, v, b)

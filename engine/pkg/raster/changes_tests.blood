@@ -1,0 +1,95 @@
+/// Drawing only what changed has to give the picture that drawing everything gives.
+namespace raster
+
+/// A little page: rows of boxes and shapes, with `odd` one of them different, seen from `y`.
+fn scene(mut c: Canvas, y: f32, odd: i32) {
+    c.save()
+    c.concat(base.Affine { a: 1.5, b: 0.0, c: 0.0, d: 1.5, e: 0.0, f: 0.0 - y * 1.5 })
+    for i in 0i32..40 {
+        let t = i.to_f32() * 20.0
+        let color = if i == odd { base.Color { r: 200, g: 0, b: 0, a: 255 } } else { base.Color { r: 10, g: 20, b: 200, a: 128 } }
+        c.fill_rect(base.Rect { x: 4.3, y: t, w: 60.0, h: 12.0 }, color)
+        let p = Path.new()
+        p.move_to(70.0, t)
+        p.line_to(90.0, t + 15.0)
+        p.line_to(64.0, t + 19.0)
+        p.close()
+        if i % 4 == 0 { c.push_layer(0.5, .SrcOver, if i % 8 == 0 { [Filter.Blur { x: 3.0, y: 3.0 }] } else { [] }) }
+        c.fill(p, .NonZero, .Solid(color), .SrcOver)
+        c.shadow(p, 2.0, base.Color { r: 0, g: 0, b: 0, a: 90 })
+        if i % 4 == 0 { c.pop_layer() }
+    }
+    c.restore()
+}
+
+fn full(y: f32, odd: i32) -> Bitmap {
+    let c = Canvas.new(150, 200)
+    scene(mut c, y, odd)
+    c.finish()
+}
+
+fn noted(y: f32, odd: i32) -> Notes {
+    let c = Canvas.noting(150, 200, 0, (y * 1.5).to_i32())
+    scene(mut c, y, odd)
+    c.take_notes()
+}
+
+/// The picture at `y1`, made from the one at `y0`, and how many pixels of it were drawn.
+fn again(y0: f32, odd0: i32, y1: f32, odd1: i32) -> (Bitmap, u64) {
+    let b = full(y0, odd0)
+    let (t0, t1) = ((y0 * 1.5).to_i32(), (y1 * 1.5).to_i32())
+    let view = Area { x0: 0, y0: t1, x1: 150, y1: t1 + 200 }
+    let parts = changed(noted(y0, odd0).list, noted(y1, odd1).list, view)
+    for a in uncovered(Area { x0: 0, y0: t0, x1: 150, y1: t0 + 200 }, view) { add_area(mut parts, a) }
+    shift(mut b, 0, t0 - t1)
+    let n: u64 = 0
+    for p in parts {
+        let a = grown(p, 0, t1, 150, 200)
+        n += a.size()
+        wipe(mut b, a, base.TRANSPARENT)
+        let c = Canvas.over(move b)
+        c.clip_rect(base.Rect { x: a.x0.to_f32(), y: a.y0.to_f32(), w: (a.x1 - a.x0).to_f32(), h: (a.y1 - a.y0).to_f32() })
+        scene(mut c, y1, odd1)
+        b = c.finish()
+    }
+    (move b, n)
+}
+
+fn most_apart(a: Bitmap, b: Bitmap) -> u32 {
+    let most: u32 = 0
+    for i in 0..a.px.len() {
+        let (x, y) = (a.px[i].to_u32(), b.px[i].to_u32())
+        most = std.num.max(most, if x > y { x - y } else { y - x })
+    }
+    most
+}
+
+test "nothing changed: nothing is drawn" {
+    assert changed(noted(0.0, 3).list, noted(0.0, 3).list, Area { x0: 0, y0: 0, x1: 150, y1: 200 }).is_empty()
+}
+
+test "one thing changed: only its surroundings are drawn, and the picture is right" {
+    let (b, n) = again(0.0, 2, 0.0, 5)
+    assert n > 0 && n < 150 * 200 * 7 / 10
+    assert most_apart(b, full(0.0, 5)) <= 1
+}
+
+test "scrolling draws the new edge" {
+    for y in [2.0f32, 40.0, 90.0, 0.0] {
+        let (b, n) = again(20.0, 4, y, 4)
+        assert n < 150 * 200
+        assert most_apart(b, full(y, 4)) <= 1
+    }
+}
+
+test "scrolling and a change together" {
+    let (b, _) = again(30.0, 3, 38.0, 6)
+    assert most_apart(b, full(38.0, 6)) <= 1
+}
+
+test "far apart parts stay apart, and there are never many" {
+    let list: Vec<Area> = []
+    for i in 0i32..9 { add_area(mut list, Area { x0: 0, y0: i * 100, x1: 10, y1: i * 100 + 5 }) }
+    assert list.len() == 3
+    assert total(list) < 10 * 900
+}

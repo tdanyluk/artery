@@ -162,8 +162,12 @@ fn App.event(mut a: App, method: str, session: str, p: std.json.Value) {
         "Page.screencastFrame" => {
             a.picture_came(field_num(p, "sessionId").to_u64())
             if a.at != a.front { return }
+            if !a.p.frame.is_empty() { let _ = a.take_picture() }
             a.p.frame = field_str(p, "data")
+            a.p.patch = .None
             if p.get_view("metadata") is .Some(m) {
+                a.p.patch = patch_in(m)
+                a.p.next_no = field_num(p, "sessionId").to_u64()
                 let y = field_num(m, "scrollOffsetY").to_f32()
                 a.p.frame_still = stills_in(m)
                 a.p.veil = veil_in(m, y)

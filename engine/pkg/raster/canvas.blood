@@ -33,6 +33,8 @@ pub struct Canvas {
     priv most: u64 = 0xffff_ffff_ffff_ffff
     priv scan: Scan
     priv line: Vec<u8>
+    /// Writing down what is drawn instead of drawing: notes.blood.
+    notes: Notes = Notes {}
 }
 
 @derive(Copy)
@@ -193,6 +195,7 @@ pub fn Canvas.clip_path(mut c: Canvas, p: Path, rule: FillRule) {
         return
     }
     if c.clip.is_empty() { return }
+    if c.notes.on { c.note_clip(p, rule); return }
     if !c.window(p, c.m) {
         c.clip.x1 = c.clip.x0
         return
@@ -277,6 +280,7 @@ fn path_box(p: Path) -> Option<base.Rect> {
 
 pub fn Canvas.fill_rect(mut c: Canvas, r: base.Rect, color: base.Color) {
     if color.a == 0 { return }
+    if c.notes.on { c.note_rect(r, color); return }
     let px = premul(color)
     if upright(c.m, r) is .Some(b) {
         if c.half.is_empty() && c.clip.mask == NO_MASK && !c.clip.soft && is_whole(b.x0) && is_whole(b.y0) && is_whole(b.x1) && is_whole(b.y1) {
@@ -320,6 +324,7 @@ fn Canvas.afford(mut c: Canvas, w: u32, h: u32, each: u64) -> bool {
 }
 
 pub fn Canvas.fill(mut c: Canvas, p: Path, rule: FillRule, s: Source, blend: Blend) {
+    if c.notes.on { c.note_fill(p, rule, s, blend); return }
     let ink = Ink { sh: shader(s, c.m), tex: Texture {}, alpha: 255, blend }
     c.fill_ink(p, c.m, rule, ink, no_image())
 }
@@ -470,6 +475,7 @@ pub fn Canvas.fill_pattern(mut c: Canvas, p: Path, rule: FillRule, img: Bitmap, 
 fn Canvas.fill_texture(mut c: Canvas, p: Path, rule: FillRule, img: Bitmap, m: base.Affine, src: base.Rect, step_x: f32, step_y: f32, clamp: bool, q: Sampling, alpha: f32, blend: Blend) {
     let a = alpha_byte(alpha)
     if (a == 0 && blend is .SrcOver) || c.clip.is_empty() { return }
+    if c.notes.on { c.note_texture(p, img, m, src, step_x, step_y, if clamp { 1 } else { 0 } + if q is .Nearest { 2 } else { 0 }, alpha, blend); return }
     let whole = c.m.mul(m)
     let lod = if q is .Smooth | .Cubic { mip_level(whole, src.w.ceil().to_u32(), src.h.ceil().to_u32()) } else { 0.0 }
     let level = lod.to_u32()
@@ -520,6 +526,7 @@ fn Canvas.fill_texture(mut c: Canvas, p: Path, rule: FillRule, img: Bitmap, m: b
 /// Draws coverage in one colour at device pixel (`x`, `y`) plus the mask's own offset.
 fn Canvas.cover(mut c: Canvas, m: Mask, x: i32, y: i32, px: u32, table: u64) {
     if c.clip.is_empty() || m.a.len() < m.w.to_u64() * m.h.to_u64() { return }
+    if c.notes.on { c.note_mask(m, x, y, px); return }
     let l = x.wrapping_add(m.x)
     let t = y.wrapping_add(m.y)
     let x0 = imax(c.clip.x0, l)
@@ -565,6 +572,7 @@ fn Canvas.cover(mut c: Canvas, m: Mask, x: i32, y: i32, px: u32, table: u64) {
 /// The current transform and clip still apply inside, and `save`/`restore` must balance there.
 /// A discarded layer still scopes state but has no pixels to draw on or composite.
 pub fn Canvas.push_layer(mut c: Canvas, alpha: f32, blend: Blend, move filters: Vec<Filter>, discard: bool = false) {
+    if c.notes.on { c.note_layer(alpha, blend, filters, filter_reach(filters), discard); return }
     c.save()
     let r = c.clip
     if discard { r.x1 = r.x0 }
@@ -602,7 +610,7 @@ pub fn Canvas.push_layer(mut c: Canvas, alpha: f32, blend: Blend, move filters: 
 }
 
 /// Whether a layer leaves alone what's below the parts of it where nothing was drawn.
-priv fn leaves_rest(b: Blend) -> bool { !(b is .SrcIn | .SrcOut | .DstIn | .DstAtop | .Copy) }
+fn leaves_rest(b: Blend) -> bool { !(b is .SrcIn | .SrcOut | .DstIn | .DstAtop | .Copy) }
 
 /// Pixels of a layer that's done go to the next one, cleared where they were used.
 priv fn Canvas.reuse(mut c: Canvas, move top: Bitmap, d: Clip, ox: i32, oy: i32) {
@@ -617,6 +625,7 @@ pub fn Canvas.pop_layer(mut c: Canvas) { c.pop_tinted_layer(.None) }
 /// For an unbounded Canvas 2D operator the layer is an alpha mask; tint it
 /// only when applying the operator across the destination clip.
 pub fn Canvas.pop_tinted_layer(mut c: Canvas, tint: Option<[f32;4]>) {
+    if c.notes.on { c.note_layer_end(); return }
     let .Some(l) = c.layers.try_pop() else { return }
     while c.states.len() > l.states { c.pop_state() }
     c.pop_state()

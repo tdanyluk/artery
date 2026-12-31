@@ -14,6 +14,8 @@ priv struct InputState {
     dragger: u32 = 0
     /// The client wants mouse, keys and touch to do nothing.
     ignore: bool = false
+    /// The scrollbar the mouse holds: cdp_bars.blood.
+    bar: Option<BarDrag> = .None
 }
 
 priv const MOD_ALT: u64 = 1
@@ -58,6 +60,7 @@ priv fn mouse_command(mut c: Cdp, mut p: web.Page, v: std.json.Value) fails { Cd
         }
         return
     }
+    if c.bar_mouse(mut p, kind, button, x, y) { return }
     let (a, at) = hit_at(mut p, x, y)
     if c.input.touch_mouse && kind is "mousePressed" | "mouseMoved" | "mouseReleased" {
         if kind != "mousePressed" && !c.driver.input.contacts.any({ f => f.active && f.source == MOUSE_CONTACT }) { return }

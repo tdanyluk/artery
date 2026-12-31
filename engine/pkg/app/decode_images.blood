@@ -24,19 +24,20 @@ priv fn schedule_images(images:paint.Images,jobs:Vec<paint.DecodeJob>,mut out:Ve
     }
 }
 
-priv fn screenshot(mut page:web.Page,clip:base.Rect,transparent:bool) -> raster.Bitmap needs { std.tasks.Tasks } fails { web.LoadError } {
+priv fn screenshot(mut page:web.Page,clip:base.Rect,transparent:bool,again:bool=false) -> raster.Bitmap needs { std.tasks.Tasks } fails { web.LoadError } {
     let scale = page.host.o.scale
     let (w,h) = shot_size(clip,scale)
     if w.to_u64()*h.to_u64() > WHOLE_PIXELS { fail web.LoadError { kind:.Unsupported,message:"the picture would be $w by $h pixels, too big for this format" } }
     let backdrop = if transparent { base.TRANSPARENT } else { base.WHITE }
     // Oversized, banded output uses the existing per-band lazy path.
-    if page.host.pictures.items.is_empty() || page.host.view.styles.pool.is_empty() || std.tasks.Tasks.width() <= 1 ||
+    if (page.host.pictures.items.is_empty() && !again) || page.host.view.styles.pool.is_empty() || std.tasks.Tasks.width() <= 1 ||
         (clip.h*scale).ceil() > 131072.0 || (clip.w*scale).ceil() * (clip.h*scale).ceil() > 67108864.0 {
         return page.host.paint(clip,backdrop)
     }
     page.host.prepare_pictures(clip)
     web.paint_selection(mut page.host)
-    let options = web.screen_paint(clip,scale,backdrop,page.host.o.print,page.host.o.lcd_text,page.host.o.without_still,page.host.o.video)
+    let options = web.screen_paint(clip,scale,backdrop,page.host.o.print,page.host.o.lcd_text,page.host.o.without_still,page.host.o.video,page.host.o.bars)
+    options.again = again
     let out = paint_prepared(mut page.host, options)
     page.host.clock.mark("paint")
     if page.host.repaint_for_fonts() { return page.host.paint(clip,backdrop) }
