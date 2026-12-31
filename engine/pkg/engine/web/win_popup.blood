@@ -418,7 +418,10 @@ priv fn restart_window(mut p: Page, url: str) {
     let from = p.host.doc.url.clone()
     let blank = p.host.view.blank
     let sheet = take_sheet(mut p.host)
+    // The next document may have begun to come while this one said goodbye. What else waits finds nobody and is dropped.
+    let waiting = std.mem.take(mut p.host.backlog)
     reset_page(mut p)
+    p.host.backlog = move waiting
     p.host.view.css.borrow_ua(mut sheet)
     journal_reset(mut p.host, window, 0)
     // Another site gets no name that the last one left.

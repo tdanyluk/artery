@@ -74,6 +74,7 @@ The new engine is `engine\out\blood-browser.exe`. Test it before it replaces `di
 |---|---|
 | `node test\serve.mjs engine\out\blood-browser.exe` | every command the window uses |
 | `node test\rest.mjs engine\out\blood-browser.exe` | a tab that isn't shown rests, and wakes up again |
+| `node test\leave.mjs engine\out\blood-browser.exe` | the next page arrives whole, whatever the one before does |
 | `node test\hang.mjs engine\out\blood-browser.exe` | scripts can't make the engine hang |
 | `node test\tls.mjs engine\out\blood-browser.exe` | encryption, with AWS-LC and with the built-in code |
 | `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `quick.ps1`, `media.ps1`, `pieces.ps1`, `telex.ps1` | the real window; set `ARTERY_ENGINE` to the new engine first |
