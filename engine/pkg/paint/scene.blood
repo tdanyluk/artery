@@ -40,7 +40,9 @@ priv struct FragAt { block: u32, line: u32, frag: u32 }
 priv struct Scene {
     spatial: Map<u32,Spatial> = Map.new()
     projections: Map<u32,Projection> = Map.new()
-    overrides: Map<u32,css.ComputedStyle>
+    /// Styles that paint differently, and for each style its place in there or `NONE`.
+    overrides: Vec<css.ComputedStyle>
+    override_of: Vec<u32>
     inherited: Map<u32,css.TextStyle>
     /// Page position of each border box, before transforms.
     at: Vec<base.Point>
@@ -64,7 +66,7 @@ priv fn style(v: View, b: u32) -> view css.ComputedStyle { used_style(v.scene,v.
 
 @inline
 priv fn used_style(sc: Scene, st: css.Styles, ix: u32) -> view css.ComputedStyle from { sc, st } {
-    if !sc.overrides.is_empty() && sc.overrides.get_view(ix) is .Some(s) { return s }
+    if ix < sc.override_of.len() && sc.override_of[ix] != NONE { return sc.overrides[sc.override_of[ix]] }
     st.pool[ix]
 }
 
@@ -133,14 +135,14 @@ priv fn clips(v: View, b: u32) -> bool {
 priv fn build(tree: layout.Tree, doc: dom.Document, st: css.Styles) -> Scene {
     let n = tree.boxes.len()
     let sc = Scene {
-        overrides: Map.new(), inherited: Map.new()
+        overrides: [], override_of: Vec.filled(st.pool.len(), NONE), inherited: Map.new()
         at: std.Vec.with_capacity(n), layer: std.Vec.with_capacity(n), items: [], ink: std.Vec.with_capacity(n), order: std.Vec.with_capacity(n)
         canvas_bg: NONE, viewport_overflow: NONE
     }
     for i in 0..st.resolved.len() {
         let ix = i.to_u32()
         if ix >= st.pool.len() || st.pool[ix].text >= st.texts.len() { continue }
-        if lower_paint(st,ix) is .Some(s) { sc.overrides.insert(ix,move s) }
+        if lower_paint(st,ix) is .Some(s) { sc.override_of[ix] = sc.overrides.len().to_u32(); sc.overrides.push(move s) }
         let tx = st.pool[ix].text
         if resolved(st,ix,css.prop.TEXT_SHADOW) is .Some(v) && st.texts[tx].shadows.is_empty() {
             let t = st.texts[tx].clone()
