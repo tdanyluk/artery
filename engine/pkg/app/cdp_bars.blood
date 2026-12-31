@@ -6,7 +6,7 @@ namespace app
 priv struct BarDrag { doc: u32, held: web.HeldBar, by: base.Point }
 
 /// True when the mouse was for a scrollbar.
-priv fn Cdp.bar_mouse(mut c: Cdp, mut p: web.Page, kind: str, button: i16, x: f32, y: f32) -> bool {
+fn Cdp.bar_mouse(mut c: Cdp, mut p: web.Page, kind: str, button: i16, x: f32, y: f32) -> bool {
     if !p.host.o.bars { return false }
     if kind == "mousePressed" && button == 0 {
         let (a, at) = hit_at(mut p, x, y)

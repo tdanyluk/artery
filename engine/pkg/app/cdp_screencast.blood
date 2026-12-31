@@ -100,7 +100,7 @@ priv fn cast_one(mut c: Cdp, mut p: web.Page, i: u64, marks: u64) needs { std.ta
     p.host.o.video = .Some(base.BLACK)
     let parts = c.casts[i].parts && c.casts[i].every == 1
     p.host.o.bars = c.casts[i].bars
-    let shot = try if parts { cast_parts(mut p, clip, c.casts[i].sent == 0) } else { screenshot(mut p, clip, false) }
+    let shot = try { if parts { cast_parts(mut p, clip, c.casts[i].sent == 0)? } else { screenshot(mut p, clip, false)? } }
     let video = if shot is .Ok(m) { video_part(mut p, clip, m) } else { "" }
     p.host.o.video = .None
     p.host.o.scale = was

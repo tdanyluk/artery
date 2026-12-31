@@ -41,6 +41,16 @@ def bands():
     return """<!doctype html><title>Scroll 0</title><style>body{margin:0;font:12px sans-serif;background:#eee}p{margin:0;height:16px;position:relative}b{position:absolute;width:40px;height:16px}i{position:absolute;left:220px}
 #top{position:fixed;top:0;left:0;right:0;height:32px;background:#f0f}#side{position:fixed;right:40px;top:200px;width:120px;height:120px;background:#0aa}</style><div id=top></div><div id=side></div><script>onscroll=()=>{document.title='Scroll '+Math.round(scrollY)}</script>""" + "".join(f"<p>{x}</p>" for x in out)
 
+# A list and a wide box that scroll by themselves, one that hides its bar, and a sticky line. The title says how far each is.
+BOXES = """<!doctype html><title>0 0 0</title><style>body{margin:0;font:16px sans-serif;background:#fff}
+.box{position:absolute;left:40px;overflow:auto;border:1px solid #aaa}#a{top:20px;width:400px;height:200px}
+#b{top:250px;width:400px;height:80px}#b div{width:1600px;height:40px;background:linear-gradient(90deg,#fc8,#8cf)}
+#c{left:500px;top:20px;width:300px;height:200px;scrollbar-width:none}#d{left:500px;top:250px;width:300px;height:200px;scrollbar-color:#c03 #fdd}
+.box p{margin:0;height:40px}</style><div class=box id=a></div><div class=box id=b><div>wide</div></div><div class=box id=c></div><div class=box id=d></div>
+<script>for(const k of 'acd')for(let i=1;i<=30;i++)document.getElementById(k).append(Object.assign(document.createElement('p'),{textContent:'line '+i}))
+let clicks=0;const far=e=>Math.round(100*(e.scrollTop+e.scrollLeft)/Math.max(e.scrollHeight-e.clientHeight,e.scrollWidth-e.clientWidth))
+const tell=()=>document.title=far(a)+' '+far(b)+' '+clicks;addEventListener('scroll',tell,true);addEventListener('mousedown',()=>{clicks++;tell()})</script>"""
+
 def bar(dark):
     """A long page that writes into its title where it is and what it heard of the mouse."""
     colors = "#16181d;color:#ddd" if dark else "#fff;color:#222"
@@ -62,6 +72,7 @@ class H(BaseHTTPRequestHandler):
         elif self.path == "/stay": body = STAY
         elif self.path == "/anim": body = ANIM
         elif self.path in ("/bar?light", "/bar?dark"): body = bar(self.path.endswith("dark"))
+        elif self.path == "/boxes": body = BOXES
         elif self.path.startswith("/say?"): LOG.append(unquote(self.path[5:]))
         elif self.path.startswith("/slow.css"): time.sleep(0.25); kind = "text/css"
         elif self.path.startswith("/quick/"):
