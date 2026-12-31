@@ -10,6 +10,13 @@ priv fn fitted<T: std.Storable>(mut list: Vec<T>) {
     list = move out
 }
 
+/// `list` without its spare room.
+pub fn exact<T: std.Storable>(move list: Vec<T>) -> Vec<T> {
+    let out = move list
+    fitted(mut out)
+    move out
+}
+
 fn Rule.fit(mut r: Rule) {
     fit_list(mut r.selectors)
     for i in 0..r.block.declarations.len() { fit_declaration(mut r.block.declarations[i]) }

@@ -1,0 +1,34 @@
+namespace web
+
+test "a page that rests lets the syntax go that frames share, and their functions still run" {
+    let p = input_page("<iframe srcdoc='<script>var seed=3</script>'></iframe><iframe srcdoc='<script>var seed=7</script>'></iframe>")?
+    defer p.close()
+    p.wait(.Load, 2000)?
+    let src = "function later(){return ++seed} function never(){const f = x => x*seed; return f(2)}"
+    src.push(std.text.repeat(" ", 33000))
+    for doc in 1u32..3 {
+        p.host.enter(doc)
+        let ix = p.host.view.scripts.realm
+        enter_heap(mut p, ix)
+        let ok = (try p.runtimes[ix].eval_frame_script(src, "child.js")).is_ok()
+        leave_heap(mut p, ix)
+        assert ok
+    }
+    p.host.enter(0)
+    assert p.evaluate("frames[1].later()===8 && frames[0].later()===4")? == "true"
+    p.collect_garbage(0)
+    assert p.host.html_api.bridge.programs.is_empty()
+    assert p.evaluate("frames[1].never()===16 && frames[0].never()===8 && frames[1].later()===9")? == "true"
+}
+
+test "syntax that heaps lend each other goes too" {
+    let code = std.text.repeat("n+=1;", 5000)
+    let frame = "<iframe srcdoc='<script>var n=0;$code function count(){return n} function twice(){return 2*n}</script>'></iframe>"
+    let p = input_page("${frame}${frame}")?
+    defer p.close()
+    p.wait(.Load, 4000)?
+    assert p.evaluate("frames[0].count()===5000")? == "true"
+    p.collect_garbage(0)
+    assert p.host.html_api.bridge.syntax.pool.is_empty()
+    assert p.evaluate("frames[1].count()===5000 && frames[0].twice()===10000 && frames[1].twice()===10000")? == "true"
+}
