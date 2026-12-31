@@ -88,6 +88,9 @@ pub struct App {
     now_ms: u64 = 0
     /// The last click, key, pointer or wheel movement over the page.
     touched_ms: u64 = 0
+    /// When to give back memory nobody touches, and when it was done last: rest.blood.
+    rest_ms: u64 = 0
+    rested_ms: u64 = 0
     /// The newest pointer position the engine hasn't been told about.
     move_x: Option<f32> = .None
     move_y: f32 = 0.0

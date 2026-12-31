@@ -6,6 +6,8 @@ shareable extern service Processes {
     fn cores() -> i32 = "artery_cores";
     @target(os: "windows")
     fn list(mut out: [f64]) -> i32 = "artery_processes";
+    @target(os: "windows")
+    fn rest() -> i32 = "artery_rest";
 }
 
 const LOOK_MS: u64 = 1_500

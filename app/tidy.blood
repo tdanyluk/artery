@@ -18,6 +18,7 @@ fn App.tidy(mut a: App) {
     a.p.pace.tidied += 1
     a.p.pace.tidied_ms = a.now_ms
     a.page_command("HeapProfiler.collectGarbage", "{}")
+    a.plan_rest()
 }
 
 test "a page cleans up soon after loading and then less and less often" {

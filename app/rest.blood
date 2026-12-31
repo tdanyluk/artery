@@ -1,0 +1,30 @@
+/// Memory that nobody touches needs no room in RAM. More than half of what a page and the graphics driver keep is only
+/// used while they start. Once a page has cleaned up and is left alone, Windows may take it all, and what is still in
+/// use comes back by itself. Not again before somebody has done something: that would only move the same things around.
+namespace artery
+
+/// Time for the clean-up of the page to end.
+const REST_AFTER_MS: u64 = 3_000
+
+/// The first clean-up comes too early: the page is still busy starting.
+fn rest_pays(tidied: u64, rested: u64, touched: u64, began: u64) -> bool { tidied >= 2 && (rested == 0 || std.num.max(touched, began) > rested) }
+
+fn App.plan_rest(mut a: App) {
+    if rest_pays(a.p.pace.tidied, a.rested_ms, a.touched_ms, a.p.pace.began_ms) { a.rest_ms = a.now_ms + REST_AFTER_MS }
+}
+
+fn App.tend_rest_memory(mut a: App) needs { Processes } {
+    if a.rest_ms == 0 || a.now_ms < a.rest_ms { return }
+    a.rest_ms = 0
+    if a.touched() || a.p.loading || a.media.any({ m => m.playing }) { return }
+    a.rested_ms = a.now_ms
+    if std.os.target() is .Windows { let _ = Processes.rest() }
+}
+
+test "memory is given back once after a page has settled, and again only after somebody did something" {
+    assert !rest_pays(1, 0, 0, 1_000)
+    assert rest_pays(2, 0, 0, 1_000)
+    assert !rest_pays(3, 30_000, 5_000, 1_000)
+    assert rest_pays(3, 30_000, 40_000, 1_000)
+    assert rest_pays(2, 30_000, 5_000, 50_000)
+}

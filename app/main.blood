@@ -235,6 +235,7 @@ fn refresh(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut work: Option
 fn tend_rest(mut a: App) needs { Files, Caption, Processes, std.sys.Host } {
     a.tend_bar()
     a.tidy()
+    a.tend_rest_memory()
     tend_title_menu(mut a)
     tend_files(mut a)
     tend_last_tabs(mut a, false)

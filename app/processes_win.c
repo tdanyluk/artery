@@ -40,3 +40,17 @@ int artery_processes(double *out, size_t room) {
     }
     return found;
 }
+
+// Takes this program and those it started out of RAM. What they still use comes back at once, page by page, the rest
+// (the graphics driver's start, scripts that ran once) stays away, compressed by Windows. Returns how many.
+int artery_rest(void) {
+    DWORD ids[MOST];
+    int n = family(ids), done = 0;
+    for (int i = 0; i < n; i++) {
+        HANDLE p = OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, ids[i]);
+        if (!p) continue;
+        done += K32EmptyWorkingSet(p) != 0;
+        CloseHandle(p);
+    }
+    return done;
+}

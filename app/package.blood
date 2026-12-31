@@ -11,7 +11,7 @@ Package {
         common: Link { c_sources: ["media.c", "media_player.c", "media_read.c", "media_track.c", "media_feed.c", "media_store.c", "media_draw.c", "media_sound.c", "media_source.c", "media_ff.c"], include_dirs: ["ffmpeg"] }
         windows: Link { c_sources: ["title_bar.c", "title_menu.c", "processes_win.c", "media_win.c", "files_win.c"], libs: ["dwmapi", "user32", "ole32", "shell32", "comdlg32", "crypt32"] }
         linux: Link { c_sources: ["media_linux.c"], libs: ["m", "dl"], ld_flags: ["-pthread"] }
-        symbols: ["artery_title_*", "artery_cores", "artery_processes", "artery_files_*", "artery_media_*"]
+        symbols: ["artery_title_*", "artery_cores", "artery_processes", "artery_rest", "artery_files_*", "artery_media_*"]
     }
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
