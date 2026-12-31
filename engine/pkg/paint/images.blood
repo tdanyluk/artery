@@ -52,6 +52,8 @@ pub struct Options {
     pub lcd: bool = false
     /// Without the parts that stay in place while the page scrolls: still.blood.
     pub without_still: bool = false
+    /// With the scrollbars of boxes: bars.blood.
+    pub bars: bool = false
     /// The colour of videos a client plays itself: video.blood.
     pub video: Option<base.Color> = .None
     /// Keep the picture, and draw only what changed since the last one that was kept: again.blood.

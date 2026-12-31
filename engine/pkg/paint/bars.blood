@@ -1,0 +1,17 @@
+/// Ours: draws the scrollbars of boxes that scroll, for a client that asks for them (`Options.bars`).
+namespace paint
+
+priv fn paint_bars(mut p: Painter, v: View, b: u32) {
+    if !p.bars || p.text_mask || !clips(v, b) || v.tree.boxes[b].node.is_none() || !visible(text_style(v, b)) { return }
+    let at = border_box(v, b)
+    for down in [true, false] {
+        let look = v.css.bar_look(v.tree.boxes[b].node, down) ?? continue
+        let bar = v.tree.boxes[b].bar(down, look.thick) ?? continue
+        fill_box(mut p, rounded(snap(bar.track.offset(at.x, at.y), v.scale), 0.0), look.track)
+        let r = snap(bar.thumb.offset(at.x, at.y), v.scale)
+        // A little air around it, as long as something of it is left.
+        let air: f32 = if look.thick >= 6.0 { 1.0 } else { 0.0 }
+        let inner = base.Rect { x: r.x + air, y: r.y + air, w: r.w - 2.0 * air, h: r.h - 2.0 * air }
+        fill_box(mut p, rounded(inner, std.f32.min(inner.w, inner.h) / 2.0), look.thumb)
+    }
+}

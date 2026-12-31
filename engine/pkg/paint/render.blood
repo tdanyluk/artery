@@ -59,6 +59,7 @@ priv struct Painter {
     /// Drawing the mask for `background-clip: text`: text only, all of it black.
     text_mask: bool
     lcd: bool = false
+    bars: bool = false
 }
 
 /// Boxes nested deeper than this aren't painted, so a hostile page can't run the stack out.
@@ -155,7 +156,7 @@ pub fn render_jobs(mut cache:Cache,tree:layout.Tree,doc:dom.Document,styles:css.
     let v = View { tree, doc, css: styles, images, scene, scale, video: o.video }
     let p = Painter {
         c: Device { canvas: move canvas }, cache: std.mem.replace(mut cache, Cache.new()), m: base.IDENTITY
-        cull: rect(0.0, 0.0, w.to_f32(), h.to_f32()), states: [], depth: 0, text_mask: false, lcd:o.lcd && o.backdrop.a == 255
+        cull: rect(0.0, 0.0, w.to_f32(), h.to_f32()), states: [], depth: 0, text_mask: false, lcd:o.lcd && o.backdrop.a == 255, bars: o.bars
     }
     concat(mut p, scaling(scale, scale).mul(translate(0.0 - sane(o.clip.x), 0.0 - sane(o.clip.y))))
     let page = p.cull
@@ -401,7 +402,7 @@ priv fn paint_item_body(mut p: Painter, mut db: fonts.FontDb, v: View, ix: u32, 
         paint_item(mut p, mut db, v, kids[k], base_box)
         k += 1
     }
-    if own && b != 0 && !inline && has_outline(style(v, b)) {
+    if own && b != 0 && !inline && (p.bars || has_outline(style(v, b))) {
         save(mut p)
         if chain { clip_chain(mut p, v, b, base_box) }
         paint_outline(mut p, v, b)

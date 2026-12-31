@@ -1,0 +1,40 @@
+/// Ours: how a page wants the scrollbars of an element.
+namespace css
+
+@derive(Copy)
+pub struct BarLook { pub thick: f32, pub thumb: base.Color, pub track: base.Color }
+
+const BAR: f32 = 10.0
+const THIN_BAR: f32 = 6.0
+/// Seen on light and on dark pages.
+const THUMB: base.Color = base.Color { r: 128, g: 128, b: 128, a: 150 }
+
+/// `None`: no bars, because the element doesn't scroll by hand or the page hides them. `down`: the bar at the side.
+pub fn Styles.bar_look(s: Styles, n: base.NodeId, down: bool) -> Option<BarLook> {
+    let id = style_id(s, n, .None)
+    if id >= s.pool.len() || id >= s.resolved.len() { return .None }
+    let flow = if down { s.pool[id].overflow_y } else { s.pool[id].overflow_x }
+    if !(flow is .Auto | .Scroll) { return .None }
+    let look = BarLook { thick: BAR, thumb: THUMB, track: base.TRANSPARENT }
+    let props = s.resolved[id].props
+    let colored = false
+    let width = kw.AUTO
+    if read_field(props, prop.SCROLLBAR_WIDTH) is .Some(w) { width = key(w) }
+    if width == kw.NONE { return .None }
+    if width == kw.THIN { look.thick = THIN_BAR }
+    if read_field(props, prop.SCROLLBAR_COLOR) is .Some(v) {
+        if v is .Seq(xs) && xs.len() == 2 {
+            let cur = ColorCtx { cur: Paint { c: s.texts[s.pool[id].text].color } }
+            look.thumb = resolve_color(xs[0], cur).c
+            look.track = resolve_color(xs[1], cur).c
+            colored = true
+        }
+    }
+    // The standard properties win over `::-webkit-scrollbar`.
+    let own = style_id(s, n, .Scrollbar)
+    if width != kw.AUTO || colored || own >= s.pool.len() { return .Some(look) }
+    if s.pool[own].display is .None { return .None }
+    let size = if down { s.pool[own].width } else { s.pool[own].height }
+    if size is .Len(w) { look.thick = std.f32.min(BAR, s.resolve(w, 0.0)) }
+    if look.thick < 1.0 { .None } else { .Some(look) }
+}

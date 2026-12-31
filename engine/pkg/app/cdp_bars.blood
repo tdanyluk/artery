@@ -1,0 +1,28 @@
+/// Ours: the mouse on the scrollbars of boxes. The page hears nothing of it, as in other browsers.
+namespace app
+
+/// `by`: from the client's coordinates to those of the frame the bar is in.
+@derive(Copy)
+priv struct BarDrag { doc: u32, held: web.HeldBar, by: base.Point }
+
+/// True when the mouse was for a scrollbar.
+priv fn Cdp.bar_mouse(mut c: Cdp, mut p: web.Page, kind: str, button: i16, x: f32, y: f32) -> bool {
+    if !p.host.o.bars { return false }
+    if kind == "mousePressed" && button == 0 {
+        let (a, at) = hit_at(mut p, x, y)
+        p.host.enter(a.doc)
+        let held = web.bar_at(p.host, a.node, at)
+        p.host.enter(p.top)
+        c.input.bar = match held { .Some(held) => .Some(BarDrag { doc: a.doc, held, by: base.Point { x: at.x - x, y: at.y - y } }), .None => .None }
+    }
+    let drag = c.input.bar ?? return false
+    if kind == "mouseWheel" { return false }
+    if drag.doc < p.host.documents() {
+        p.host.enter(drag.doc)
+        web.pull_bar(mut p.host, drag.held, base.Point { x: x + drag.by.x, y: y + drag.by.y })
+        p.host.enter(p.top)
+    }
+    c.touched = true
+    if kind == "mouseReleased" { c.input.bar = .None }
+    true
+}

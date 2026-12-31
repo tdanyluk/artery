@@ -1,0 +1,41 @@
+/// Ours: where the scrollbars of a box are. They lie over its edge, so a page is laid out as without them.
+namespace layout
+
+/// Offsets from the border box. `most`: how far it can be scrolled, below 0 where content runs over to the left or top.
+@derive(Copy, Show)
+pub struct Bar { pub track: base.Rect, pub thumb: base.Rect, pub down: bool, pub most: f32 }
+
+/// A bar shorter than this is of no use.
+const LEAST_TRACK: f32 = 24.0
+const LEAST_THUMB: f32 = 20.0
+
+/// The bar at the right edge (`down`) or at the bottom, `thick` wide. `None` when everything fits.
+pub fn LBox.bar(x: LBox, down: bool, thick: f32) -> Option<Bar> {
+    let e = x.scroll_edges()
+    let port = base.Size { w: x.client_width(), h: x.h - x.border.t - x.border.b }
+    let (over_x, over_y) = (x.scroll_w - port.w, x.scroll_h - port.h)
+    let (over, seen, at) = if down { (over_y, port.h, x.scroll_y) } else { (over_x, port.w, x.scroll_x) }
+    if !(over >= 1.0) || !(thick > 0.0) { return .None }
+    // Two bars leave the corner free.
+    let room = seen - (if (if down { over_x } else { over_y }) >= 1.0 { thick } else { 0.0 })
+    if room < LEAST_TRACK { return .None }
+    let long = fmin(room, fmax(LEAST_THUMB, room * seen / (seen + over)))
+    let back = x.scroll_back & (if down { 2 } else { 1 }) != 0
+    let from = (room - long) * fmax(0.0, fmin(1.0, (if back { at + over } else { at }) / over))
+    let most = if back { 0.0 - over } else { over }
+    .Some(if down {
+        let left = x.w - e.r - thick
+        Bar { track: base.Rect { x: left, y: e.t, w: thick, h: room }, thumb: base.Rect { x: left, y: e.t + from, w: thick, h: long }, down, most }
+    } else {
+        let top = x.h - e.b - thick
+        Bar { track: base.Rect { x: e.l, y: top, w: room, h: thick }, thumb: base.Rect { x: e.l + from, y: top, w: long, h: thick }, down, most }
+    })
+}
+
+/// The offset that puts the start of the thumb at `at`, measured from the border box.
+pub fn Bar.offset(b: Bar, at: f32) -> f32 {
+    let (start, room) = if b.down { (b.track.y, b.track.h - b.thumb.h) } else { (b.track.x, b.track.w - b.thumb.w) }
+    if room <= 0.0 { return 0.0 }
+    let part = fmax(0.0, fmin(1.0, (at - start) / room))
+    if b.most < 0.0 { (1.0 - part) * b.most } else { part * b.most }
+}

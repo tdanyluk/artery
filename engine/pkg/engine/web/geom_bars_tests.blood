@@ -1,0 +1,23 @@
+namespace web
+
+test "scrollbars of boxes: found under the mouse, dragged, and hidden when the page says so" {
+    let rt = js.Runtime.new()?
+    defer rt.close()
+    lab(mut rt, """
+        <!doctype html><style>
+          body{margin:0} div{width:100px;height:200px;overflow:auto} p{margin:0;height:800px}
+          #plain::-webkit-scrollbar{display:none} #none{scrollbar-width:none}
+        </style><div id=box><p id=in></p></div><div id=plain><p></p></div><div id=none><p></p></div>
+        """)
+    assert run(mut rt, "[box.scrollHeight, plain.scrollHeight, none.scrollHeight].join()") == "800,800,800"
+    let node = pointer_hit(mut rt.host, 95.0, 10.0)
+    let held = bar_at(rt.host, node, base.Point { x: 95.0, y: 10.0 }) ?? { assert false; return }
+    assert held.down && held.grab == 10.0
+    pull_bar(mut rt.host, held, base.Point { x: 40.0, y: 85.0 })
+    assert run(mut rt, "Math.round(box.scrollTop)") == "300"
+    assert bar_at(rt.host, node, base.Point { x: 50.0, y: 10.0 }).is_none()
+    for y in [250.0f32, 450.0] {
+        let over = pointer_hit(mut rt.host, 95.0, y)
+        assert bar_at(rt.host, over, base.Point { x: 95.0, y }).is_none()
+    }
+}

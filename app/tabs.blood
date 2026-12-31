@@ -81,7 +81,7 @@ pub fn App.new_tab(mut a: App) {
 
 pub fn App.start_pictures(mut a: App) {
     a.send_size()
-    a.page_command("Page.startScreencast", "{\"format\":\"jpeg\",\"quality\":90,\"maxFramesInFlight\":2,\"parts\":true}")
+    a.page_command("Page.startScreencast", "{\"format\":\"jpeg\",\"quality\":90,\"maxFramesInFlight\":2,\"parts\":true,\"bars\":true}")
     a.p.pace.pictures.clear()
 }
 

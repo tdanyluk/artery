@@ -6,6 +6,8 @@ priv struct Cast {
     jpeg: bool
     /// Only what changed: cdp_parts.blood.
     parts: bool = false
+    /// The scrollbars of boxes too.
+    bars: bool = false
     quality: u32
     /// Pictures are scaled down to fit, 0 for any size.
     width: f64 = 0.0
@@ -36,7 +38,7 @@ priv fn cast_command(mut c: Cdp, session: u32, method: str, v: std.json.Value) -
             c.casts.retain { x => x.session != session }
             if c.casts.len() >= 16 { fail cdp_fail("Too many screencasts") }
             c.casts.push(Cast {
-                session, jpeg: format == "jpeg", parts: j_bool(v, "parts", false), quality: std.f64.clamp(j_num(v, "quality", 80.0), 1.0, 100.0).to_u32()
+                session, jpeg: format == "jpeg", parts: j_bool(v, "parts", false), bars: j_bool(v, "bars", false), quality: std.f64.clamp(j_num(v, "quality", 80.0), 1.0, 100.0).to_u32()
                 width: j_num(v, "maxWidth", 0.0), height: j_num(v, "maxHeight", 0.0)
                 every: std.f64.max(1.0, j_num(v, "everyNthFrame", 1.0)).to_u64(), most: std.f64.clamp(j_num(v, "maxFramesInFlight", 2.0), 1.0, 60.0).to_u64()
             })
@@ -97,6 +99,7 @@ priv fn cast_one(mut c: Cdp, mut p: web.Page, i: u64, marks: u64) needs { std.ta
     let clip = base.Rect { x: p.host.view.scroll.x, y: p.host.view.scroll.y, w: size.w, h: size.h }
     p.host.o.video = .Some(base.BLACK)
     let parts = c.casts[i].parts && c.casts[i].every == 1
+    p.host.o.bars = c.casts[i].bars
     let shot = try if parts { cast_parts(mut p, clip, c.casts[i].sent == 0) } else { screenshot(mut p, clip, false) }
     let video = if shot is .Ok(m) { video_part(mut p, clip, m) } else { "" }
     p.host.o.video = .None

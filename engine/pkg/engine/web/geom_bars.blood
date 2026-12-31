@@ -1,0 +1,45 @@
+/// Ours: scrolling a box by the scrollbars that `paint/bars.blood` draws.
+namespace web
+
+/// What the mouse holds: the bar of a box, and how far from the start of its thumb.
+@derive(Copy)
+pub struct HeldBar { pub node: base.NodeId, pub down: bool, pub grab: f32 }
+
+priv fn bar_of(h: Host, n: base.NodeId, down: bool) -> Option<layout.Bar> {
+    if !scroll_container(h, n) { return .None }
+    let look = h.view.styles.bar_look(n, down)?
+    h.view.tree.boxes[h.view.tree.of_node[n.ix]].bar(down, look.thick)
+}
+
+/// `at`, in the viewport, seen from the border box of `n`.
+priv fn from_box(h: Host, n: base.NodeId, at: base.Point) -> base.Point {
+    let r = h.view.tree.page_rect(h.view.tree.of_node[n.ix])
+    base.Point { x: at.x + h.view.scroll.x - r.x, y: at.y + h.view.scroll.y - r.y }
+}
+
+/// The bar under the mouse, when `n` is what lies there. A press beside the thumb brings its middle there.
+pub fn bar_at(h: Host, n: base.NodeId, at: base.Point) -> Option<HeldBar> {
+    let up = n
+    while up.is_some() && up != h.doc.root {
+        for down in [true, false] {
+            let bar = bar_of(h, up, down) ?? continue
+            let q = from_box(h, up, at)
+            let t = bar.track
+            if q.x < t.x || q.y < t.y || q.x >= t.x + t.w || q.y >= t.y + t.h { continue }
+            let (into, long) = if down { (q.y - bar.thumb.y, bar.thumb.h) } else { (q.x - bar.thumb.x, bar.thumb.w) }
+            return .Some(HeldBar { node: up, down, grab: if into >= 0.0 && into < long { into } else { long / 2.0 } })
+        }
+        up = h.doc.at(up).parent
+    }
+    .None
+}
+
+/// Scroll the box so that the mouse stays where it took the thumb.
+pub fn pull_bar(mut h: Host, held: HeldBar, at: base.Point) {
+    if !connected(h.doc, held.node) { return }
+    let bar = bar_of(h, held.node, held.down) ?? return
+    let q = from_box(h, held.node, at)
+    let to = scroll_offset(h, .Box(held.node))
+    if held.down { to.y = bar.offset(q.y - held.grab) } else { to.x = bar.offset(q.x - held.grab) }
+    let _ = scroll_to(mut h, .Box(held.node), to)
+}

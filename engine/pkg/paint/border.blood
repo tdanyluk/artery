@@ -357,6 +357,7 @@ priv fn round_length(b: RBox) -> f32 {
 }
 
 priv fn paint_outline(mut p: Painter, v: View, b: u32) {
+    paint_bars(mut p, v, b)
     if p.text_mask { return }
     let k = v.tree.boxes[b].kind
     if k is .Viewport | .Text | .Inline | .Marker { return }
