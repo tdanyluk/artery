@@ -2,7 +2,7 @@
 
 A super simple Windows browser window around the [Blood Browser](https://github.com/context-dot-dev/blood-browser) engine. No Chromium.
 
-Start `dist\Artery.exe`, or pass an address: `dist\Artery.exe example.com`.
+Start `dist\Artery.exe`, or pass an address: `dist\Artery.exe example.com`. To install it, build `dist\ArterySetup.exe` with `python installer\package.py`: one file, installed in about a second for the current user, and removed again from Windows' list of apps.
 
 | Key | Does |
 |---|---|
@@ -12,10 +12,13 @@ Start `dist\Artery.exe`, or pass an address: `dist\Artery.exe example.com`.
 | Ctrl+R, F5 | Reload |
 | Alt+Left, Alt+Right | Back, forward |
 | Ctrl+C, Ctrl+V | Copy from and paste into the page |
+| Ctrl+F | Find in the page |
+| Ctrl++, Ctrl+-, Ctrl+0 | Larger, smaller, normal size |
+| Ctrl+P | Save the page as PDF |
 
-**This is a prototype. Don't sign in to anything with it.** Encryption goes through AWS-LC, Amazon's widely used library, but nobody has checked the rest of the browser for security. Downloads don't exist.
+**This is a prototype. Don't sign in to anything with it.** Encryption goes through AWS-LC, Amazon's widely used library, but nobody has checked the rest of the browser for security.
 
-Video and sound play, also on YouTube.
+Video and sound play, also on YouTube. Downloads go into your Downloads folder, and pages can ask for files to upload. The settings can bring back the tabs of last time.
 
 The red icon opens your homepage. Right-click it to make the page you are on the homepage; the star in the address bar adds it to the favorites. The ribbon button lists the favorites, to open, rename or remove them. All of it is kept in `settings.json` next to the program.
 
@@ -60,4 +63,4 @@ Pages that hand a video over in pieces, as YouTube does, use the window's own `M
 
 `.github/workflows/engine.yml` builds and tests the engine on GitHub instead.
 
-Tests: `test.cmd` for the window's logic, `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `quick.ps1`, `media.ps1`, `pieces.ps1` and `telex.ps1` for the real window (their windows have a red D as their icon), `node test\serve.mjs dist\engine\blood-browser.exe` for the engine.
+Tests: `test.cmd` for the window's logic, `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `quick.ps1`, `media.ps1`, `pieces.ps1`, `find.ps1`, `files.ps1`, `last_tabs.ps1`, `player.ps1`, `boxes.ps1`, `ask.ps1`, `trouble.ps1` and `telex.ps1` for the real window (their windows have a red D as their icon), `node test\serve.mjs dist\engine\blood-browser.exe` for the engine.
