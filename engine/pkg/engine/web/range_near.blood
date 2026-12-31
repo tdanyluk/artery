@@ -1,0 +1,15 @@
+/// Whether a change of the tree matters to any range. Counting the siblings of every node that comes or goes makes a
+/// page with thousands of them in one parent stand still for seconds as soon as it holds a single range.
+namespace web
+
+priv fn range_in(rt: js.Runtime, parent: base.NodeId) -> bool {
+    for r in rt.host.slots.abstract_range.at { if r.live && (r.start.node == parent || r.end.node == parent) { return true } }
+    false
+}
+
+/// The same for `n` and all below it.
+priv fn range_below(rt: js.Runtime, n: base.NodeId) -> bool {
+    let d = rt.host.doc
+    for r in rt.host.slots.abstract_range.at { if r.live && (d.is_inclusive_ancestor(n, r.start.node) || d.is_inclusive_ancestor(n, r.end.node)) { return true } }
+    false
+}
