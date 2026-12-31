@@ -62,7 +62,7 @@ priv fn draw_again(mut p: Painter, mut db: fonts.FontDb, v: View, move last: Aga
         next.moved_y = last.y - next.y
         next.parts = parts_of(last, notes, next)
         if raster.total(next.parts) * 10 > all.size() * 7 { next.parts = [all] }
-        else { picture = old.clone(); raster.shift(mut picture, next.moved_x, next.moved_y) }
+        else { picture = raster.moved(old, next.moved_x, next.moved_y) }
     }
     if picture.w == 0 { picture = raster.Bitmap { w, h, px: Vec.filled(w.to_u64() * h.to_u64() * 4, 0) } }
     for a in next.parts { picture = draw_part(mut p, mut db, v, move picture, a, backdrop, turn) }

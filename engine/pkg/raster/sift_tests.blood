@@ -17,8 +17,7 @@ priv fn scrolled_picture(top: u32) -> Bitmap {
 
 /// What a client makes of it.
 priv fn put_together(old: Bitmap, new: Bitmap, s: Sifted, dx: i32, dy: i32) -> Bitmap {
-    let out = old.clone()
-    shift(mut out, dx, dy)
+    let out = moved(old, dx, dy)
     for (list, from) in [(s.stay.clone(), old.clone()), (s.fresh.clone(), new.clone())] {
         for a in list { for y in a.y0..a.y1 { for i in (y * 160 + a.x0) * 4..(y * 160 + a.x1) * 4 { out.px[i.to_u64()] = from.px[i.to_u64()] } } }
     }

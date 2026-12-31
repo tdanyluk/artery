@@ -161,21 +161,18 @@ pub fn grown(a: Area, x: i32, y: i32, w: u32, h: u32) -> Area {
     }
 }
 
-/// Move the content of a picture. What comes in at the edges keeps whatever was there.
-pub fn shift(mut b: Bitmap, dx: i32, dy: i32) {
+/// A copy of a picture with its content moved. What comes in at the edges is for the caller to draw.
+pub fn moved(b: Bitmap, dx: i32, dy: i32) -> Bitmap {
     let (w, h) = (b.w.to_i32(), b.h.to_i32())
-    if (dx == 0 && dy == 0) || dx.abs() >= w || dy.abs() >= h { return }
+    if (dx == 0 && dy == 0) || dx.abs() >= w || dy.abs() >= h { return b.clone() }
+    let out = Bitmap { w: b.w, h: b.h, px: Vec.zeroed_u8(b.px.len()) }
     let n = ((w - dx.abs()) * 4).to_u64()
     let stride = (w * 4).to_u64()
     let (sx, tx) = if dx > 0 { (0u64, (dx * 4).to_u64()) } else { ((0 - dx * 4).to_u64(), 0u64) }
-    let rows = h - dy.abs()
-    for i in 0..rows {
-        // From the side it moves to, so nothing is written over before it was read.
-        let to = if dy > 0 { h - 1 - i } else { i }
-        let s = (to - dy).to_u64() * stride + sx
-        let t = to.to_u64() * stride + tx
-        std.slice.copy_within(mut b.px[0..b.px.len()], t, s, n)
+    for to in imax(dy, 0)..imin(h + dy, h) {
+        std.buf.copy_from_slice<u8>(mut out.px.items, to.to_u64() * stride + tx, b.px, (to - dy).to_u64() * stride + sx, n)
     }
+    move out
 }
 
 pub fn wipe(mut b: Bitmap, a: Area, color: base.Color) {

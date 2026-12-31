@@ -1,0 +1,27 @@
+namespace paint
+
+test "each embedded page keeps its scene while others are painted" {
+    let pg = page(80.0, 60.0)
+    let _ = add_box(mut pg, 1, "div", rect(4.0, 4.0, 20.0, 20.0), rgb(200, 30, 40))
+    pg.d.version = 1
+    let cache = Cache.new()
+    let o = Options { clip: rect(0.0, 0.0, 40.0, 40.0), scale: 1.0, backdrop: base.WHITE }
+    cache.scene_for(0, 5)
+    let first = render_with(mut cache, pg.t, pg.d, pg.s, mut pg.db, pg.im, o)
+    cache.scene_for(3, 9)
+    assert cache.cached_scene.is_none() && cache.shelf.len() == 1
+    let _ = render_with(mut cache, pg.t, pg.d, pg.s, mut pg.db, pg.im, o)
+    cache.scene_for(0, 5)
+    assert cache.cached_scene.is_some() && cache.scene_pass == 5
+    assert render_with(mut cache, pg.t, pg.d, pg.s, mut pg.db, pg.im, o).px == first.px
+    // Restyled meanwhile.
+    cache.scene_for(3, 10)
+    assert cache.cached_scene.is_none()
+    for doc in 10u32..30 {
+        cache.scene_for(doc, 1)
+        let _ = render_with(mut cache, pg.t, pg.d, pg.s, mut pg.db, pg.im, o)
+    }
+    assert cache.shelf.len() <= SHELF_ROOM
+    cache.forget_scene()
+    assert cache.shelf.is_empty()
+}

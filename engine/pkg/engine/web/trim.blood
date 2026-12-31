@@ -2,6 +2,7 @@
 namespace web
 
 priv fn trim_documents(mut p: Page) {
+    p.host.paint_cache.forget_scene()
     trim_document(mut p.host.doc)
     trim_view(mut p.host.view)
     for i in 0..p.host.parked.len() {
