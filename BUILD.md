@@ -14,6 +14,7 @@ Measured on 2026-12-30 on this PC (16 GB RAM, 8 cores), with other programs open
 1. **Always run `build-engine.cmd`.** It has all the fast settings in it and shows the progress.
 2. **Collect engine changes** and build them together. Every engine build costs at least the 3.5 minutes that any build takes.
 3. **Check first:** `..\.tools\env.cmd 21f blood check pkg/app` in `engine` finds every mistake in 6 minutes, without touching the saved results. One part alone (`pkg/netio`) takes 25 seconds, and `blood test pkg/awstls` tries it.
+   Tests of one engine package: `powershell -File test\engine-test.ps1 engine/js` (2.5 minutes for all), or with a word of the test's name as well. Tests of `engine/web` take 10 minutes and **20 GB**, as much as a build, so always start them this way: it brings the memory guard along. Never one beside a build.
 4. **Try the risky parts first in a tiny program** with the same compiler (`.tools\env.cmd 21f blood build …`). That takes seconds; a mistake found by an engine build costs 4 to 6 minutes.
 5. **Changes to the window (`app/`) need no engine build.** Neither do things the window can ask the engine for (`Runtime.evaluate`, `Network.getCookies`, …).
 6. The build is only over when `engine\out\blood-browser.exe` has a new date; the code check ends long before. Then test: see "After a build".
@@ -42,6 +43,7 @@ A failed build does no harm: the saved results stay as they were after the last 
 `build-engine.ps1` watches the build all the time.
 
 - It looks at the free RAM 25 times a second, because a build can take a gigabyte in less than a second.
+- When the guard itself ends, for whatever reason, it first wakes the compilers it had paused. On 2026-12-31 one stayed frozen for 10 minutes without that.
 - It leaves 1.2 GB of RAM free, whatever the PC's size, and lets the build use swap for the rest.
 - It **pauses** the build when less than 1.2 GB of RAM is free and goes on at 2 GB. Once the build is down to about 1 GB of RAM, pausing gives little back, so then it pauses only below 700 MB.
 - It also pauses for too little swap, too little disk space, or a graphics driver in trouble.
