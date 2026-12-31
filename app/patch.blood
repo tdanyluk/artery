@@ -1,0 +1,97 @@
+/// Frames that bring only what changed on the page. They are put on the picture before them, so none may be left out:
+/// when one is, or when the picture is gone, the engine is asked to begin again with a whole one.
+namespace artery
+
+/// Pixels of a picture: where a part of it goes.
+@derive(Copy)
+pub struct Spot { x: u32, y: u32, w: u32, h: u32 }
+
+/// What a frame says about its parts. They lie below each other in its picture, each from a multiple of 16 rows on.
+pub struct Patch { parts: Vec<Spot>, dx: i64, dy: i64, on: u64 }
+
+fn four(v: std.json.Value) -> Option<Spot> {
+    if v is .List { items: n } {
+        if n.len() == 4 { return .Some(Spot { x: pixels(n[0]), y: pixels(n[1]), w: pixels(n[2]), h: pixels(n[3]) }) }
+    }
+    .None
+}
+
+fn pixels(v: std.json.Value) -> u32 { std.f64.max(0.0, std.f64.min(v.as_f64() ?? 0.0, 100_000.0)).to_u32() }
+
+/// `None` for a frame that is whole.
+pub fn patch_in(meta: std.json.Value) -> Option<Patch> {
+    let list = meta.get_view("parts")?
+    let out = Patch { parts: [], dx: 0, dy: 0, on: field_num(meta, "on").to_u64() }
+    if list is .List { items } { for i in 0..items.len() { if four(items[i]) is .Some(p) { out.parts.push(p) } } }
+    if meta.get_view("moved") is .Some(m) {
+        if m is .List { items: n } { if n.len() == 2 { out.dx = (n[0].as_f64() ?? 0.0).to_i64(); out.dy = (n[1].as_f64() ?? 0.0).to_i64() } }
+    }
+    .Some(move out)
+}
+
+/// The next picture: `old` moved, with the parts of `new` on it. `None` when they don't fit, which would be a fault.
+pub fn put_on(old: image.Image, new: image.Image, p: Patch) -> Option<image.Image> {
+    let from: u32 = 0
+    for a in p.parts {
+        if a.w > new.w || from + a.h > new.h || a.x + a.w > old.w || a.y + a.h > old.h { return .None }
+        from += (a.h + 15) / 16 * 16
+    }
+    let out = moved(old, p.dx, p.dy)
+    from = 0
+    for a in p.parts {
+        for i in 0..a.h {
+            let s = (from + i).to_u64() * new.w.to_u64() * 4
+            let t = ((a.y + i).to_u64() * old.w.to_u64() + a.x.to_u64()) * 4
+            out.pixels.copy_from_slice(t, new.pixels.view_of(), s, a.w.to_u64() * 4)
+        }
+        from += (a.h + 15) / 16 * 16
+    }
+    .Some(move out)
+}
+
+/// What comes in at an edge is drawn over by a part.
+fn moved(old: image.Image, dx: i64, dy: i64) -> image.Image {
+    let out = image.Image { w: old.w, h: old.h, pixels: old.pixels.clone() }
+    let (w, h) = (old.w.to_i64(), old.h.to_i64())
+    if (dx == 0 && dy == 0) || dx.abs() >= w || dy.abs() >= h { return move out }
+    let n = ((w - dx.abs()) * 4).to_u64()
+    for y in std.num.max(0, dy)..std.num.min(h, h + dy) {
+        let s = (((y - dy) * w + std.num.max(0, 0 - dx)) * 4).to_u64()
+        let t = ((y * w + std.num.max(0, dx)) * 4).to_u64()
+        out.pixels.copy_from_slice(t, old.pixels.view_of(), s, n)
+    }
+    move out
+}
+
+/// Put the frame that came on the one before it.
+pub fn App.whole_frame(mut a: App, move pic: image.Image) -> Option<image.Image> {
+    let p = move std.mem.replace(mut a.p.patch, .None)
+    if move p is .Some(p) {
+        let n = a.p.scroll.pieces.len()
+        let fits = p.on == a.p.frame_no && !a.p.frame_lost
+        let next: Option<image.Image> = if !fits { .None }
+            else if !a.p.blank.is_empty() { put_on(a.p.blank[0], pic, p) }
+            else if n > 0 && a.p.scroll.pieces[n - 1].strip < 0 { put_on(a.p.scroll.pieces[n - 1].pic, pic, p) }
+            else { .None }
+        if next.is_none() { a.begin_again() }
+        return move next
+    }
+    a.p.frame_lost = false
+    .Some(move pic)
+}
+
+/// Ask for a whole picture, once.
+fn App.begin_again(mut a: App) {
+    if a.p.frame_lost { return }
+    a.p.frame_lost = true
+    a.start_pictures()
+}
+
+/// The picture on screen as a hidden tab keeps it.
+pub fn App.pack(mut a: App) {
+    let n = a.p.scroll.pieces.len()
+    if n == 0 || a.p.scroll.pieces[n - 1].strip >= 0 { return }
+    let bytes = image.jpeg_encode(a.p.scroll.pieces[n - 1].pic, 90) catch { _ => return }
+    a.p.packed = std.enc.base64_str(bytes, .Standard)
+    a.p.packed_y = a.p.scroll.pieces[n - 1].y
+}

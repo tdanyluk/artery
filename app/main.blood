@@ -8,9 +8,7 @@ const MS: u64 = 1_000_000
 fn take_pictures(mut a: App, mut work: Option<std.sys.Thread<Decoded>>) -> bool needs { std.sys.Threads } {
     let any = false
     if !a.p.frame.is_empty() {
-        let data = std.mem.replace(mut a.p.frame, "")
-        if move decode(data) is .Some(pic) { any = a.take_frame(move pic) }
-        if any { a.p.packed = move data; a.p.packed_y = a.p.frame_y }
+        any = a.take_picture()
     } else if a.take_blank() { any = true }
     let ready = if work is .Some(t) { t.is_finished() } else { false }
     if ready { if move std.mem.replace(mut work, .None) is .Some(t) { if a.take_strips(std.sys.Thread.join(move t)) { any = true } } }

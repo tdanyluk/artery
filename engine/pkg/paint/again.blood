@@ -1,0 +1,108 @@
+/// Drawing the same page again: only what changed since the last picture, over a copy of that one.
+/// First the page is walked with a canvas that only takes notes (raster/notes.blood). Where the notes differ from the
+/// last ones, the picture may differ too, and that is all that is drawn.
+namespace paint
+
+/// The last picture and what it was made of. One per page: a client that watches it gets one picture after the other.
+pub struct Again {
+    notes: Vec<raster.Note> = []
+    /// The picture itself, given back by the one who used it, or empty.
+    pub picture: raster.Bitmap = raster.Bitmap { w: 0, h: 0, px: [] }
+    /// The place of its first pixel on the page, in device pixels.
+    x: i32 = 0
+    y: i32 = 0
+    w: u32 = 0
+    h: u32 = 0
+    scale: f32 = 0.0
+    backdrop: base.Color = base.TRANSPARENT
+    doc: u32 = 0
+    /// What the newest picture shows otherwise than the one before it, in its own pixels, and how far that one has
+    /// to be moved first. Everything when there was none before.
+    pub parts: Vec<raster.Area> = []
+    pub moved_x: i32 = 0
+    pub moved_y: i32 = 0
+    /// Set with every picture made here: some are drawn another way, and then `parts` is old.
+    pub made: bool = false
+}
+
+/// Of a picture that is scrolled by a part of a pixel nothing can be used again.
+priv fn whole(v: f32) -> Option<i32> {
+    let r = v.round()
+    if (v - r).abs() > 0.02 || r.abs() > 1.0e8 { .None } else { .Some(r.to_i32()) }
+}
+
+/// The picture of `clip`. `p` is ready to draw, with the transform for it.
+priv fn draw_again(mut p: Painter, mut db: fonts.FontDb, v: View, last: Again, clip: base.Rect, w: u32, h: u32, backdrop: base.Color) -> Again {
+    let x = whole(clip.x * v.scale)
+    let y = whole(clip.y * v.scale)
+    let all = raster.Area { x0: 0, y0: 0, x1: w.to_i32(), y1: h.to_i32() }
+    let next = Again { x: x ?? 0, y: y ?? 0, w, h, scale: v.scale, backdrop, doc: p.cache.scene_doc, parts: [all], made: true }
+    let page = p.cull
+    let turn = p.m
+    let notes = raster.Notes {}
+    if x.is_some() && y.is_some() {
+        p.c.canvas = raster.Canvas.noting(w, h, next.x, next.y)
+        p.c.canvas.concat(turn)
+        whole_page(mut p, mut db, v, page)
+        notes = p.c.canvas.take_notes()
+        p.states.clear()
+        p.m = turn
+        p.cull = page
+    }
+    let fits = last.w == w && last.h == h && last.scale == v.scale && last.backdrop == backdrop && last.doc == next.doc
+        && last.picture.w == w && last.picture.h == h && !notes.unsure && x.is_some() && y.is_some()
+    let picture = raster.Bitmap { w: 0, h: 0, px: [] }
+    if fits {
+        next.moved_x = last.x - next.x
+        next.moved_y = last.y - next.y
+        next.parts = parts_of(last, notes, next)
+        if raster.total(next.parts) * 10 > all.size() * 7 { next.parts = [all]; next.moved_x = 0; next.moved_y = 0 }
+        else { picture = move last.picture; raster.shift(mut picture, next.moved_x, next.moved_y) }
+    }
+    if picture.w == 0 { picture = raster.Bitmap { w, h, px: Vec.filled(w.to_u64() * h.to_u64() * 4, 0) } }
+    for a in next.parts { picture = draw_part(mut p, mut db, v, move picture, a, backdrop, turn) }
+    next.notes = move notes.list
+    next.picture = move picture
+    move next
+}
+
+/// What differs, in pixels of the new picture.
+priv fn parts_of(last: Again, notes: raster.Notes, next: Again) -> Vec<raster.Area> {
+    let view = raster.Area { x0: next.x, y0: next.y, x1: next.x + next.w.to_i32(), y1: next.y + next.h.to_i32() }
+    let old = raster.Area { x0: last.x, y0: last.y, x1: last.x + last.w.to_i32(), y1: last.y + last.h.to_i32() }
+    let out = raster.changed(last.notes, notes.list, view)
+    for a in raster.uncovered(old, view) { raster.add_area(mut out, a) }
+    raster.add_looks(mut out, notes.looks, view)
+    let parts: Vec<raster.Area> = []
+    for a in out { parts.push(raster.grown(a, next.x, next.y, next.w, next.h)) }
+    // Grown to whole blocks they can touch.
+    let apart: Vec<raster.Area> = []
+    for a in parts { raster.add_area(mut apart, a) }
+    apart
+}
+
+priv fn draw_part(mut p: Painter, mut db: fonts.FontDb, v: View, move picture: raster.Bitmap, a: raster.Area, backdrop: base.Color, turn: base.Affine) -> raster.Bitmap {
+    raster.wipe(mut picture, a, backdrop)
+    let part = base.Rect { x: a.x0.to_f32(), y: a.y0.to_f32(), w: (a.x1 - a.x0).to_f32(), h: (a.y1 - a.y0).to_f32() }
+    p.c.canvas = raster.Canvas.over(move picture)
+    p.c.canvas.bound_work()
+    p.c.canvas.clip_rect(part)
+    p.c.canvas.concat(turn)
+    p.states.clear()
+    p.m = turn
+    p.cull = if invert(turn) is .Some(i) { map_rect(i, part) } else { EMPTY }
+    let seen = p.cull
+    whole_page(mut p, mut db, v, seen)
+    std.mem.replace(mut p.c.canvas, raster.Canvas.new(1, 1)).finish()
+}
+
+/// Each walk has the same allowance for work that a hostile page could make endless.
+priv fn whole_page(mut p: Painter, mut db: fonts.FontDb, v: View, page: base.Rect) {
+    p.mask_steps = 1_000_000
+    p.project_budget = 16_777_216
+    p.foreign_budget = 524288
+    p.depth = 0
+    if v.tree.boxes.is_empty() { return }
+    paint_canvas(mut p, mut db, v, page)
+    paint_item(mut p, mut db, v, 0, 0)
+}

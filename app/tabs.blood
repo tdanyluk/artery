@@ -35,6 +35,12 @@ pub struct Tab {
     /// The picture that was shown last, still packed: all that a hidden tab keeps to come back with.
     packed: str = ""
     packed_y: f32 = 0.0
+    /// What the frame that came changes, its number, and the number of the one on screen: patch.blood.
+    patch: Option<Patch> = .None
+    next_no: u64 = 0
+    frame_no: u64 = 0
+    /// A whole one has been asked for.
+    frame_lost: bool = false
     scroll: Scroll = Scroll {}
     pace: Pace = Pace {}
     work: Work = Work {}
@@ -75,7 +81,7 @@ pub fn App.new_tab(mut a: App) {
 
 pub fn App.start_pictures(mut a: App) {
     a.send_size()
-    a.page_command("Page.startScreencast", "{\"format\":\"jpeg\",\"quality\":90,\"maxFramesInFlight\":2}")
+    a.page_command("Page.startScreencast", "{\"format\":\"jpeg\",\"quality\":90,\"maxFramesInFlight\":2,\"parts\":true}")
     a.p.pace.pictures.clear()
 }
 
@@ -85,6 +91,7 @@ pub fn App.show_tab(mut a: App, i: u64) {
     a.enter(front)
     a.page_command("Page.stopScreencast", "{}")
     a.rest(true)
+    a.pack()
     a.p.scroll.pieces.clear()
     a.p.scroll.small.clear()
     a.new_page()

@@ -1,0 +1,275 @@
+/// A canvas that writes down what would be drawn and where, instead of drawing it. Two such lists of the same page
+/// tell which part of its picture has changed, whatever the reason, and only that has to be drawn again.
+///
+/// Positions are device pixels of the whole page, not of the canvas, so a page that only scrolled has the same notes.
+namespace raster
+
+/// One thing drawn: a number for all that decides how it looks, and the pixels it can touch.
+@derive(Copy, Eq, Show)
+pub struct Note { pub id: u64, pub x0: i32, pub y0: i32, pub x1: i32, pub y1: i32 }
+
+/// Pixels `x0..x1` by `y0..y1`.
+@derive(Copy, Eq, Show)
+pub struct Area { pub x0: i32, pub y0: i32, pub x1: i32, pub y1: i32 }
+
+pub struct Notes {
+    pub on: bool = false
+    pub list: Vec<Note> = []
+    /// Where a filter looks at what is below it: that area has to be drawn as a whole.
+    pub looks: Vec<Area> = []
+    /// Something was drawn whose look can't be told from its number: draw everything again.
+    pub unsure: bool = false
+    /// Where the canvas is on the page.
+    x: i32 = 0
+    y: i32 = 0
+    /// How many glyphs the last note has, if it is one of glyphs.
+    glyphs: u32 = 0
+    layers: Vec<Noted> = []
+}
+
+/// A layer in progress: what everything in it depends on, how far its filters spread, and where its own notes begin.
+@derive(Copy)
+struct Noted { id: u64, end: u64, reach: i32, from: u64, states: u64 }
+
+priv const K0: u64 = 0x9E37_79B9_7F4A_7C15
+priv const K1: u64 = 0xBF58_476D_1CE4_E5B9
+/// Longer runs would be drawn again for a single letter.
+priv const RUN: u32 = 24
+
+@inline
+fn stir(h: u64, v: u64) -> u64 {
+    let x = (h ^ v).wrapping_mul(K1)
+    x ^ (x >> 29)
+}
+
+/// A whole buffer, eight bytes at a time in four lanes: pictures have megabytes.
+pub fn sum_bytes(b: [u8]) -> u64 {
+    let n = b.len()
+    let (p, q, r, s) = (K0, K1, K0 ^ n, K1 ^ n)
+    let i: u64 = 0
+    while i + 32 <= n {
+        p = (p ^ std.bytes.load_u64_le(b, i)).wrapping_mul(K1)
+        q = (q ^ std.bytes.load_u64_le(b, i + 8)).wrapping_mul(K1)
+        r = (r ^ std.bytes.load_u64_le(b, i + 16)).wrapping_mul(K1)
+        s = (s ^ std.bytes.load_u64_le(b, i + 24)).wrapping_mul(K1)
+        i += 32
+    }
+    let h = stir(stir(stir(stir(K0, p), q), r), s)
+    while i < n { h = stir(h, b[i].to_u64()); i += 1 }
+    h
+}
+
+@inline
+fn mix_f(h: u64, v: f32) -> u64 { stir(h, v.to_bits().to_u64()) }
+
+/// A device position on the page, in 64ths. What is added keeps halves and wholes, which most are, off the border
+/// between two numbers, where the smallest error of a float would count as a change.
+@inline
+fn mix_place(h: u64, v: f32, off: i32) -> u64 {
+    let q = (v.to_f64() + off.to_f64()) * 64.0 + 0.29
+    stir(h, q.floor().to_i64().to_u64())
+}
+
+fn mix_path(h: u64, p: Path) -> u64 {
+    let h = stir(h, p.verbs.len())
+    for v in p.verbs { h = stir(h, match v { .Move => 1, .Line => 2, .Quad => 4, .Cubic => 5, .Close => 3 }) }
+    for q in p.pts { h = mix_f(mix_f(h, q.x), q.y) }
+    h
+}
+
+fn Canvas.mix_turn(c: Canvas, h: u64, m: base.Affine) -> u64 {
+    mix_place(mix_place(mix_f(mix_f(mix_f(mix_f(h, m.a), m.b), m.c), m.d), m.e, c.notes.x), m.f, c.notes.y)
+}
+
+/// For `w` by `h` pixels of a page, whose first is at `x`, `y` of the page. Nothing can be read from it but the notes.
+pub fn Canvas.noting(w: u32, h: u32, x: i32, y: i32) -> Canvas {
+    let c = Canvas.over(no_image())
+    c.w = w
+    c.h = h
+    c.clip = Clip { x0: 0, y0: 0, x1: w.to_i32(), y1: h.to_i32() }
+    c.notes = Notes { on: true, x, y }
+    move c
+}
+
+pub fn Canvas.take_notes(mut c: Canvas) -> Notes { std.mem.replace(mut c.notes, Notes {}) }
+
+/// What a thing's look depends on besides itself: the clip where it isn't a plain rectangle, and the layers around it.
+fn Canvas.around(c: Canvas) -> u64 {
+    let h = if c.notes.layers.is_empty() { K0 } else { c.notes.layers[c.notes.layers.len() - 1].id }
+    if c.clip.mask != NO_MASK { h = stir(h, c.clip.mask.to_u64()) }
+    if c.clip.soft {
+        h = mix_place(mix_place(h, c.clip.fx0, c.notes.x), c.clip.fy0, c.notes.y)
+        h = mix_place(mix_place(h, c.clip.fx1, c.notes.x), c.clip.fy1, c.notes.y)
+    }
+    h
+}
+
+/// Write down that these device pixels are drawn on, as far as the clip lets them.
+fn Canvas.note(mut c: Canvas, id: u64, x0: i32, y0: i32, x1: i32, y1: i32) -> bool {
+    let a = Note { id, x0: imax(x0, c.clip.x0), y0: imax(y0, c.clip.y0), x1: imin(x1, c.clip.x1), y1: imin(y1, c.clip.y1) }
+    if a.x1 <= a.x0 || a.y1 <= a.y0 { return false }
+    let k = if c.notes.layers.is_empty() { 0 } else { c.notes.layers[c.notes.layers.len() - 1].reach }
+    let (x, y) = (c.notes.x, c.notes.y)
+    c.notes.list.push(Note { id, x0: a.x0 - k + x, y0: a.y0 - k + y, x1: a.x1 + k + x, y1: a.y1 + k + y })
+    c.notes.glyphs = 0
+    true
+}
+
+fn Canvas.note_box(mut c: Canvas, id: u64, b: Option<Box>) {
+    if b is .Some(b) { let _ = c.note(id, to_px(b.x0.floor()), to_px(b.y0.floor()), to_px(b.x1.ceil()), to_px(b.y1.ceil())) }
+}
+
+fn Canvas.note_rect(mut c: Canvas, r: base.Rect, color: base.Color) {
+    let p = Path.new()
+    p.rect(r)
+    let id = stir(c.mix_turn(mix_path(stir(c.around(), 11), p), c.m), premul(color).to_u64())
+    c.note_box(id, device_bounds(p, c.m))
+}
+
+/// A filled shape. A shader has positions of the canvas in it, so its source is counted instead, with the transform.
+fn Canvas.note_fill(mut c: Canvas, p: Path, rule: FillRule, s: Source, blend: Blend) {
+    let h = mix_path(stir(stir(c.around(), if rule is .NonZero { 12 } else { 13 }), blend_number(blend)), p)
+    c.note_box(c.mix_turn(mix_source(h, s), c.m), device_bounds(p, c.m))
+}
+
+/// `host`: the space its width is measured in.
+fn Canvas.note_stroke(mut c: Canvas, p: Path, st: Stroke, s: Source, blend: Blend, host: base.Affine) {
+    let h = mix_path(stir(stir(c.around(), 24), blend_number(blend)), p)
+    h = mix_f(mix_f(mix_f(h, st.width), st.miter), st.dash_offset)
+    h = stir(stir(h, sum_bytes("${st.cap} ${st.join}")), if st.prune_empty { 1 } else { 2 })
+    for v in st.dash { h = mix_f(h, v) }
+    h = c.mix_turn(c.mix_turn(mix_source(h, s), c.m), host)
+    let b = device_bounds(p, c.m) ?? return
+    let k = (st.width * max32(st.miter, 1.5) + 1.0) * stretch(host) + 1.0
+    c.note_box(h, .Some(Box { x0: b.x0 - k, y0: b.y0 - k, x1: b.x1 + k, y1: b.y1 + k }))
+}
+
+fn Canvas.note_shadow(mut c: Canvas, p: Path, s: f32, color: base.Color) {
+    let id = stir(mix_f(c.mix_turn(mix_path(stir(c.around(), 14), p), c.m), s), premul(color).to_u64())
+    let b = device_bounds(p, c.m) ?? return
+    let k = s * 3.0 + 2.0
+    c.note_box(id, .Some(Box { x0: b.x0 - k, y0: b.y0 - k, x1: b.x1 + k, y1: b.y1 + k }))
+}
+
+fn Canvas.note_texture(mut c: Canvas, p: Path, img: Bitmap, m: base.Affine, src: base.Rect, step_x: f32, step_y: f32, how: u64, alpha: f32, blend: Blend) {
+    let b = device_bounds(p, c.m) ?? return
+    if imax(c.clip.x0, to_px(b.x0.floor())) >= imin(c.clip.x1, to_px(b.x1.ceil())) || imax(c.clip.y0, to_px(b.y0.floor())) >= imin(c.clip.y1, to_px(b.y1.ceil())) { return }
+    let h = stir(stir(c.around(), 15 + 8 * how), blend_number(blend))
+    h = stir(stir(h, sum_bytes(img.px)), (img.w.to_u64() << 32) | img.h.to_u64())
+    h = c.mix_turn(mix_path(h, p), c.m.mul(m))
+    for v in [src.x, src.y, src.w, src.h, step_x, step_y, alpha] { h = mix_f(h, v) }
+    c.note_box(h, .Some(b))
+}
+
+/// Glyphs next to each other share a note.
+fn Canvas.note_mask(mut c: Canvas, m: Mask, x: i32, y: i32, px: u32) {
+    let (l, t) = (x.wrapping_add(m.x), y.wrapping_add(m.y))
+    let id = stir(stir(stir(c.around(), 16), sum_bytes(m.a)), px.to_u64())
+    id = stir(stir(id, (l + c.notes.x).to_i64().to_u64()), (t + c.notes.y).to_i64().to_u64())
+    let had = c.notes.glyphs
+    if !c.note(id, l, t, l.saturating_add(m.w.to_i32()), t.saturating_add(m.h.to_i32())) { return }
+    let n = c.notes.list.len()
+    c.notes.glyphs = 1
+    if had == 0 || had >= RUN || n < 2 { return }
+    let (a, b) = (c.notes.list[n - 2], c.notes.list[n - 1])
+    if b.y0 > a.y1 || a.y0 > b.y1 || b.x0 > a.x1 + 64 || b.x0 < a.x0 { return }
+    c.notes.list.truncate(n - 2)
+    c.notes.list.push(Note { id: stir(a.id, b.id), x0: imin(a.x0, b.x0), y0: imin(a.y0, b.y0), x1: imax(a.x1, b.x1), y1: imax(a.y1, b.y1) })
+    c.notes.glyphs = had + 1
+}
+
+/// A clip that isn't a rectangle: its box, and a number for its shape in place of the mask.
+fn Canvas.note_clip(mut c: Canvas, p: Path, rule: FillRule) {
+    let h = c.mix_turn(mix_path(stir(c.around(), if rule is .NonZero { 17 } else { 18 }), p), c.m)
+    let b = device_bounds(p, c.m) ?? { c.clip.x1 = c.clip.x0; return }
+    let was = c.clip
+    c.clip = Clip {
+        x0: imax(was.x0, to_px(b.x0.floor())), y0: imax(was.y0, to_px(b.y0.floor())), x1: imin(was.x1, to_px(b.x1.ceil())), y1: imin(was.y1, to_px(b.y1.ceil()))
+        mask: (h & 0x7FFF_FFFF).to_u32()
+    }
+}
+
+/// Everything in a layer depends on how it is put on the page. `end` is for the layer itself: two layers side by side
+/// are not one with the content of both.
+fn Canvas.note_layer(mut c: Canvas, alpha: f32, blend: Blend, filters: Vec<Filter>, reach: Reach, discard: bool) {
+    let h = stir(stir(mix_f(c.around(), alpha), blend_number(blend)), if discard { 20 } else { 19 })
+    for f in filters { h = mix_filter(h, f); if f is .Noise(_) { c.notes.unsure = true } }
+    let was = if c.notes.layers.is_empty() { 0 } else { c.notes.layers[c.notes.layers.len() - 1].reach }
+    let own = imax(imax(reach.x0, reach.x1), imax(reach.y0, reach.y1))
+    c.save()
+    if discard { c.clip.x1 = c.clip.x0 }
+    // Some ways of blending also change what is below the empty parts of a layer.
+    if !leaves_rest(blend) || own > 0 { let clip = c.clip; let _ = c.note(stir(h, 21), clip.x0, clip.y0, clip.x1, clip.y1) }
+    c.notes.layers.push(Noted { id: h, end: stir(h, 22), reach: imin(was + own, 32768), from: c.notes.list.len(), states: c.states.len() - 1 })
+    if own > 0 && !c.clip.is_empty() {
+        c.clip.x0 -= own
+        c.clip.y0 -= own
+        c.clip.x1 += own
+        c.clip.y1 += own
+    }
+    // The clip has been applied to the layer as a whole.
+    c.clip.mask = NO_MASK
+    c.clip.soft = false
+}
+
+fn Canvas.note_layer_end(mut c: Canvas) {
+    let l = c.notes.layers.try_pop() ?? return
+    while c.states.len() > l.states { c.pop_state() }
+    let n = c.notes.list.len()
+    c.notes.glyphs = 0
+    if n <= l.from { return }
+    let a = c.notes.list[l.from]
+    for i in l.from + 1..n {
+        let b = c.notes.list[i]
+        a = Note { id: 0, x0: imin(a.x0, b.x0), y0: imin(a.y0, b.y0), x1: imax(a.x1, b.x1), y1: imax(a.y1, b.y1) }
+    }
+    a.id = stir(l.end, n - l.from)
+    c.notes.list.push(a)
+}
+
+/// What is below `r` is copied into the layer just begun.
+fn Canvas.note_backdrop(mut c: Canvas, r: base.Rect) {
+    let p = Path.new()
+    p.rect(r)
+    let b = device_bounds(p, c.m) ?? return
+    let k = if c.notes.layers.is_empty() { 0 } else { c.notes.layers[c.notes.layers.len() - 1].reach }
+    let (x, y) = (c.notes.x, c.notes.y)
+    c.notes.looks.push(Area { x0: to_px(b.x0.floor()) - k + x, y0: to_px(b.y0.floor()) - k + y, x1: to_px(b.x1.ceil()) + k + x, y1: to_px(b.y1.ceil()) + k + y })
+    c.note_box(c.mix_turn(mix_path(stir(c.around(), 23), p), c.m), .Some(b))
+}
+
+fn blend_number(b: Blend) -> u64 { sum_bytes("$b") }
+
+fn mix_color(h: u64, c: base.Color) -> u64 { stir(h, (c.r.to_u64() << 24) | (c.g.to_u64() << 16) | (c.b.to_u64() << 8) | c.a.to_u64()) }
+
+fn mix_stops(h: u64, stops: Vec<Stop>, spread: Spread, straight: bool) -> u64 {
+    let h = stir(stir(h, sum_bytes("$spread")), if straight { 1 } else { 2 })
+    for s in stops { h = mix_color(mix_f(h, s.at), s.color) }
+    h
+}
+
+fn mix_point(h: u64, p: base.Point) -> u64 { mix_f(mix_f(h, p.x), p.y) }
+
+fn mix_source(h: u64, s: Source) -> u64 {
+    match s {
+        .Solid(c) => mix_color(h, c)
+        .Linear { from, to, stops, spread, straight } => mix_stops(mix_point(mix_point(stir(h, 31), from), to), stops, spread, straight)
+        .Radial { c0, r0, c1, r1, stops, spread, map, straight } => {
+            let h = mix_f(mix_point(mix_f(mix_point(stir(h, 32), c0), r0), c1), r1)
+            for v in [map.a, map.b, map.c, map.d, map.e, map.f] { h = mix_f(h, v) }
+            mix_stops(h, stops, spread, straight)
+        }
+        .Conic { center, angle, stops, spread, straight } => mix_stops(mix_f(mix_point(stir(h, 33), center), angle), stops, spread, straight)
+    }
+}
+
+fn mix_filter(h: u64, f: Filter) -> u64 {
+    match f {
+        .Blur { x, y } => mix_f(mix_f(stir(h, 41), x), y)
+        .Matrix(m) => { let h = stir(h, 42); for v in m { h = mix_f(h, v) }; h }
+        .LinearMatrix(m) => { let h = stir(h, 43); for v in m { h = mix_f(h, v) }; h }
+        .DropShadow { dx, dy, sigma, color } => mix_color(mix_f(mix_f(mix_f(stir(h, 44), dx), dy), sigma), color)
+        .Offset { dx, dy } => mix_f(mix_f(stir(h, 45), dx), dy)
+        .Noise(_) => stir(h, 46)
+    }
+}
