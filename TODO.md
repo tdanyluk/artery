@@ -76,7 +76,7 @@
 - [x] The guard only pauses and asks, tried with a stand-in program; no fixed cap; lets a build that is down to 1 GB run until 700 MB. `progress.cmd` shows steps, usual times, memory, pauses.
 - [x] Build strategies measured, see `BUILD.md`. The biggest group of functions that call each other has 1,463 members, below the limit of 4,096, so `REPLAY_RING_LIMIT` stays as it is.
 - [x] Bookmarks (star, bar, Ctrl+D) and the settings panel: built, tested and installed on 2026-12-30.
-- [ ] Bring the window's code within the guidelines in CLAUDE.md (functions up to 30 lines, files up to 400).
+- [x] Bring the window's code within the guidelines in CLAUDE.md (functions up to 30 lines, files up to 400). Done on 2026-12-31.
 - [ ] Find out why one test window stopped responding to the scroll test on 2026-12-30 (seen once, not reproduced in 153 bursts of scrolling).
 - [x] Later: a setting for the browser identifier (user agent) that pages see. Default: the engine's own, as now. The other choice: the one the Chrome installed on this PC sends. Asked on 2026-12-31. Done on 2026-12-31.
 - [x] The homepage setting: a field to type the address in, with "Use this page" beside it. Asked on 2026-12-31. Done on 2026-12-31.

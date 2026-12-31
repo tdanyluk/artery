@@ -243,6 +243,20 @@ fn tend_rest(mut a: App) needs { Files, Caption, Processes, std.sys.Host } {
     a.tend_tasks()
 }
 
+/// The next picture of the window, if it needs one.
+fn show(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) needs { ui.WindowHost } {
+    let kind = w.step_host_with(a, mut sh, draw)
+    if a.p.ask.is_some() && std.mem.replace(mut a.p.answer_new, false) { w.input_with(mut a, .Activate { id: question_text() }, draw, on) }
+    if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut w, kind, w.wants_frame()) }
+}
+
+fn wind_down(mut a: App, move work: Option<std.sys.Thread<Decoded>>, move conn: Option<http.WsConn>) needs { std.sys.Threads, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Fs, http.HostLookup, tls.Tls } {
+    // Whoever closes the last tab wants none back, but the one before is still known.
+    if !a.quit { tend_last_tabs(mut a, true) }
+    if move work is .Some(t) { let _ = std.sys.Thread.join(move t) }
+    if move conn is .Some(c) { http.WsConn.abort(move c) }
+}
+
 fn run(first: str) -> u8 needs { std.sys.Threads, Files, Caption, Processes, Media, Feeds, ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
     let sh = ui.Window.open(1200.0, 800.0, "Artery", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
     if !sh.is_open() { std.sys.Stdio.eprintln("artery: could not open a window"); return 2 }
@@ -276,17 +290,11 @@ fn run(first: str) -> u8 needs { std.sys.Threads, Files, Caption, Processes, Med
         let played = a.tend_media()
         tend_rest(mut a)
         tend_clipboard(mut a, mut sh)
-
         refresh(mut a, mut sh, mut w, mut work, mut seen, played)
 
-        let kind = w.step_host_with(a, mut sh, draw)
-        if a.p.ask.is_some() && std.mem.replace(mut a.p.answer_new, false) { w.input_with(mut a, .Activate { id: question_text() }, draw, on) }
-        if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut w, kind, w.wants_frame()) }
+        show(mut a, mut sh, mut w)
     }
-    // Whoever closes the last tab wants none back, but the one before is still known.
-    if !a.quit { tend_last_tabs(mut a, true) }
-    if move work is .Some(t) { let _ = std.sys.Thread.join(move t) }
-    if move conn is .Some(c) { http.WsConn.abort(move c) }
+    wind_down(mut a, move work, move conn)
     0
 }
 

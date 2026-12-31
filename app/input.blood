@@ -88,19 +88,21 @@ pub fn is_window_key(k: ui.KeyIn, m: ui.Mods) -> bool {
     }
 }
 
+fn App.pressed(mut a: App, e: ui.InputEvent, button: ui.Button, clicks: u32) {
+    a.move_x = .Some(e.x)
+    a.move_y = e.y
+    a.flush_wheel()
+    a.flush_move()
+    if button is .Right { a.ask_menu(e.x, e.y) }
+    a.buttons |= button_bit(button)
+    a.mouse("mousePressed", e, ",\"button\":\"${button_name(button)}\",\"clickCount\":$clicks")
+}
+
 pub fn App.page_input(mut a: App, given: ui.InputEvent) {
     let e = a.on_page(given)
     if a.bar_input(e) { return }
     match e.kind {
-        .Down { button, clicks } => {
-            a.move_x = .Some(e.x)
-            a.move_y = e.y
-            a.flush_wheel()
-            a.flush_move()
-            if button is .Right { a.ask_menu(e.x, e.y) }
-            a.buttons |= button_bit(button)
-            a.mouse("mousePressed", e, ",\"button\":\"${button_name(button)}\",\"clickCount\":$clicks")
-        }
+        .Down { button, clicks } => a.pressed(e, button, clicks)
         .Up { button } => {
             a.buttons &= 7u32 ^ button_bit(button)
             a.mouse("mouseReleased", e, ",\"button\":\"${button_name(button)}\",\"clickCount\":1")

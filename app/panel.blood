@@ -6,7 +6,6 @@ const FORM_W: f32 = 720.0
 
 pub fn draw_settings(a: App, mut v: ui.View<Msg>, h: f32) {
     let page = v.style(ui.Style { bg: .Some(rgb(C_FIELD)), pad: ui.Insets.xy(40.0, 28.0), clip_children: true })
-    let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
     v.col("settings", ui.Box { h: .Fixed(h), gap: 14.0, style: page }) { mut v =>
         setting(mut v, "home", "Homepage") { mut v =>
             let field = field_style(mut v, false)
@@ -14,26 +13,41 @@ pub fn draw_settings(a: App, mut v: ui.View<Msg>, h: f32) {
             plain_button(mut v, "set", "Use this page", .HomeFromPage)
         }
         setting(mut v, "tabs", "At the start") { mut v => checkbox(mut v, "Open the tabs of last time", a.settings.keep_tabs, .KeepTabs { on: !a.settings.keep_tabs }) }
-        setting(mut v, "photos", "What pages may load") { mut v => checkbox(mut v, "Photos", a.settings.photos, .Allow { kind: .Photos, on: !a.settings.photos }) }
-        setting(mut v, "audio", "") { mut v => checkbox(mut v, "Audio (videos play without sound when it's off)", a.settings.audio, .Allow { kind: .Audio, on: !a.settings.audio }) }
-        setting(mut v, "video", "") { mut v => checkbox(mut v, "Video", a.settings.video, .Allow { kind: .Video, on: !a.settings.video }) }
-        setting(mut v, "reload", "") { mut v => v.label_styled("Reload an open page to apply a change.", dim) }
-        setting(mut v, "tls", "Encryption") { mut v =>
-            choice(mut v, "aws", "AWS-LC", a.settings.aws, .Encrypt { aws: true })
-            choice(mut v, "own", "Built-in", !a.settings.aws, .Encrypt { aws: false })
-        }
-        setting(mut v, "tlsnote", "") { mut v => v.label_styled("The built-in code has not been audited. A change applies the next time Artery starts.", dim) }
-        setting(mut v, "identity", "Tell pages this is") { mut v =>
-            choice(mut v, "own", "Blood Browser", !a.settings.as_chrome, .AsChrome { on: false })
-            if a.chrome.is_empty() { v.label_styled("Chrome isn't installed here.", dim) } else {
-                choice(mut v, "chrome", "Chrome ${a.chrome[..a.chrome.find(".") ?? a.chrome.len()]}", a.settings.as_chrome, .AsChrome { on: true })
-            }
-        }
-        setting(mut v, "identitynote", "") { mut v => v.label_styled("Blood Browser says it is Chrome on Linux. If a site misbehaves, try the other and reload.", dim) }
+        draw_loading(a, mut v)
+        draw_encryption(a, mut v)
+        draw_identity(a, mut v)
         setting(mut v, "stay", "Signing in") { mut v => checkbox(mut v, "Stay signed in (keeps cookies, encrypted for your Windows account)", a.settings.stay, .Stay { on: !a.settings.stay }) }
         setting(mut v, "inside", "Look inside") { mut v => plain_button(mut v, "tasks", "Task manager", .Tasks) }
         setting(mut v, "version", "Version 0.1.0") { mut _v => }
     }
+}
+
+fn draw_loading(a: App, mut v: ui.View<Msg>) {
+    let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+    setting(mut v, "photos", "What pages may load") { mut v => checkbox(mut v, "Photos", a.settings.photos, .Allow { kind: .Photos, on: !a.settings.photos }) }
+    setting(mut v, "audio", "") { mut v => checkbox(mut v, "Audio (videos play without sound when it's off)", a.settings.audio, .Allow { kind: .Audio, on: !a.settings.audio }) }
+    setting(mut v, "video", "") { mut v => checkbox(mut v, "Video", a.settings.video, .Allow { kind: .Video, on: !a.settings.video }) }
+    setting(mut v, "reload", "") { mut v => v.label_styled("Reload an open page to apply a change.", dim) }
+}
+
+fn draw_encryption(a: App, mut v: ui.View<Msg>) {
+    let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+    setting(mut v, "tls", "Encryption") { mut v =>
+        choice(mut v, "aws", "AWS-LC", a.settings.aws, .Encrypt { aws: true })
+        choice(mut v, "own", "Built-in", !a.settings.aws, .Encrypt { aws: false })
+    }
+    setting(mut v, "tlsnote", "") { mut v => v.label_styled("The built-in code has not been audited. A change applies the next time Artery starts.", dim) }
+}
+
+fn draw_identity(a: App, mut v: ui.View<Msg>) {
+    let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+    setting(mut v, "identity", "Tell pages this is") { mut v =>
+        choice(mut v, "own", "Blood Browser", !a.settings.as_chrome, .AsChrome { on: false })
+        if a.chrome.is_empty() { v.label_styled("Chrome isn't installed here.", dim) } else {
+            choice(mut v, "chrome", "Chrome ${a.chrome[..a.chrome.find(".") ?? a.chrome.len()]}", a.settings.as_chrome, .AsChrome { on: true })
+        }
+    }
+    setting(mut v, "identitynote", "") { mut v => v.label_styled("Blood Browser says it is Chrome on Linux. If a site misbehaves, try the other and reload.", dim) }
 }
 
 fn setting(mut v: ui.View<Msg>, key: str, name: str, body: |mut ui.View<Msg>| -> ()) {

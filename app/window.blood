@@ -180,13 +180,21 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .CloseThis => { let i = a.front; a.close_tab(i, true) }
         .FocusAddress => { cmds.focus(address_id()) }
         .Page { event } => if a.p.ask.is_none() { a.page_input(event) }
-        .FocusAnswer => { let end = a.p.answer.value.len; a.p.answer.select(0, end); cmds.focus(answer_field()) }
+        other => a.on_reading(move other, mut cmds)
+    }
+    move cmds
+}
+
+/// Looking for a word, the questions a page asks, and its size.
+fn App.on_reading(mut a: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
         .TryAgain => a.try_again()
         .Find => { a.open_find(); if a.find.open { cmds.focus(find_field()) } }
         .Print => a.print()
         .EditFind { change } => a.edit_find(change)
         .FindNext { back } => a.find_next(back)
         .CloseFind => { if a.find.open { a.close_find(); cmds.focus(in_main("view").child("page")) } }
+        .FocusAnswer => { let end = a.p.answer.value.len; a.p.answer.select(0, end); cmds.focus(answer_field()) }
         .Answer { yes } => { a.answer_ask(yes); cmds.focus(in_main("view").child("page")) }
         .EditAnswer { change } => a.edit_answer(change)
         .Hush => a.hush()
@@ -194,7 +202,6 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Rename { i } => { a.rename(i); cmds.focus(name_field(i)) }
         other => a.on_choice(move other)
     }
-    move cmds
 }
 
 /// Settings, favorites and menus.
