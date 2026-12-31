@@ -12,6 +12,8 @@ pub struct Settings {
     as_chrome: bool = false
     /// The tabs of last time open again at the start.
     keep_tabs: bool = false
+    /// Cookies are kept for the next time.
+    stay: bool = false
     /// What pages may load and play.
     photos: bool = true
     audio: bool = true
@@ -29,6 +31,7 @@ pub enum Change {
     Aws { on: bool }
     AsChrome { on: bool }
     KeepTabs { on: bool }
+    Stay { on: bool }
     Allow { kind: Kind, on: bool }
 }
 
@@ -43,6 +46,7 @@ pub fn Settings.apply(mut s: Settings, change: Change) {
         .Aws { on } => s.aws = on
         .AsChrome { on } => s.as_chrome = on
         .KeepTabs { on } => s.keep_tabs = on
+        .Stay { on } => s.stay = on
         .Allow { kind, on } => match kind { .Photos => s.photos = on, .Audio => s.audio = on, .Video => s.video = on }
         .Rename { url, title } => for i in 0..s.marks.len() { if s.marks[i].url == url { s.marks[i].title = title.clone() } }
         .Remove { url } => s.marks.retain { m => m.url != url }
@@ -53,7 +57,7 @@ pub fn Settings.text(s: Settings) -> str {
     let marks: Vec<str> = []
     for m in s.marks { marks.push("    {\"title\": ${std.json.encode(m.title)}, \"url\": ${std.json.encode(m.url)}}") }
     let list = if marks.is_empty() { "[]" } else { "[\n${std.text.join(marks, ",\n")}\n  ]" }
-    "{\n  \"home\": ${std.json.encode(s.home)},\n  \"encryption\": \"${if s.aws { "aws-lc" } else { "built-in" }}\",\n  \"identifier\": \"${if s.as_chrome { "chrome" } else { "own" }}\",\n  \"keep_tabs\": ${s.keep_tabs},\n  \"photos\": ${s.photos},\n  \"audio\": ${s.audio},\n  \"video\": ${s.video},\n  \"bookmarks\": $list\n}\n"
+    "{\n  \"home\": ${std.json.encode(s.home)},\n  \"encryption\": \"${if s.aws { "aws-lc" } else { "built-in" }}\",\n  \"identifier\": \"${if s.as_chrome { "chrome" } else { "own" }}\",\n  \"keep_tabs\": ${s.keep_tabs},\n  \"stay_signed_in\": ${s.stay},\n  \"photos\": ${s.photos},\n  \"audio\": ${s.audio},\n  \"video\": ${s.video},\n  \"bookmarks\": $list\n}\n"
 }
 
 fn unless_off(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(x) { x.as_bool() ?? true } else { true } }
@@ -68,6 +72,7 @@ pub fn settings_in(text: str) -> Option<Settings> {
     s.aws = field_str(v, "encryption") != "built-in"
     s.as_chrome = field_str(v, "identifier") == "chrome"
     s.keep_tabs = field_flag(v, "keep_tabs")
+    s.stay = field_flag(v, "stay_signed_in")
     s.photos = unless_off(v, "photos")
     s.audio = unless_off(v, "audio")
     s.video = unless_off(v, "video")

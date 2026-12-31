@@ -154,6 +154,7 @@ fn tend(mut a: App, mut link: Link, move conn: Option<http.WsConn>) -> Option<ht
     a.command(100, "", "Target.setDiscoverTargets", "{\"discover\":true}")
     a.connected = true
     a.allow_downloads()
+    a.fill_jar()
     a.want_page()
     .Some(move fresh)
 }
@@ -164,6 +165,7 @@ fn begin(first: str) -> App needs { Files, std.sys.Host } {
     a.settings = read_settings() ?? Settings {}
     a.chrome = chrome_version()
     a.files.folder = downloads_folder()
+    start_jar(mut a)
     // Pages must not guess the name their players listen to. Without one there is no sound or video.
     a.media_name = random_token() catch { _ => "" }
     let back = a.settings.keep_tabs && a.bring_back(read_last_tabs(), first.is_empty())
@@ -265,6 +267,8 @@ fn run(first: str) -> u8 needs { std.sys.Threads, Files, Caption, Processes, Med
         tend_title_menu(mut a)
         tend_files(mut a)
         tend_last_tabs(mut a, false)
+        a.ask_jar()
+        tend_jar(mut a)
         a.tend_tasks()
 
         tend_clipboard(mut a, mut sh)

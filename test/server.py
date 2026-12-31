@@ -92,11 +92,14 @@ class H(BaseHTTPRequestHandler):
         elif self.path.startswith("/quick/"):
             n = int(self.path[7:]); body = quick(n)
             if n % 3 == 0: time.sleep(0.5)
+        elif self.path in ("/in", "/who"): body = f"<!doctype html><title>I am {self.headers.get('Cookie', 'nobody')}</title><p>Signing in"
         elif self.path == "/bands": body = bands()
         elif self.path == "/log": kind, body = "application/json", json.dumps(LOG)
         data = body.encode()
-        self.send_response(200); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(data))); self.end_headers()
-        self.wfile.write(data)
+        self.send_response(200); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(data)))
+        if self.path == "/in":
+            self.send_header("Set-Cookie", "user=tester; Max-Age=86400; Path=/; HttpOnly"); self.send_header("Set-Cookie", "once=1; Path=/")
+        self.end_headers(); self.wfile.write(data)
     def log_message(self, *a): pass
 
 ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()

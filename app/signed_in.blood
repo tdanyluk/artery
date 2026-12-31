@@ -1,0 +1,100 @@
+/// Staying signed in, if the user wants that: the cookies that have an end date are then kept beside the settings.
+/// Windows encrypts them for this user, so a copy of the file is worth nothing on another PC or account.
+namespace artery
+
+pub const ID_JAR: u64 = 13
+const JAR_EVERY_MS: u64 = 10_000
+const JAR_ROOM: u64 = 4_194_304
+
+/// `text` is what the engine told last, `kept` what the file holds; both as a JSON list.
+pub struct Jar { text: str = "", kept: str = "", asked_ms: u64 = 0 }
+
+/// Give a new engine the cookies of last time, before its first page opens.
+fn App.fill_jar(mut a: App) {
+    if !a.settings.stay || a.jar.text.is_empty() { return }
+    let list = a.jar.text.clone()
+    a.command(ID_REST, "", "Storage.setCookies", "{\"cookies\":$list}")
+}
+
+fn App.ask_jar(mut a: App) {
+    if !a.settings.stay || !a.connected || a.now_ms < a.jar.asked_ms + JAR_EVERY_MS { return }
+    a.jar.asked_ms = a.now_ms
+    a.command(ID_JAR, "", "Storage.getCookies", "{}")
+}
+
+fn App.jar_came(mut a: App, r: std.json.Value) {
+    if a.settings.stay && r.get_view("cookies") is .Some(list) { a.jar.text = lasting(list) }
+}
+
+/// The cookies of `all` that outlive the browser: a cookie without an end date is meant for one session.
+fn lasting(all: std.json.Value) -> str {
+    let out: Vec<str> = []
+    if all is .List { items } {
+        for i in 0..items.len() {
+            // Those of a page inside another site's page belong to that pair of sites; nobody signs in with them.
+            if field_num(items[i], "expires") > 0.0 && items[i].get_view("partitionKey").is_none() { out.push(cookie_text(items[i])) }
+        }
+    }
+    "[${std.text.join(out, ",")}]"
+}
+
+fn cookie_text(c: std.json.Value) -> str {
+    let out: Vec<str> = []
+    for key in ["name", "value", "domain", "path", "sameSite", "sourceScheme"] {
+        let text = field_str(c, key)
+        if !text.is_empty() || key == "name" || key == "value" { out.push("\"$key\":${std.json.encode(text)}") }
+    }
+    for key in ["secure", "httpOnly"] { out.push("\"$key\":${field_flag(c, key)}") }
+    "{${std.text.join(out, ",")},\"expires\":${field_num(c, "expires").to_i64()}}"
+}
+
+fn jar_path() -> str needs { std.sys.Env, std.sys.Process } {
+    let s = settings_path()
+    if s.ends_with("settings.json") { "${s[..s.len() - 13]}cookies.dat" } else { "$s.cookies" }
+}
+
+/// What was kept last time. Empty when there is nothing, or when it was made by another user.
+fn open_jar() -> str needs { Files, std.sys.Env, std.sys.Process, std.sys.Fs } {
+    if !(std.os.target() is .Windows) { return "" }
+    let sealed = std.sys.Fs.read(jar_path()) catch { _ => return "" }
+    let room: Vec<u8> = Vec.filled(JAR_ROOM, 0u8)
+    let n = Files.open(sealed, mut room)
+    text_in(move room, n)
+}
+
+/// At the start: what was kept, or nothing left of it.
+fn start_jar(mut a: App) needs { Files, std.sys.Env, std.sys.Process, std.sys.Fs } {
+    if !a.settings.stay { std.sys.Fs.remove(jar_path()) catch { _ => {} }; return }
+    a.jar.text = open_jar()
+    a.jar.kept = a.jar.text.clone()
+}
+
+/// Keep what is new, or forget everything when the user doesn't want it any more.
+fn tend_jar(mut a: App) needs { Files, std.sys.Env, std.sys.Process, std.sys.Fs } {
+    if !(std.os.target() is .Windows) { return }
+    if !a.settings.stay { a.jar.text = "" }
+    if a.jar.text == a.jar.kept { return }
+    a.jar.kept = a.jar.text.clone()
+    if a.jar.text.is_empty() { std.sys.Fs.remove(jar_path()) catch { _ => {} }; return }
+    let room: Vec<u8> = Vec.filled(JAR_ROOM, 0u8)
+    let n = Files.seal(a.jar.text, mut room)
+    if n <= 0 { return }
+    room.truncate(n.to_u64())
+    std.sys.Fs.write(jar_path(), room) catch { _ => {} }
+}
+
+test "cookies with an end date are kept, and only while the user wants it" {
+    let answer = "{\"cookies\":[{\"name\":\"id\",\"value\":\"a\\\"1\",\"domain\":\".one.example\",\"path\":\"/\",\"expires\":1893456000.5,\"httpOnly\":true,\"secure\":true,\"sameSite\":\"Lax\"},{\"name\":\"once\",\"value\":\"2\",\"domain\":\"one.example\",\"expires\":-1}]}"
+    let v = std.json.Value.parse(answer) catch { _ => { assert false; return } }
+    let a = App { connected: true, now_ms: 20_000 }
+    a.jar_came(v)
+    a.ask_jar()
+    assert a.jar.text.is_empty() && a.outbox.is_empty()
+    a.settings.stay = true
+    a.jar_came(v)
+    assert a.jar.text == "[{\"name\":\"id\",\"value\":\"a\\\"1\",\"domain\":\".one.example\",\"path\":\"/\",\"sameSite\":\"Lax\",\"secure\":true,\"httpOnly\":true,\"expires\":1893456000}]"
+    a.fill_jar()
+    a.ask_jar()
+    a.ask_jar()
+    assert a.outbox.len() == 2
+}

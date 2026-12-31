@@ -10,6 +10,10 @@ shareable extern service Files {
     fn mark(path: [u8]) -> i32 = "artery_files_mark";
     @target(os: "windows")
     fn choose(many: i32, mut out: [u8]) -> i32 = "artery_files_choose";
+    @target(os: "windows")
+    fn seal(plain: [u8], mut out: [u8]) -> i32 = "artery_files_seal";
+    @target(os: "windows")
+    fn open(sealed: [u8], mut out: [u8]) -> i32 = "artery_files_open";
 }
 
 const LOAD_H: f32 = 48.0

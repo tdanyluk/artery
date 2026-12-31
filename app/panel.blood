@@ -29,7 +29,8 @@ pub fn draw_settings(a: App, mut v: ui.View<Msg>, h: f32) {
                 choice(mut v, "chrome", "Chrome ${a.chrome[..a.chrome.find(".") ?? a.chrome.len()]}", a.settings.as_chrome, .AsChrome { on: true })
             }
         }
-        setting(mut v, "identitynote", "") { mut v => v.label_styled("Blood Browser calls itself a Chrome on Linux. Try the other if a site doesn't work well, then reload it.", dim) }
+        setting(mut v, "identitynote", "") { mut v => v.label_styled("Blood Browser says it is Chrome on Linux. If a site misbehaves, try the other and reload.", dim) }
+        setting(mut v, "stay", "Signing in") { mut v => checkbox(mut v, "Stay signed in (keeps cookies, encrypted for your Windows account)", a.settings.stay, .Stay { on: !a.settings.stay }) }
         setting(mut v, "inside", "Look inside") { mut v => plain_button(mut v, "tasks", "Task manager", .Tasks) }
         setting(mut v, "version", "Version 0.1.0") { mut _v => }
     }

@@ -3,6 +3,7 @@
 #include <commdlg.h>
 #include <knownfolders.h>
 #include <shlobj.h>
+#include <wincrypt.h>
 #include <stdint.h>
 
 enum { ROOM = 32768 };
@@ -68,4 +69,22 @@ int artery_files_choose(int many, uint8_t *out, size_t room) {
         out[used++] = '\n';
     }
     return (int)used;
+}
+
+static int copied(BOOL ok, DATA_BLOB *from, uint8_t *out, size_t room) {
+    int n = ok && from->cbData <= room ? (int)from->cbData : 0;
+    memcpy(out, from->pbData, n);
+    if (ok) { SecureZeroMemory(from->pbData, from->cbData); LocalFree(from->pbData); }
+    return n;
+}
+
+// Encrypts for this Windows user, and opens it again. Returns the length, 0 when it can't be done.
+int artery_files_seal(const uint8_t *plain, size_t n, uint8_t *out, size_t room) {
+    DATA_BLOB in = { (DWORD)n, (BYTE *)plain }, made = { 0 };
+    return copied(CryptProtectData(&in, L"Artery cookies", NULL, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, &made), &made, out, room);
+}
+
+int artery_files_open(const uint8_t *sealed, size_t n, uint8_t *out, size_t room) {
+    DATA_BLOB in = { (DWORD)n, (BYTE *)sealed }, made = { 0 };
+    return copied(CryptUnprotectData(&in, NULL, NULL, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, &made), &made, out, room);
 }
