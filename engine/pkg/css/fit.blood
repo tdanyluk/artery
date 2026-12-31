@@ -1,0 +1,40 @@
+/// Lists without spare room. A list that got one item has room for four, and nearly every list of a rule holds
+/// one or two: without this the rules of a large page take three times the memory.
+namespace css
+
+priv fn fitted<T: std.Storable>(mut list: Vec<T>) {
+    if list.len() == list.cap() { return }
+    let out: Vec<T> = Vec.with_capacity<T>(list.len())
+    let old = std.mem.take(mut list)
+    for x in move old { out.push(move x) }
+    list = move out
+}
+
+fn Rule.fit(mut r: Rule) {
+    fit_list(mut r.selectors)
+    for i in 0..r.block.declarations.len() { fit_declaration(mut r.block.declarations[i]) }
+    fitted(mut r.block.declarations)
+    fitted(mut r.conditions)
+    fitted(mut r.scopes)
+}
+
+/// The name of a known property is the same constant text everywhere, which takes no memory of its own.
+priv fn fit_declaration(mut d: Declaration) {
+    fitted(mut d.fields)
+    if d.id != 0 && PROP_NAMES[d.id] == d.name { d.name = PROP_NAMES[d.id].clone() }
+}
+
+priv fn fit_list(mut list: SelectorList) {
+    for i in 0..list.items.len() {
+        for k in 0..list.items[i].parts.len() { fit_part(mut list.items[i].parts[k]) }
+        fitted(mut list.items[i].parts)
+    }
+    fitted(mut list.items)
+}
+
+priv fn fit_part(mut c: Compound) {
+    for i in 0..c.tests.len() { fit_list(mut c.tests[i].sub) }
+    fitted(mut c.classes)
+    fitted(mut c.attrs)
+    fitted(mut c.tests)
+}

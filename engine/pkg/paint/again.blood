@@ -17,8 +17,11 @@ pub struct Again {
     backdrop: base.Color = base.TRANSPARENT
     doc: u32 = 0
     /// What the newest picture shows otherwise than the one before it, in its own pixels, and how far that one has
-    /// to be moved first. Everything when there was none before.
+    /// to be moved first. Everything when there was none before. `stay`: what is right in that one without moving it.
     pub parts: Vec<raster.Area> = []
+    pub stay: Vec<raster.Area> = []
+    /// There was none before it to build on.
+    pub first: bool = false
     pub moved_x: i32 = 0
     pub moved_y: i32 = 0
     /// Set with every picture made here: some are drawn another way, and then `parts` is old.
@@ -36,7 +39,7 @@ priv fn draw_again(mut p: Painter, mut db: fonts.FontDb, v: View, move last: Aga
     let x = whole(clip.x * v.scale)
     let y = whole(clip.y * v.scale)
     let all = raster.Area { x0: 0, y0: 0, x1: w.to_i32(), y1: h.to_i32() }
-    let next = Again { x: x ?? 0, y: y ?? 0, w, h, scale: v.scale, backdrop, doc: p.cache.scene_doc, parts: [all], made: true }
+    let next = Again { x: x ?? 0, y: y ?? 0, w, h, scale: v.scale, backdrop, doc: p.cache.scene_doc, parts: [all], first: true, made: true }
     let page = p.cull
     let turn = p.m
     let notes = raster.Notes {}
@@ -52,15 +55,22 @@ priv fn draw_again(mut p: Painter, mut db: fonts.FontDb, v: View, move last: Aga
     let fits = last.w == w && last.h == h && last.scale == v.scale && last.backdrop == backdrop && last.doc == next.doc
         && last.picture.w == w && last.picture.h == h && !notes.unsure && x.is_some() && y.is_some()
     let picture = raster.Bitmap { w: 0, h: 0, px: [] }
+    let old = std.mem.replace(mut last.picture, raster.Bitmap { w: 0, h: 0, px: [] })
     if fits {
+        next.first = false
         next.moved_x = last.x - next.x
         next.moved_y = last.y - next.y
         next.parts = parts_of(last, notes, next)
-        if raster.total(next.parts) * 10 > all.size() * 7 { next.parts = [all]; next.moved_x = 0; next.moved_y = 0 }
-        else { picture = std.mem.replace(mut last.picture, raster.Bitmap { w: 0, h: 0, px: [] }); raster.shift(mut picture, next.moved_x, next.moved_y) }
+        if raster.total(next.parts) * 10 > all.size() * 7 { next.parts = [all] }
+        else { picture = old.clone(); raster.shift(mut picture, next.moved_x, next.moved_y) }
     }
     if picture.w == 0 { picture = raster.Bitmap { w, h, px: Vec.filled(w.to_u64() * h.to_u64() * 4, 0) } }
     for a in next.parts { picture = draw_part(mut p, mut db, v, move picture, a, backdrop, turn) }
+    if fits {
+        let raster.Sifted { fresh, stay } = raster.sift(picture, old, next.parts, next.moved_x, next.moved_y)
+        next.parts = move fresh
+        next.stay = move stay
+    }
     next.notes = move notes.list
     next.picture = move picture
     move next

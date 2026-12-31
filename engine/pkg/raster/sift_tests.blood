@@ -1,0 +1,42 @@
+namespace raster
+
+/// Pixels that differ everywhere, moved up by `top` rows, with a bar at the left that stays where it is.
+priv fn scrolled_picture(top: u32) -> Bitmap {
+    let b = Bitmap.new(160, 128)
+    for y in 0..128u32 {
+        for x in 0..160u32 {
+            let i = (y.to_u64() * 160 + x.to_u64()) * 4
+            let row = if x < 48 { y + 7000 } else { y + top }
+            b.px[i] = ((row * 31 + x * 7) % 251).to_u8()
+            b.px[i + 1] = ((row / 3 + x * 13) % 241).to_u8()
+            b.px[i + 3] = 255u8
+        }
+    }
+    b
+}
+
+/// What a client makes of it.
+priv fn put_together(old: Bitmap, new: Bitmap, s: Sifted, dx: i32, dy: i32) -> Bitmap {
+    let out = old.clone()
+    shift(mut out, dx, dy)
+    for (list, from) in [(s.stay.clone(), old.clone()), (s.fresh.clone(), new.clone())] {
+        for a in list { for y in a.y0..a.y1 { for i in (y * 160 + a.x0) * 4..(y * 160 + a.x1) * 4 { out.px[i.to_u64()] = from.px[i.to_u64()] } } }
+    }
+    out
+}
+
+test "a bar that stays isn't sent again when the rest scrolls" {
+    let (old, new) = (scrolled_picture(100), scrolled_picture(124))
+    let s = sift(new, old, [Area { x0: 0, y0: 0, x1: 48, y1: 128 }, Area { x0: 0, y0: 96, x1: 160, y1: 128 }], 0, -24)
+    assert s.stay == [Area { x0: 0, y0: 0, x1: 48, y1: 128 }]
+    assert total(s.fresh) <= 112 * 32
+    assert put_together(old, new, s, 0, -24).px == new.px
+}
+
+test "of a picture drawn whole only what is new is sent" {
+    let (old, new) = (scrolled_picture(100), scrolled_picture(124))
+    let s = sift(new, old, [Area { x0: 0, y0: 0, x1: 160, y1: 128 }], 0, -24)
+    assert total(s.fresh) <= 112 * 32 && put_together(old, new, s, 0, -24).px == new.px
+    let same = sift(new, new, [Area { x0: 0, y0: 0, x1: 160, y1: 128 }], 0, 0)
+    assert same.fresh.is_empty() && same.stay.is_empty()
+}

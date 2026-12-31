@@ -1,0 +1,81 @@
+/// The text cursor and the selected part inside of the text box that has the keyboard. A page that nobody types into
+/// needs neither, so they are drawn only for a client that asks (`Host.o.bars`).
+namespace paint
+
+/// `from` to `to` in UTF-16 units of the value; the same twice is a cursor, which is seen half of the time.
+@derive(Copy)
+pub struct EditMark { pub node: u32, pub from: u32, pub to: u32, pub on: bool }
+
+/// How wide the cursor is, in CSS pixels.
+priv const CURSOR: f32 = 1.0
+
+/// Drawn below the text. `label` is what the box shows, without a placeholder.
+priv fn paint_edit(mut p: Painter, mut db: fonts.FontDb, n: base.NodeId, ts: css.TextStyle, label: str, area: base.Rect, many: bool, wrap: bool) {
+    let .Some(e) = p.cache.edit else { return }
+    if e.node != n.ix || area.is_empty() || ts.direction is .Rtl || (e.from == e.to && !e.on) { return }
+    let (from, to) = (byte_of(label, e.from), byte_of(label, e.to))
+    let m = primary_metrics(mut db, ts)
+    let color = if e.from == e.to { ts.color } else { base.Color { r: 0x33, g: 0x67, b: 0xd1, a: 90 } }
+    save(mut p)
+    // Half of the cursor at the start of a row lies outside of the text.
+    clip_rect(mut p, grow(area, CURSOR))
+    if many { paint_edit_rows(mut p, mut db, ts, label, area, wrap, (from, to), editor_line_height(ts, m), color) }
+    else {
+        let run = shape_line(mut db, ts, label)
+        let left = if ts.align is .Center { area.x + (area.w - run.width) / 2.0 } else if ts.align is .Right { area.right() - run.width } else { area.x }
+        let h = m.ascent.round() + m.descent.round()
+        edit_bar(mut p, run, (from, to), left, area.y + (area.h - h) / 2.0, h, color)
+    }
+    restore(mut p)
+}
+
+/// On the rows `draw_editor` makes.
+priv fn paint_edit_rows(mut p: Painter, mut db: fonts.FontDb, ts: css.TextStyle, text: str, area: base.Rect, wrap: bool, span: (u64, u64), height: f32, color: base.Color) {
+    let top = area.y
+    let begin: u64 = 0
+    for line in text.split("\n") {
+        let ends: Vec<u64> = if wrap { let run = shape_line(mut db, ts, line); editor_rows(line, run, area.w) } else { [line.len()] }
+        let start: u64 = 0
+        for k in 0..ends.len() {
+            let (a, z) = (begin + start, begin + ends[k])
+            let last = k + 1 == ends.len()
+            // At the end of a wrapped row the cursor stands at the start of the next one.
+            let here = if span.0 == span.1 { span.0 >= a && (span.0 < z || last && span.0 == z) } else { span.0 <= z && span.1 >= a }
+            if here && top < area.bottom() {
+                let run = shape_line(mut db, ts, line[start..ends[k]])
+                edit_bar(mut p, run, (std.num.max(span.0, a) - a, std.num.min(span.1, z) - a), area.x, top, height, color)
+            }
+            top += height
+            start = ends[k]
+        }
+        begin += line.len() + 1
+    }
+}
+
+priv fn edit_bar(mut p: Painter, run: fonts.Run, span: (u64, u64), x: f32, y: f32, h: f32, color: base.Color) {
+    let (a, z) = (x + run_x(run, span.0), x + run_x(run, span.1))
+    p.c.fill_rect(rect(a, y, max2(z - a, CURSOR), h), color)
+}
+
+priv fn run_x(run: fonts.Run, byte: u64) -> f32 {
+    let x: f32 = 0.0
+    for g in run.glyphs { if g.cluster.to_u64() >= byte { break }; x += g.advance }
+    x
+}
+
+priv fn byte_of(text: str, units: u32) -> u64 {
+    let left = units
+    let at: u64 = 0
+    for ch in text.chars() {
+        let n: u32 = if ch >= 0x10000 { 2 } else { 1 }
+        if left < n { break }
+        left -= n
+        at += if ch < 0x80 { 1 } else if ch < 0x800 { 2 } else if ch < 0x10000 { 3 } else { 4 }
+    }
+    at
+}
+
+test "the place of a unit in a text" {
+    assert byte_of("abc", 0) == 0 && byte_of("abc", 2) == 2 && byte_of("abc", 9) == 3
+    assert byte_of("áé€", 2) == 4 && byte_of("áé€", 3) == 7 && byte_of("a😀b", 3) == 5
+}

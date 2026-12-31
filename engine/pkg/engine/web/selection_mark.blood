@@ -1,0 +1,20 @@
+/// What is selected, for a client that watches the page: selecting text changes nothing in the document.
+namespace web
+
+/// Bring the selection to where it is drawn from. The number changes when another part is selected.
+pub fn Page.selection_mark(mut p: Page) -> u64 {
+    snapshot_ranges(mut p)
+    let sum: u64 = 0
+    let back = p.host.at
+    for d in 0u32..p.host.documents() {
+        p.host.enter(d)
+        if edit_mark(p.host) is .Some(e) { for v in [d, e.node, e.from, e.to, if e.on { 1 } else { 2 }] { sum = stir_mark(sum, v) } }
+        let r = p.host.view.selected_range ?? continue
+        if r.start == r.end { continue }
+        for v in [d, r.start.node.ix, r.start.at, r.end.node.ix, r.end.at] { sum = stir_mark(sum, v) }
+    }
+    p.host.enter(back)
+    sum
+}
+
+priv fn stir_mark(sum: u64, v: u32) -> u64 { (sum ^ v.to_u64()).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(23) }
