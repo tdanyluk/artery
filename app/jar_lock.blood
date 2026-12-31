@@ -1,0 +1,54 @@
+/// Locks the cookie file. Windows does it for the user who is signed in; elsewhere it's AES-256-GCM with a key from the
+/// desktop's keyring.
+namespace artery
+
+const NONCE: u64 = 12
+
+/// `text`, readable for this user only. Empty when that can't be done.
+fn lock_text(text: str) -> Vec<u8> needs { Files, std.sys.Random } {
+    let key: Vec<u8> = Vec.filled(32, 0u8)
+    if Files.key(mut key) == 32 {
+        let nonce = std.sys.Random.bytes(NONCE) catch { _ => return [] }
+        return lock_with(key, nonce, text)
+    }
+    let room: Vec<u8> = Vec.filled(JAR_ROOM, 0u8)
+    let n = Files.seal(text, mut room)
+    room.truncate(std.num.max(n, 0).to_u64())
+    room
+}
+
+/// The text again, empty when somebody else locked it or it was changed.
+fn unlock_text(sealed: [u8]) -> str needs { Files } {
+    let key: Vec<u8> = Vec.filled(32, 0u8)
+    if Files.key(mut key) == 32 { return unlock_with(key, sealed) }
+    let room: Vec<u8> = Vec.filled(JAR_ROOM, 0u8)
+    let n = Files.open(sealed, mut room)
+    text_in(move room, n)
+}
+
+fn lock_with(key: [u8], nonce: [u8], text: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(nonce)
+    std.crypto.aes_gcm_seal(key, nonce, [], std.bytes.of_str(text), mut out) catch { _ => return [] }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+fn unlock_with(key: [u8], sealed: [u8]) -> str {
+    if sealed.len() <= NONCE { return "" }
+    let out = std.bytes.Bytes.new()
+    std.crypto.aes_gcm_open(key, sealed[..NONCE], [], sealed[NONCE..], mut out) catch { _ => return "" }
+    let n = out.len()
+    text_in(std.bytes.Bytes.into_vec(move out), n.to_i32())
+}
+
+test "a locked text opens with its key only, and not when it was changed" {
+    let key: Vec<u8> = Vec.filled(32, 7u8)
+    let nonce: Vec<u8> = Vec.filled(NONCE, 9u8)
+    let sealed = lock_with(key, nonce, "[{\"name\":\"id\"}]")
+    assert sealed.len() == NONCE + 15 + 16
+    assert unlock_with(key, sealed) == "[{\"name\":\"id\"}]"
+    let other: Vec<u8> = Vec.filled(32, 8u8)
+    assert unlock_with(other, sealed).is_empty() && unlock_with(key, [1u8, 2u8]).is_empty()
+    sealed[14] ^= 1u8
+    assert unlock_with(key, sealed).is_empty()
+}

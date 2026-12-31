@@ -9,6 +9,7 @@ shareable extern service Files {
     fn seal(plain: [u8], mut out: [u8]) -> i32 = "artery_files_seal";
     fn own(path: [u8]) -> i32 = "artery_files_own";
     fn open(sealed: [u8], mut out: [u8]) -> i32 = "artery_files_open";
+    fn key(mut out: [u8]) -> i32 = "artery_files_key";
 }
 
 const LOAD_H: f32 = 48.0

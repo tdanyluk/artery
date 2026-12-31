@@ -1,6 +1,6 @@
 /// Staying signed in: the cookies that have an end date are kept beside the settings, except those of private windows.
 /// Windows encrypts them for this user, so a copy of the file is worth nothing on another PC or account.
-/// On Linux the file isn't encrypted, but only the user can read it.
+/// On Linux the key is in the desktop's keyring: jar_lock.blood.
 namespace artery
 
 pub const ID_JAR: u64 = 13
@@ -69,9 +69,7 @@ fn jar_path() -> str needs { std.sys.Env, std.sys.Process } {
 /// What was kept last time. Empty when there is nothing, or when it was made by another user.
 fn open_jar() -> str needs { Files, std.sys.Env, std.sys.Process, std.sys.Fs } {
     let sealed = std.sys.Fs.read(jar_path()) catch { _ => return "" }
-    let room: Vec<u8> = Vec.filled(JAR_ROOM, 0u8)
-    let n = Files.open(sealed, mut room)
-    text_in(move room, n)
+    unlock_text(sealed)
 }
 
 /// At the start: what was kept.
@@ -83,19 +81,16 @@ fn start_jar(mut a: App) needs { Files, std.sys.Env, std.sys.Process, std.sys.Fs
 }
 
 /// Keep what is new. When another window has cleared the cookies, do so here too.
-fn tend_jar(mut a: App) needs { Files, std.sys.Env, std.sys.Process, std.sys.Fs } {
+fn tend_jar(mut a: App) needs { Files, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Fs } {
     if a.private { return }
     if a.jar.there && a.jar.asked_ms == a.now_ms && !(std.sys.Fs.exists(jar_path()) catch { _ => true }) { a.clear_cookies() }
     if a.jar.text == a.jar.kept { return }
     a.jar.kept = a.jar.text.clone()
     a.jar.there = false
     if a.jar.text.is_empty() { std.sys.Fs.remove(jar_path()) catch { _ => {} }; return }
-    let room: Vec<u8> = Vec.filled(JAR_ROOM, 0u8)
-    let n = Files.seal(a.jar.text, mut room)
-    if n <= 0 { return }
-    room.truncate(n.to_u64())
-    if Files.own(jar_path()) == 0 { return }
-    std.sys.Fs.write(jar_path(), room) catch { _ => return }
+    let sealed = lock_text(a.jar.text)
+    if sealed.is_empty() || Files.own(jar_path()) == 0 { return }
+    std.sys.Fs.write(jar_path(), sealed) catch { _ => return }
     a.jar.there = true
 }
 

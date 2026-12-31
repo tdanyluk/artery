@@ -81,6 +81,9 @@ static int copied(BOOL ok, DATA_BLOB *from, uint8_t *out, size_t room) {
     return n;
 }
 
+// Windows keeps its own keys.
+int artery_files_key(uint8_t *out, size_t room) { (void)out; (void)room; return 0; }
+
 // Encrypts for this Windows user, and opens it again. Returns the length, 0 when it can't be done.
 int artery_files_seal(const uint8_t *plain, size_t n, uint8_t *out, size_t room) {
     DATA_BLOB in = { (DWORD)n, (BYTE *)plain }, made = { 0 };

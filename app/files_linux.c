@@ -60,14 +60,9 @@ int artery_files_choose(int many, uint8_t *out, size_t room) {
                          "else kdialog --getopenfilename . 2>/dev/null; fi", out, room);
 }
 
-// Not every Linux can encrypt for one user. So the text stays as it is, in a file that is the user's alone.
-static int copied(const uint8_t *from, size_t n, uint8_t *out, size_t room) {
-    if (n > room) return 0;
-    memcpy(out, from, n);
-    return (int)n;
-}
-int artery_files_seal(const uint8_t *text, size_t n, uint8_t *out, size_t room) { return copied(text, n, out, room); }
-int artery_files_open(const uint8_t *text, size_t n, uint8_t *out, size_t room) { return copied(text, n, out, room); }
+// Linux itself doesn't encrypt for one user: key_linux.c and jar_lock.blood do.
+int artery_files_seal(const uint8_t *text, size_t n, uint8_t *out, size_t room) { (void)text; (void)n; (void)out; (void)room; return 0; }
+int artery_files_open(const uint8_t *text, size_t n, uint8_t *out, size_t room) { (void)text; (void)n; (void)out; (void)room; return 0; }
 
 // Makes the file if there is none, and lets only the user read it. Returns 0 when that can't be done.
 int artery_files_own(const uint8_t *path, size_t n) {
