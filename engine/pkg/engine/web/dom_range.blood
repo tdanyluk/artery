@@ -349,11 +349,13 @@ priv fn ranges_children_gone(mut rt: js.Runtime, n: base.NodeId) {
     each_bound(mut rt, { b => if b.node == n { Bound { node: n } } else { b } })
 }
 priv fn ranges_inserted(mut rt: js.Runtime, parent: base.NodeId, before: base.NodeId, count: u32) {
+    if !range_in(rt, parent) { return }
     let i = rt.host.doc.index_of(before)
     each_bound(mut rt, { b => if b.node == parent && b.at > i { Bound { node: parent, at: b.at + count } } else { b } })
 }
 priv fn ranges_removing(mut rt: js.Runtime, n: base.NodeId) {
     let parent = rt.host.doc.nodes[n.ix].parent
+    if !range_in(rt, parent) && !range_below(rt, n) { return }
     let i = rt.host.doc.index_of(n)
     for k in 0..rt.host.slots.abstract_range.at.len() {
         if !rt.host.slots.abstract_range.at[k].live { continue }
