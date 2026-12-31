@@ -1,7 +1,7 @@
 /// Menus that open where they were asked for: on a page, and on a tab.
 namespace artery
 
-pub enum Act { OpenLink, CopyLink, CopyImage, Cut, Copy, Paste, SelectAll, Back, Forward, Reload, CloseTab, CloseOthers, CloseRight, UseHome, OpenHome, DropHome }
+pub enum Act { OpenLink, CopyLink, CopyImage, Cut, Copy, Paste, SelectAll, Back, Forward, Reload, SavePdf, CloseTab, CloseOthers, CloseRight, UseHome, OpenHome, DropHome }
 
 /// One line of a menu. Without a name it is a line between two groups.
 pub struct Item { name: str, act: Act, on: bool = true }
@@ -64,6 +64,7 @@ pub fn App.menu_came(mut a: App, r: std.json.Value) {
     items.push(Item { name: "Back", act: .Back, on: a.can_back() })
     items.push(Item { name: "Forward", act: .Forward, on: a.can_forward() })
     items.push(Item { name: "Reload", act: .Reload })
+    items.push(Item { name: "Save as PDF", act: .SavePdf })
     a.menu = .Some(Menu { x: a.menu_x, y: a.menu_y, items, link, image, text })
     a.turned += 1
 }
@@ -108,6 +109,7 @@ pub fn App.pick(mut a: App, act: Act) {
         .Back => a.go_history(-1)
         .Forward => a.go_history(1)
         .Reload => a.reload()
+        .SavePdf => a.print()
         .UseHome => a.set_home()
         .OpenHome => { a.show_settings(false); a.tasks.open = false; a.go_home() }
         .DropHome => a.home_is("")

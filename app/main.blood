@@ -259,6 +259,7 @@ fn run(first: str) -> u8 needs { std.sys.Threads, Files, Caption, Processes, Med
         conn = tend(mut a, mut link, move conn)
         let played = a.tend_media()
         a.tend_bar()
+        a.tidy()
         tend_title_menu(mut a)
         tend_files(mut a)
         a.tend_tasks()

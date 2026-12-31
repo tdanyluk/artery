@@ -80,7 +80,7 @@ fn App.press(mut a: App, key: str, code: str, vk: u32, text: str, mods: u32) {
 /// Keys the window keeps for itself even when the page has the keyboard.
 pub fn is_window_key(k: ui.KeyIn, m: ui.Mods) -> bool {
     match k {
-        .Char { ch } => m.cmd && (ch == '+' || ch == '=' || ch == '-' || ch == '0' || ch == 'f' || ch == 'l' || ch == 'r' || ch == 't' || ch == 'w' || ch == 'd')
+        .Char { ch } => m.cmd && (ch == '+' || ch == '=' || ch == '-' || ch == '0' || ch == 'f' || ch == 'p' || ch == 'l' || ch == 'r' || ch == 't' || ch == 'w' || ch == 'd')
         .Tab => m.cmd
         .Left | .Right => m.opt
         .F { n } => n == 5

@@ -1,0 +1,67 @@
+/// Save as PDF, with Ctrl+P or from the page's menu. The engine makes the file, the window puts it among the downloads.
+namespace artery
+
+pub const ID_PRINT: u64 = 12
+
+const NAME_MAX: u64 = 80
+
+/// A PDF that waits to be written: its name without the ending, and its bytes in base64.
+pub struct Printed { name: str, data: str }
+
+/// Ask the engine for the page on A4 sheets, with its colors.
+pub fn App.print(mut a: App) {
+    let session = a.p.session.clone()
+    if session.is_empty() || a.files.folder.is_empty() || !is_page(a.p.url) { return }
+    a.p.status = "Making a PDF"
+    a.command(ID_PRINT, session, "Page.printToPDF", "{\"paperWidth\":8.27,\"paperHeight\":11.69,\"printBackground\":true}")
+}
+
+fn App.printed(mut a: App, r: std.json.Value) {
+    a.p.status = ""
+    a.files.pdf = .Some(Printed { name: file_name(a.p.title), data: field_str(r, "data") })
+}
+
+/// `title` as a name that Windows takes: no signs that it keeps for itself, and not too long.
+fn file_name(title: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in title.chars() {
+        if n == NAME_MAX { break }
+        std.text.push_char(mut out, if c < ' ' || forbidden(c) { std.text.Char(32u32) } else { c })
+        n += 1
+    }
+    let name = out.trim().clone()
+    while name.ends_with(".") { name = name[..name.len() - 1].trim().clone() }
+    if name.is_empty() { "Page" } else { name }
+}
+
+fn forbidden(c: std.text.Char) -> bool {
+    match c { '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => true, _ => false }
+}
+
+/// The first of "name.pdf", "name (1).pdf" and so on that isn't there yet.
+fn free_path(folder: str, name: str) -> str needs { std.sys.Fs } {
+    for i in 0..1000 {
+        let path = if i == 0 { "$folder/$name.pdf" } else { "$folder/$name ($i).pdf" }
+        if !(std.sys.Fs.exists(path) catch { _ => true }) { return path }
+    }
+    ""
+}
+
+/// Write the PDF and list it with the downloads.
+fn App.save_pdf(mut a: App, x: Printed) needs { std.sys.Fs } {
+    let bytes: Vec<u8> = []
+    let _ = std.enc.base64_decode(x.data, .Standard, mut bytes.items) catch { _ => { a.p.status = "The page couldn't be made into a PDF"; return } }
+    let path = free_path(a.files.folder, x.name)
+    let size = bytes.len().to_f64()
+    std.sys.Fs.write(path, bytes) catch { _ => { a.p.status = "The PDF couldn't be saved"; return } }
+    a.loads.push(Load { guid: "", name: path[a.files.folder.len() + 1..].clone(), total: size, got: size, state: "completed", path })
+    a.loads_open = true
+    a.turned += 1
+}
+
+test "a title becomes a name that Windows takes" {
+    assert file_name("Telex: news / today?") == "Telex  news   today"
+    assert file_name("The end...") == "The end"
+    assert file_name(" .. ") == "Page"
+}

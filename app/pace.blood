@@ -21,6 +21,9 @@ pub struct Pace {
     began_ms: u64 = 0
     strip_took: u64 = 0
     strip_came: u64 = 0
+    /// How often the page was told to clean up, and when last.
+    tidied: u64 = 0
+    tidied_ms: u64 = 0
 }
 
 pub fn App.touch(mut a: App) { a.touched_ms = a.now_ms }

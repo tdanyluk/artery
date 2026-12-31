@@ -1,0 +1,30 @@
+/// A page that has come to rest gives back what it no longer needs: what its scripts threw away, room they never used
+/// and second copies of files. Cleaning up stops the page for a moment, so only while nobody touches it.
+namespace artery
+
+/// How long after loading, or after the time before, the page cleans up. The last one counts for all that follow.
+const TIDY_AFTER_MS: [u64; 4] = [4_000, 20_000, 60_000, 300_000]
+
+/// Whether the clean-up number `done` is due, the page having loaded or cleaned up last at `since`.
+fn tidy_due(done: u64, since: u64, now: u64) -> bool {
+    now >= since + TIDY_AFTER_MS[std.num.min(done, TIDY_AFTER_MS.len() - 1)]
+}
+
+fn App.tidy(mut a: App) {
+    if a.p.loading || a.p.pace.began_ms == 0 || a.touched() || a.p.session.is_empty() { return }
+    // `stale_ms` is when it finished loading or last changed its length.
+    let since = std.num.max(a.p.pace.tidied_ms, a.p.scroll.stale_ms)
+    if !tidy_due(a.p.pace.tidied, since, a.now_ms) { return }
+    a.p.pace.tidied += 1
+    a.p.pace.tidied_ms = a.now_ms
+    a.page_command("HeapProfiler.collectGarbage", "{}")
+}
+
+test "a page cleans up soon after loading and then less and less often" {
+    assert !tidy_due(0, 1_000, 4_999)
+    assert tidy_due(0, 1_000, 5_000)
+    assert !tidy_due(1, 5_000, 24_999)
+    assert tidy_due(1, 5_000, 25_000)
+    assert !tidy_due(9, 0, 299_999)
+    assert tidy_due(9, 0, 300_000)
+}

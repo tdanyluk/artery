@@ -26,8 +26,9 @@ fn chosen_files(many: bool) -> str needs { Files, std.sys.Env } {
     text_in(move room, n)
 }
 
-fn tend_files(mut a: App) needs { Files, std.sys.Env } {
+fn tend_files(mut a: App) needs { Files, std.sys.Env, std.sys.Fs } {
     if std.mem.replace(mut a.files.choose, .None) is .Some(c) { let list = chosen_files(c.many); a.give_files(c, list) }
+    if std.mem.replace(mut a.files.pdf, .None) is .Some(x) { a.save_pdf(x) }
     let mark = std.mem.replace(mut a.files.mark, "")
     let show = std.mem.replace(mut a.files.show, "")
     if !(std.os.target() is .Windows) { return }

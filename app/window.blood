@@ -46,6 +46,7 @@ pub enum Msg {
     Hush
     Loads
     UseLoad { i: u64 }
+    Print
     Zoom { by: i32 }
 }
 
@@ -134,6 +135,7 @@ fn bind_keys(mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'l' }, ui.Mods { cmd: true }, .FocusAddress)
     v.key(.Char { ch: 'r' }, ui.Mods { cmd: true }, .Reload)
     v.key(.Char { ch: 'f' }, ui.Mods { cmd: true }, .Find)
+    v.key(.Char { ch: 'p' }, ui.Mods { cmd: true }, .Print)
     v.key(.F { n: 5 }, ui.Mods {}, .Reload)
     v.key(.Char { ch: 'd' }, ui.Mods { cmd: true }, .ToggleMark)
     v.key(.Char { ch: 't' }, ui.Mods { cmd: true }, .NewTab)
@@ -179,6 +181,7 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .FocusAnswer => { let end = a.p.answer.value.len; a.p.answer.select(0, end); cmds.focus(answer_field()) }
         .TryAgain => a.try_again()
         .Find => { a.open_find(); if a.find.open { cmds.focus(find_field()) } }
+        .Print => a.print()
         .EditFind { change } => a.edit_find(change)
         .FindNext { back } => a.find_next(back)
         .CloseFind => { if a.find.open { a.close_find(); cmds.focus(in_main("view").child("page")) } }

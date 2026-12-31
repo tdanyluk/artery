@@ -17,7 +17,7 @@ test "the page's menu offers what fits what was clicked" {
     assert asked.contains("elementFromPoint(50") && asked.contains(", 60") && !asked.contains("(X, Y)")
     let link = menu_answer(a, "{\"link\":\"https://b.test/\",\"image\":\"\",\"text\":\"\",\"edit\":false,\"own\":false}")
     a.receive(link)
-    assert names(a) == "Open link in new tab,Copy link address,(),(Back),(Forward),Reload" || names(a) == "Open link in new tab,Copy link address,,(Back),(Forward),Reload"
+    assert names(a) == "Open link in new tab,Copy link address,(),(Back),(Forward),Reload,Save as PDF" || names(a) == "Open link in new tab,Copy link address,,(Back),(Forward),Reload,Save as PDF"
     a.pick(.CopyLink)
     assert a.menu.is_none() && (a.copied ?? "") == "https://b.test/"
     a.receive(link)

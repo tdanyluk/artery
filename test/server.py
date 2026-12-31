@@ -65,6 +65,9 @@ addEventListener('scroll', tell); for (const k of ['mousedown', 'mouseup', 'clic
 </script>"""
 
 
+FILES = """<!doctype html><title>Files</title><style>body{margin:0}a,input{position:absolute;left:0;width:300px;height:60px;display:block}</style>
+<a href="/report.bin" download style="top:0;background:#8cf">Get the report</a><input type="file" id="f" style="top:80px;background:#fc8">
+<script>f.onchange = async () => { const x = f.files[0]; document.title = 'got ' + x.name + ' ' + x.size + ' ' + (await x.text()) }</script>"""
 ASKS = f"""<!doctype html><title>Asks</title>{STYLE}<button style="position:absolute;left:0;top:0;width:200px;height:100px" onclick="document.title='name '+prompt('What is your name?','nobody')+(confirm('Is that right?')?' yes':' no');alert('Thank you');document.title+=' done'">Ask</button>"""
 
 class H(BaseHTTPRequestHandler):
@@ -81,6 +84,8 @@ class H(BaseHTTPRequestHandler):
         elif self.path == "/boxes": body = BOXES
         elif self.path == "/find": body = FIND
         elif self.path == "/asks": body = ASKS
+        elif self.path == "/files": body = FILES
+        elif self.path == "/report.bin": kind, body = "application/octet-stream", "report " * 40000
         elif self.path.startswith("/say?"): LOG.append(unquote(self.path[5:]))
         elif self.path.startswith("/slow.css"): time.sleep(0.25); kind = "text/css"
         elif self.path.startswith("/quick/"):
