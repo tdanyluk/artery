@@ -1,0 +1,20 @@
+namespace js
+
+/// Objects that stay, spread among many that go: the heap is not much larger than what stays.
+test "the room of objects that went is used before the heap grows" {
+    let rt = Runtime.new()?
+    defer rt.close()
+    let _ = rt.eval_script("var kept=[];for(let i=0;i<400000;i++){let o={a:i,b:[i,i]};if(i%4==0)kept.push(o)}", "a.js")?
+    rt.collect()
+    let len = rt.heap.len()
+    assert len > HOLES_FROM
+    let live = (collectable(rt) - rt.latin.len() - rt.wide.len() * 2 - rt.buffer_bytes) / 8
+    let _ = rt.eval_script("for(let i=0;i<150000;i++){kept[i%1000]={a:i,b:[i,i]}}", "b.js")?
+    assert rt.heap.len() <= len + 2_097_152
+    assert rt.eval_script("kept.length===100000&&kept[5000].a===20000&&kept[999].b[1]===149999", "c.js")? == TRUE
+    rt.collect()
+    rt.cut_to_size()
+    assert rt.heap.cap() < rt.heap.len() + rt.heap.len() / 16 + 65536
+    assert live < len
+    assert rt.eval_script("kept.every((o,i)=>o.b[0]===o.a)", "d.js")? == TRUE
+}

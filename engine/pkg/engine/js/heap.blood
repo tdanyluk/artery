@@ -144,6 +144,11 @@ pub fn Runtime.alloc_slow(mut rt: Runtime, words: u32) -> u32 {
         }
         rt.max_run = best
     }
+    if fill_hole(mut rt, words) {
+        let at = rt.bump
+        rt.bump += words
+        return at
+    }
     let end = rt.heap.len().to_u32()
     if rt.bump_end != end {
         rt.retire(rt.bump, rt.bump_end)
@@ -185,6 +190,7 @@ pub fn Runtime.ensure_bump(mut rt: Runtime, words: u32) {
             return
         }
     }
+    if fill_hole(mut rt, words) { return }
     let end = rt.heap.len().to_u32()
     if rt.bump_end != end {
         rt.retire(rt.bump, rt.bump_end)
@@ -833,6 +839,7 @@ priv fn sweep(mut rt: Runtime, partial: bool) {
         if !partial && run >= 2 { rt.heap.truncate(run.to_u64()) }
         else { rt.retire(run, end) }
     }
+    rt.runs.reverse()
     rt.heap[0] = KIND_LIST.to_u64() << 32
     let before = rt.latin.len() + rt.wide.len() * 2
     if before > 1_048_576 || before > rt.heap_limit / 4 { compact_text(mut rt) }

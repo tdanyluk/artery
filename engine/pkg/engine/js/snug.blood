@@ -5,10 +5,37 @@ namespace js
 /// let a page with much code hold more than 100 MB of it.
 priv fn collectable(rt: Runtime) -> u64 { rt.live_bytes.saturating_sub(rt.metadata_bytes) }
 
-/// How much may be made before the next one: as much as there is, for a large heap only half and 8 MB more.
+/// How much may be added before the next one: as much as there is, for a large heap half and 8 MB more, less what lies
+/// free in it, as only growth counts.
 priv fn next_collection(rt: Runtime) -> u64 {
     let now = collectable(rt)
-    std.num.max(rt.gc_min, std.num.min(now, now / 2 + 8 * 1024 * 1024))
+    let cells = now.saturating_sub(rt.latin.len() + rt.wide.len() * 2 + rt.buffer_bytes)
+    let free = (rt.heap.len() * 8).saturating_sub(cells)
+    let room = std.num.min(now, now / 2 + 8 * 1024 * 1024)
+    std.num.max(rt.gc_min, std.num.max(room / 2, room.saturating_sub(free)))
+}
+
+/// Words from which on small holes are used up before the heap grows: 16 MB. Objects that stay lie spread among those
+/// that went, and a large page used twice the memory of its objects.
+priv const HOLES_FROM: u64 = 2_097_152
+
+/// Go on filling a hole of at least `words`, if there is one on the short lists. The largest first, for the most per visit.
+priv fn fill_hole(mut rt: Runtime, words: u32) -> bool {
+    if rt.heap.len() < HOLES_FROM { return false }
+    let class = SMALL_LISTS - 1
+    while class > 7 && class * 2 >= words {
+        let at = rt.free_lists[class]
+        if at != 0 {
+            rt.free_lists[class] = rt.heap[at + 1].to_u32()
+            rt.retire(rt.bump, rt.bump_end)
+            rt.bump = at
+            rt.bump_end = at + class * 2
+            hand_out(mut rt, at, at + class * 2)
+            return true
+        }
+        class -= 1
+    }
+    false
 }
 
 /// Let the syntax of unit `i` go, which it no longer shares: `shed_syntax` for one unit.

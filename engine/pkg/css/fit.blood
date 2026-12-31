@@ -17,6 +17,15 @@ pub fn exact<T: std.Storable>(move list: Vec<T>) -> Vec<T> {
     move out
 }
 
+/// `list` without spare room beyond a sixteenth, for one that may grow again. As it was when there is little to gain.
+pub fn trimmed<T: std.Storable>(move list: Vec<T>) -> Vec<T> {
+    let n = list.len()
+    if list.cap() <= n + n / 4 + 64 { return move list }
+    let out: Vec<T> = Vec.with_capacity<T>(n + n / 16 + 16)
+    for x in move list { out.push(move x) }
+    move out
+}
+
 fn Rule.fit(mut r: Rule) {
     fit_list(mut r.selectors)
     for i in 0..r.block.declarations.len() { fit_declaration(mut r.block.declarations[i]) }
