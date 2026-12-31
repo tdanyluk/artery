@@ -25,18 +25,18 @@ function Find-Refuse {
     for ($x = 350; $x -lt 485; $x++) { $c = $pic.GetPixel([int]($x * $scale), [int]($y * $scale)); if ($c.G -gt 110 -and $c.R -lt 60 -and $c.B -lt 140) { $green++ } }
     if ($green -gt 20) { return $y + 3 } }; 0 } finally { $pic.Dispose() }
 }
+function Test-Cookies { [W]::Color($h, 230, 260) -eq '0,44,83' -and [W]::Color($h, 960, 300) -eq '0,44,83' }
 # Opens the cookie window's options, scrolls down in them and refuses everything, which closes it. Never accepts anything.
 function Deny-Cookies {
   $sw = [Diagnostics.Stopwatch]::StartNew()
-  while ([W]::Color($h, 230, 260) -ne '0,44,83' -or [W]::Color($h, 960, 300) -ne '0,44,83') { if ($sw.Elapsed.TotalSeconds -gt 45) { 'NOTE no cookie window came'; return }; Start-Sleep -Milliseconds 100 }
-  Start-Sleep -Milliseconds 700; [W]::Click($h, 421, 86 + 492); Start-Sleep 4 # refusing does nothing until the list has loaded
-  1..6 | ForEach-Object { [W]::Wheel($h, 600, 86 + 350, -120); Start-Sleep -Milliseconds 60 }; Start-Sleep 1
-  $y = Find-Refuse; if (!$y) { $script:fails++; 'FAIL "Refuse all" is not in the cookie window'; return }
-  # On a busy PC the list takes longer, and until then a click does nothing: again, as a person would.
-  for ($i = 0; $i -lt 6 -and [W]::Color($h, 230, 436) -eq '0,44,83'; $i++) { [W]::Click($h, 417, $y); Start-Sleep 3 }
-  # What the options window doesn't scroll any further, the page does.
-  1..6 | ForEach-Object { [W]::Wheel($h, 600, 86 + 350, 120); Start-Sleep -Milliseconds 60 }
-  if (Wait-Page) { "PASS cookies refused after scrolling in their window ($([int]$sw.Elapsed.TotalSeconds) s)" } else { $script:fails++; 'FAIL the cookie window is still open' }
+  while (!(Test-Cookies)) { if ($sw.Elapsed.TotalSeconds -gt 45) { 'NOTE no cookie window came'; return }; Start-Sleep -Milliseconds 100 }
+  Start-Sleep -Milliseconds 700; [W]::Click($h, 421, 86 + 492); Start-Sleep 1
+  # The window can only be scrolled down to "Refuse all" once its list has loaded, and until then a click on it does nothing.
+  $clicks = 0; $y = 0
+  while ($sw.Elapsed.TotalSeconds -lt 40 -and (Test-Cookies)) {
+    $y = Find-Refuse; if ($y -and $y -lt 520) { [W]::Click($h, 417, $y); $clicks++; for ($i = 0; $i -lt 80 -and (Test-Cookies); $i++) { Start-Sleep -Milliseconds 100 } } else { [W]::Wheel($h, 600, 86 + 350, -120); Start-Sleep -Milliseconds 300 } }
+  if (!$clicks) { $script:fails++; 'FAIL "Refuse all" is not in the cookie window'; return }
+  if (Wait-Page) { "PASS cookies refused after scrolling in their window ($([int]$sw.Elapsed.TotalSeconds) s, $clicks clicks)" } else { $script:fails++; 'FAIL the cookie window is still open' }
 }
 function Click-Menu($name) { [W]::Click($h, $menu[$name], 209) }
 

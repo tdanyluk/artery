@@ -137,8 +137,8 @@ while (!$build.WaitForExit(20)) {
 $t = $begun
 if ($Instead) { [Cap]::Resume((Get-Process -Id $Instead).Handle) }
 $code = $build.ExitCode
-if ($code -eq 0 -and $lastWork) { "$(Get-Date -f 'yyyy-MM-dd HH:mm'),$(if ($Dev) { 'dev' } else { 'full' }),$([int]$lastWork),$([int]((Get-Date) - $t).TotalSeconds)" | Add-Content "$PSScriptRoot\.work\build-times.csv" }
+if ($code -eq 0 -and $lastWork -and !$Attach) { "$(Get-Date -f 'yyyy-MM-dd HH:mm'),$(if ($Dev) { 'dev' } else { 'full' }),$([int]$lastWork),$([int]((Get-Date) - $t).TotalSeconds)" | Add-Content "$PSScriptRoot\.work\build-times.csv" }
 "lowest free RAM $lowRam MB at $lowAt (pause below $PauseRamMB, resume above $ResumeRamMB)"
-"$(Get-Date -f 'yyyy-MM-dd HH:mm'),$(if ($Dev) { 'dev' } else { 'full' }),$code,$lowRam,$pauses,$([int]$pausedSec),$PauseRamMB,$ResumeRamMB" | Add-Content "$PSScriptRoot\.work\build-ram.csv"
+if (!$Attach) { "$(Get-Date -f 'yyyy-MM-dd HH:mm'),$(if ($Dev) { 'dev' } else { 'full' }),$code,$lowRam,$pauses,$([int]$pausedSec),$PauseRamMB,$ResumeRamMB" | Add-Content "$PSScriptRoot\.work\build-ram.csv" }
 "exit $code after $([int]((Get-Date) - $t).TotalSeconds) s, peak $([Cap]::PeakMB()) MB of $LimitMB MB"
 exit $code
