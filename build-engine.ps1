@@ -62,6 +62,16 @@ if (!$Attach) { [Cap]::Self($LimitMB) }
 $env:PERF_HEAP = 'nt'; $env:BLOOD_QUERY_PROFILE = '1' # the helper's quick allocator, and numbers for progress.ps1
 if ($Jobs) { $env:BLOOD_JOBS = "$Jobs"; $env:BLOOD_THREADS = "$Jobs" } # 0: as many workers as the compiler wants
 Set-Location "$PSScriptRoot\engine"
+# After a change at the very bottom one core checks nearly everything again, for over half an hour. From nothing all cores do it.
+if ($Db -and !$Attach -and (Test-Path $Db) -and (Test-Path out/blood-browser.exe)) {
+  $built = (Get-Item out/blood-browser.exe).LastWriteTime
+  $deep = @(Get-ChildItem pkg/awstls, pkg/netio, pkg/net, pkg/tls12, pkg/base -Recurse -Filter *.blood | Where-Object { $_.LastWriteTime -gt $built })
+  if ($deep) {
+    "Starting from nothing, because $($deep.Count) files changed that nearly everything is built on, such as $($deep[0].Name)."
+    Remove-Item "$Db-old" -Recurse -Force -ErrorAction SilentlyContinue
+    Rename-Item $Db "$(Split-Path $Db -Leaf)-old"
+  }
+}
 $t = Get-Date
 $mode = if ($Dev) { ' --dev' } else { '' } # --dev compiles sooner, but pages run about ten times slower
 $dbFlag = if ($Db) { " --db $Db" } else { '' } # no spaces in it: env.cmd passes the words on one by one

@@ -23,7 +23,7 @@
   - [ ] Zoom with Ctrl and + - 0, find in page with Ctrl+F
   - [ ] Print to PDF (E)
   - [ ] Staying signed in after a restart, only if the user turns it on (cookies are private data on the disk)
-  - [ ] A fast installer, asked on 2026-12-31. After the next engine build, so it packs the newest version.
+  - [x] A fast installer, asked on 2026-12-31. After the next engine build, so it packs the newest version.
 - [ ] **telex.hu: four times as fast as Edge**, tried for on 2026-12-31 ("try to beat it 4x on speed"). Measure first in both, one after the other: until something shows, until loading ends, pictures per second while scrolling, processor time. Then the biggest first. Laying out and drawing only what changed is the first big step.
 - [ ] **Lay out and draw only what changed**, asked on 2026-12-31. For the engine build after the video controls.
   - Now: every new picture is drawn whole (telex.hu 179 ms, YouTube 265 ms, Wikipedia 43 ms), and while a large page loads the whole page is laid out again (telex.hu 65 ms per picture, about a second per complete layout).

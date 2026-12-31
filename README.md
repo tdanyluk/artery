@@ -24,7 +24,7 @@ Right-click the title bar for the task manager, which shows memory, processor us
 ## How it works
 
 - `app/` is the window, written in Blood with its official `ui`, `http` (WebSocket) and `image` packages.
-- `engine/` is Blood Browser with the unmerged Windows port (pull request 303, commit `fc07dc5`). One change: `packaging/windows/build-x64.sh` no longer compiles `roots.c`, which the port replaced.
+- `engine/` is Blood Browser with the unmerged Windows port (pull request 303, commit `fc07dc5`). Our own code is in files of its own as far as possible, so newer versions of the engine can be merged later. `git diff --diff-filter=M --shortstat ce9af66 -- engine` counts the original lines we changed.
 - The window starts `engine\blood-browser.exe serve --cdp` on a free local port with a random token, shows the pictures it streams, and sends mouse and keyboard input back.
 - Scrolling doesn't wait for the engine: the window keeps the page as tiles, nearest first, and a small picture of the whole page fills in where a tile isn't ready. Headers and side bars that stay in place are left out of the tiles; the engine lists them with every picture, and the window keeps them still.
 

@@ -5,7 +5,7 @@
 | The window | `build.cmd` | under 1 minute | small |
 | The engine after a small change | `build-engine.cmd` | **3 min 39 s** | 17.4 GB |
 | The engine after a big change | `build-engine.cmd` | 15 min 51 s | 23.6 GB |
-| The engine from nothing | `build-engine.cmd full` | 25 min 24 s | 23.3 GB |
+| The engine from nothing | `build-engine.cmd full` | **16 min 48 s** alone, 25 min 24 s with other work beside it | 23.5 GB |
 
 Measured on 2026-12-30 on this PC (16 GB RAM, 8 cores), with other programs open. **Plug the laptop in:** a big change to the script engine took 49 minutes on battery, with tests running beside it (24.2 GB, 119 pauses of 168 s in all).
 
@@ -23,7 +23,7 @@ Measured on 2026-12-30 on this PC (16 GB RAM, 8 cores), with other programs open
 Almost never. The compiler keeps its results in `.work\db2` and redoes only what a change touches. Use `build-engine.cmd full` only when
 
 - the compiler itself was changed,
-- something at the very bottom changed that nearly everything is built on, such as `engine\pkg\awstls` or a service's functions: with the saved results one core was still checking after 35 minutes on 2026-12-31, or
+- something at the very bottom changed that nearly everything is built on, such as `engine\pkg\awstls` or a service's functions: with the saved results one core was still checking after 35 minutes on 2026-12-31. **The script now sees this itself** and starts from nothing (`awstls`, `netio`, `net`, `tls12`, `base`), or
 - `.work\db2` is damaged or gone, or
 - a separate `blood check` was run with the same folder (see "What to avoid").
 
