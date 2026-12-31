@@ -818,7 +818,7 @@ pub fn Page.collect_garbage(mut p: Page, doc: u32) {
     p.runtimes[h.ix].cut_to_size()
     p.close_heap(h)
     shed_shared(mut p)
-    p.host.view.tree.boxes = css.exact(std.mem.take(mut p.host.view.tree.boxes))
+    trim_documents(mut p)
     p.host.io.send(.TrimHttp { keep: 8_388_608 })
 }
 

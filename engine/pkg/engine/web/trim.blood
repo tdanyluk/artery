@@ -1,0 +1,23 @@
+/// The large lists of documents without the spare room they got while they grew.
+namespace web
+
+priv fn trim_documents(mut p: Page) {
+    trim_document(mut p.host.doc)
+    trim_view(mut p.host.view)
+    for i in 0..p.host.parked.len() {
+        trim_document(mut p.host.parked[i].doc)
+        trim_view(mut p.host.parked[i].view)
+    }
+}
+
+priv fn trim_document(mut d: dom.Document) { d.nodes = css.trimmed(std.mem.take(mut d.nodes)) }
+
+priv fn trim_view(mut v: View) {
+    v.styles.pool = css.trimmed(std.mem.take(mut v.styles.pool))
+    v.styles.texts = css.trimmed(std.mem.take(mut v.styles.texts))
+    v.styles.resolved = css.trimmed(std.mem.take(mut v.styles.resolved))
+    v.tree.boxes = css.trimmed(std.mem.take(mut v.tree.boxes))
+    v.tree.lines = css.trimmed(std.mem.take(mut v.tree.lines))
+    v.tree.frags = css.trimmed(std.mem.take(mut v.tree.frags))
+    v.tree.runs = css.trimmed(std.mem.take(mut v.tree.runs))
+}
