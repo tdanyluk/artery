@@ -83,6 +83,7 @@ class H(BaseHTTPRequestHandler):
         elif self.path in ("/bar?light", "/bar?dark"): body = bar(self.path.endswith("dark"))
         elif self.path == "/boxes": body = BOXES
         elif self.path == "/find": body = FIND
+        elif self.path == "/empty": body = "<!doctype html><title>Nothing</title><script>onclick = () => document.title = 'Heard it'</script>"
         elif self.path == "/asks": body = ASKS
         elif self.path == "/files": body = FILES
         elif self.path == "/report.bin": kind, body = "application/octet-stream", "report " * 40000

@@ -1,4 +1,4 @@
-# Tests "find in page" and zoom in the real window.
+# Tests "find in page", zoom and an empty page in the real window.
 param([string]$Exe = "$PSScriptRoot\..\dist\Artery.exe", [string]$Shots = "$PSScriptRoot\shots", [int]$Port = 8806)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\ctrl.ps1"
@@ -23,5 +23,10 @@ try {
   [W]::Shot($h, "$Shots\zoom.png")
   [Keys2]::Ctrl($h, 0x30)
   Wait-Title 'Ctrl and 0 brings it back' '*wide 1200*' 6
+  if ($app -and !$app.HasExited) { Stop-Process -Id $app.Id -Force; $app.WaitForExit() }
+  Start-App "http://127.0.0.1:$Port/empty"
+  Wait-Title 'an empty page opens' 'Nothing*' 12; Start-Sleep 1
+  $c = [W]::Color($h, 600, 400); if ($c -eq '255,255,255') { 'PASS and is white' } else { $script:fails++; "FAIL an empty page is $c" }
+  [W]::Click($h, 600, 400); Wait-Title 'and hears a click' 'Heard it*' 4
   "$script:fails failed"
 } finally { if ($app -and !$app.HasExited) { Stop-Process -Id $app.Id -Force }; if (!$site.HasExited) { Stop-Process -Id $site.Id -Force } }

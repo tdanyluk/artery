@@ -159,6 +159,8 @@ fn App.loaded(mut a: App) {
     a.p.status = "Done"
     if a.at != a.front { a.page_command("HeapProfiler.collectGarbage", "{}") }
     a.p.scroll.stale_ms = a.now_ms
+    // The engine sends no picture of a page that looks the same as the one before, such as an empty one.
+    if a.at == a.front && a.p.scroll.pieces.is_empty() && a.p.frame.is_empty() { a.start_pictures() }
     a.ask_history()
 }
 
