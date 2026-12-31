@@ -120,7 +120,7 @@ function Update-Caps {
 }
 if ($Instead) { [Cap]::Freeze((Get-Process -Id $Instead).Handle) }
 $begun = $t # $t moves on when the user lets the build go on after a driver problem
-while (!$build.WaitForExit(20)) {
+try { while (!$build.WaitForExit(20)) {
   if ($paused) { Start-Sleep -Milliseconds 400 } else { [Cap]::Watch(400, (Get-PauseAt)) }
   $w = (@(Get-Build) | Measure-Object CPU -Sum).Sum; if ($w) { $lastWork = $w }
   $ram, $commit = [Cap]::Free()
@@ -133,7 +133,7 @@ while (!$build.WaitForExit(20)) {
     elseif (!$asked -and ($why -ne 'RAM' -or ((Get-Date) - $since).TotalSeconds -gt 180)) { $asked = $true
       "$(Get-Date -f HH:mm:ss) ASK: the build is paused because of too little or a problem with: $why ($ram MB RAM and $commit MB in total left). It goes on by itself when that is over; to go on now, make the file $goOn" }
   } else { $trouble = Get-Trouble; if ($trouble) { Suspend-Build $trouble } }
-}
+} } finally { foreach ($p in $paused) { if ($p.Handle) { [Cap]::Resume($p.Handle) } } } # nothing may stay frozen when this script ends
 $t = $begun
 if ($Instead) { [Cap]::Resume((Get-Process -Id $Instead).Handle) }
 $code = $build.ExitCode
