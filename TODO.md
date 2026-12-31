@@ -17,14 +17,17 @@
   - [ ] Downloads (E): to the Downloads folder, with progress, and never opened by themselves
   - [ ] Questions from pages (E): alert, confirm, prompt, "leave this page?"
   - [ ] Choosing a file to upload (E)
-  - [ ] A page that can't be opened says why, in plain words, with a button to try again; a crashed page too
-  - [ ] When the engine itself ends, start it again and open the tabs again
+  - [x] A page that can't be opened says why, in plain words, with a button to try again; a crashed page too
+  - [x] When the engine itself ends, start it again and open the tabs again
   - [ ] Tabs come back after a restart
-  - [ ] Zoom with Ctrl and + - 0, find in page with Ctrl+F
+  - [x] Zoom with Ctrl and + - 0, or Ctrl and the wheel. Each tab has its own
+  - [ ] Find in page with Ctrl+F
   - [ ] Print to PDF (E)
   - [ ] Staying signed in after a restart, only if the user turns it on (cookies are private data on the disk)
   - [x] A fast installer, asked on 2026-12-31. After the next engine build, so it packs the newest version.
 - [ ] **telex.hu: four times as fast as Edge**, tried for on 2026-12-31 ("try to beat it 4x on speed"). Measure first in both, one after the other: until something shows, until loading ends, pictures per second while scrolling, processor time. Then the biggest first. Laying out and drawing only what changed is the first big step.
+  - Measured on 2026-12-31, two rounds, without a window (`.work/speed.mjs`): loaded after 2.3 and 2.9 s (Edge 3.8 and 3.6), processor 16 s in the first 15 s (Edge 16 to 17). Scrolling: 5 to 6 pictures a second (Edge 39).
+  - Of 12.7 s for a whole load, styles take 3.8 s, layout 1.0 s, drawing 0.3 s. 1.1 s of the styles is putting all style sheets into the index again each time a script adds one (38 times): `rebuild_sheets` in `engine/web`. Only single rules have a shortcut now (`append_rules`), whole sheets need one too.
 - [ ] **Lay out and draw only what changed**, asked on 2026-12-31. For the engine build after the video controls.
   - Now: every new picture is drawn whole (telex.hu 179 ms, YouTube 265 ms, Wikipedia 43 ms), and while a large page loads the whole page is laid out again (telex.hu 65 ms per picture, about a second per complete layout).
   - First find out what the engine can already reuse: `layout/update.blood` keeps boxes (`Retained`), `css.Styles.local_edit` marks one changed subtree, `paint.Cache` keeps the scene.
