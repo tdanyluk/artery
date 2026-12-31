@@ -48,6 +48,10 @@ pub struct App {
     /// The width of the place for the page in the window. `page_w` is what the page has of it: zoom.blood.
     view_w: f32 = 0.0
     find: Find = Find {}
+    /// Downloads, whether their list is open, and what is to be done with files: downloads.blood.
+    loads: Vec<Load> = []
+    loads_open: bool = false
+    files: FileWork = FileWork {}
     settings: Settings = Settings {}
     changes: Vec<Change> = []
     /// The settings are on screen in place of the page.
@@ -112,6 +116,7 @@ pub fn App.page_command(mut a: App, method: str, params: str) {
 }
 
 pub fn App.navigate(mut a: App, url: str) {
+    a.answer_ask(false)
     a.show_url(url)
     a.editing = false
     if a.at == a.front { a.address.set(url) }
@@ -180,6 +185,7 @@ pub fn App.can_forward(a: App) -> bool { a.p.history_at + 1 < a.p.history_len }
 pub fn App.go_history(mut a: App, step: i64) {
     let to = a.p.history_at + step
     if to < a.p.history_first || to >= a.p.history_len { return }
+    a.answer_ask(false)
     a.load_begins()
     a.p.loading = true
     a.page_command("Page.navigateToHistoryEntry", "{\"entryId\":$to}")
@@ -188,6 +194,7 @@ pub fn App.go_history(mut a: App, step: i64) {
 pub fn App.reload(mut a: App) {
     if a.p.url.is_empty() { return }
     if a.p.trouble.is_some() { a.try_again(); return }
+    a.answer_ask(false)
     a.load_begins()
     a.p.loading = true
     a.page_command("Page.reload", "{}")

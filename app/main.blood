@@ -153,15 +153,17 @@ fn tend(mut a: App, mut link: Link, move conn: Option<http.WsConn>) -> Option<ht
     }
     a.command(100, "", "Target.setDiscoverTargets", "{\"discover\":true}")
     a.connected = true
+    a.allow_downloads()
     a.want_page()
     .Some(move fresh)
 }
 
 /// The state at the start: the settings are read, and the first page is asked for.
-fn begin(first: str) -> App needs { std.sys.Host } {
+fn begin(first: str) -> App needs { Files, std.sys.Host } {
     let a = App {}
     a.settings = read_settings() ?? Settings {}
     a.chrome = chrome_version()
+    a.files.folder = downloads_folder()
     // Pages must not guess the name their players listen to. Without one there is no sound or video.
     a.media_name = random_token() catch { _ => "" }
     let start = if first.is_empty() { a.settings.home.clone() } else { to_url(first) }
@@ -225,7 +227,7 @@ fn refresh(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut work: Option
     if a.p.title != seen.title { seen.title = a.p.title.clone(); show_title(a, sh) }
 }
 
-fn run(first: str) -> u8 needs { std.sys.Threads, Caption, Processes, Media, Feeds, ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
+fn run(first: str) -> u8 needs { std.sys.Threads, Files, Caption, Processes, Media, Feeds, ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
     let sh = ui.Window.open(1200.0, 800.0, "Artery", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
     if !sh.is_open() { std.sys.Stdio.eprintln("artery: could not open a window"); return 2 }
     defer sh.close()
@@ -258,6 +260,7 @@ fn run(first: str) -> u8 needs { std.sys.Threads, Caption, Processes, Media, Fee
         let played = a.tend_media()
         a.tend_bar()
         tend_title_menu(mut a)
+        tend_files(mut a)
         a.tend_tasks()
 
         tend_clipboard(mut a, mut sh)
@@ -265,6 +268,7 @@ fn run(first: str) -> u8 needs { std.sys.Threads, Caption, Processes, Media, Fee
         refresh(mut a, mut sh, mut w, mut work, mut seen, played)
 
         let kind = w.step_host_with(a, mut sh, draw)
+        if a.p.ask.is_some() && std.mem.replace(mut a.p.answer_new, false) { w.input_with(mut a, .Activate { id: question_text() }, draw, on) }
         if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut w, kind, w.wants_frame()) }
     }
     if move work is .Some(t) { let _ = std.sys.Thread.join(move t) }
@@ -273,5 +277,5 @@ fn run(first: str) -> u8 needs { std.sys.Threads, Caption, Processes, Media, Fee
 }
 
 pub fn main() -> u8 {
-    provide { Caption, Processes, Media, Feeds, std.sys.Host, std.sys.Threads.Live, ui.WindowHost, http.DnsLookup, tls.Disabled } { run(std.sys.Env.arg(0) ?? "") }
+    provide { Files, Caption, Processes, Media, Feeds, std.sys.Host, std.sys.Threads.Live, ui.WindowHost, http.DnsLookup, tls.Disabled } { run(std.sys.Env.arg(0) ?? "") }
 }

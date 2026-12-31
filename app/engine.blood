@@ -49,6 +49,7 @@ fn App.page_made(mut a: App, id: u64, v: std.json.Value) {
     a.p.session = field_str(r, "sessionId")
     a.p.status = "Ready"
     a.page_command("Page.enable", "{}")
+    a.page_command("Page.setInterceptFileChooserDialog", "{\"enabled\":true}")
     a.start_media()
     if !a.settings.photos { a.limit_photos() }
     if a.settings.as_chrome { a.identify() }
@@ -142,6 +143,7 @@ fn App.navigated(mut a: App, session: str, p: std.json.Value) {
     if p.get_view("frame") is .Some(f) {
         if session == a.p.session && field_str(f, "parentId").is_empty() {
             a.new_page()
+            a.forget_asks()
             a.p.pace = Pace { began_ms: a.now_ms, went_ms: a.now_ms, pictures: a.p.pace.pictures.clone() }
             a.show_url(field_str(f, "url"))
             a.ask_history()
@@ -176,6 +178,11 @@ fn App.event(mut a: App, method: str, session: str, p: std.json.Value) {
             }
         }
         "Page.frameNavigated" => a.navigated(session, p)
+        "Page.javascriptDialogOpening" => a.asked(p)
+        "Page.fileChooserOpened" => a.wants_files(session, p)
+        "Browser.downloadWillBegin" => a.load_starts(p)
+        "Browser.downloadProgress" => a.load_moves(p)
+        "Page.javascriptDialogClosed" => { a.p.ask = .None; a.touch() }
         "Runtime.bindingCalled" | "Runtime.executionContextDestroyed" | "Runtime.executionContextsCleared" => a.media_event(method, session, p)
         "Fetch.requestPaused" => a.refuse_photo(session, p)
         "Page.navigatedWithinDocument" => {
@@ -269,6 +276,8 @@ pub fn start_engine(exe: str, port: u16, token: str, aws: bool) -> std.sys.IoChi
         if std.sys.Env.var(name) is .Some(value) { env.push("$name=$value") }
     }
     env.push("BLOOD_BROWSER_TOKEN=$token")
+    // This window may save downloads and give a page the files that were chosen for it.
+    env.push("BLOOD_BROWSER_CLIENT_FILES=1")
     env.push("BLOOD_BROWSER_TLS=${if aws { "aws-lc" } else { "builtin" }}")
     cmd.env = .Some(env)
     let opts = std.sys.SpawnOptions.piped()

@@ -1,0 +1,99 @@
+/// The questions pages ask: alert, confirm, prompt, and "leave this page?". The page stands still until it has an answer.
+namespace artery
+
+const ASK_W: f32 = 440.0
+/// From this many on, the page can be told to stop asking.
+const MANY_ASKS: u32 = 2
+
+/// So many fit on a line of the card.
+const LINE_LETTERS: u64 = 52
+const MOST_LINES: u64 = 14
+
+/// `kind` is the engine's word: alert, confirm, prompt or beforeunload.
+pub struct Ask { kind: str, site: str, message: str }
+
+/// A click on the question leads to the field. The library moves the keyboard only in answer to an input, so the window
+/// does that itself when one comes up.
+pub fn question_text() -> ui.Id { ui.key("root").child("ask").child("card").child("message") }
+pub fn answer_field() -> ui.Id { ui.key("root").child("ask").child("card").child("text") }
+
+/// The current tab's page asks something.
+pub fn App.asked(mut a: App, p: std.json.Value) {
+    let kind = field_str(p, "type")
+    if a.p.hushed { a.answer_page(false, ""); return }
+    a.p.asks += 1
+    let host = host_of(field_str(p, "url"))
+    let message = if kind == "beforeunload" { "What you typed there may be lost." } else { short(field_str(p, "message"), 600) }
+    a.p.ask = .Some(Ask { kind, site: if host.is_empty() { "This page" } else { host }, message })
+    a.p.answer.set(field_str(p, "defaultPrompt"))
+    a.p.answer_new = a.p.ask is .Some(x) && x.kind == "prompt"
+    a.touch()
+}
+
+/// Answer what the current tab's page asked, if it did.
+pub fn App.answer_ask(mut a: App, yes: bool) {
+    let ask = std.mem.replace(mut a.p.ask, .None) ?? return
+    a.answer_page(yes, if ask.kind == "prompt" { a.p.answer.value } else { "" })
+    // The one who stays on the page isn't waiting for another.
+    if ask.kind == "beforeunload" && !yes { a.p.loading = false; a.p.status = "Done" }
+}
+
+fn App.answer_page(mut a: App, yes: bool, text: str) {
+    a.page_command("Page.handleJavaScriptDialog", "{\"accept\":$yes,\"promptText\":${std.json.encode(text)}}")
+}
+
+/// No more questions until another page comes.
+pub fn App.hush(mut a: App) { a.p.hushed = true; a.answer_ask(false) }
+
+/// Another page is in the tab.
+pub fn App.forget_asks(mut a: App) { a.p.ask = .None; a.p.asks = 0; a.p.hushed = false }
+
+pub fn App.edit_answer(mut a: App, move change: ui.FieldChange) {
+    let _ = a.p.answer.apply_change(change)
+}
+
+/// A card over the page. The rest of the window stays usable: another tab, another address.
+pub fn draw_ask(a: App, ask: Ask, mut v: ui.View<Msg>) {
+    let shade = v.style(ui.Style { overlay: true, pad: ui.Insets { left: 0.0, top: a.top_h() + 24.0, right: 0.0, bottom: 0.0 } })
+    let card = v.style(ui.Style {
+        overlay: true, blocks_input: true, bg: .Some(rgb(0x20242C)), border_w: 1.0, border: .Some(rgb(0x363C49)), radius: 12.0, pad: ui.Insets.xy(20.0, 18.0)
+    })
+    let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+    let field = field_style(mut v, true)
+    let title = if ask.kind == "beforeunload" { "Leave this page?" } else { "${ask.site} says" }
+    v.col("ask", ui.Box { style: shade, w: .Fill, h: .Fill, align: .Center }) { mut v =>
+        v.key(.Enter, ui.Mods {}, .Answer { yes: true })
+        v.key(.Escape, ui.Mods {}, .Answer { yes: false })
+        v.col("card", ui.Box { w: .Fixed(ASK_W), gap: 14.0, style: card }) { mut v =>
+            v.label_styled(title, dim)
+            v.col("message", ui.Box { gap: 2.0 }) { mut v => for line in lines_of(ask.message, LINE_LETTERS) { v.label(line) } }
+            if ask.kind == "prompt" { v.on_click(.FocusAnswer) }
+            if ask.kind == "prompt" { v.text_field("text", "", a.p.answer, ui.FieldSpec { w: .Fill, h: .Fixed(34.0), style: field }, { move change => .EditAnswer { change } }) }
+            v.row("buttons", ui.Box { w: .Fill, gap: 8.0, justify: .End, align: .Center }) { mut v =>
+                if a.p.asks >= MANY_ASKS { plain_button(mut v, "hush", "No more questions", .Hush) }
+                if ask.kind != "alert" { plain_button(mut v, "no", if ask.kind == "beforeunload" { "Stay" } else { "Cancel" }, .Answer { yes: false }) }
+                plain_button(mut v, "yes", if ask.kind == "beforeunload" { "Leave" } else { "OK" }, .Answer { yes: true })
+            }
+        }
+    }
+}
+
+/// Break a text into lines of at most `most` letters, between words where it can.
+fn lines_of(text: str, most: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in text.split("\n") {
+        let line = ""
+        let n: u64 = 0
+        for word in part.trim().split(" ") {
+            let long: u64 = 0
+            for _ in word.chars() { long += 1 }
+            if n > 0 && n + 1 + long > most { out.push(line.clone()); line = ""; n = 0 }
+            if n > 0 { line.push(" "); n += 1 }
+            line.push(word)
+            n += long
+        }
+        out.push(move line)
+        if out.len() >= MOST_LINES { break }
+    }
+    out
+}

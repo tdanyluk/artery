@@ -1,0 +1,36 @@
+/// The part of downloads and uploads that touches the computer.
+namespace artery
+
+const PATHS_ROOM: u64 = 65_536
+
+/// Where downloads go: ARTERY_DOWNLOADS, or the user's Downloads folder.
+fn downloads_folder() -> str needs { Files, std.sys.Env } {
+    if std.sys.Env.var("ARTERY_DOWNLOADS") is .Some(p) { return p }
+    if !(std.os.target() is .Windows) { return if std.sys.Env.var("HOME") is .Some(h) { "$h/Downloads" } else { "" } }
+    let room: Vec<u8> = Vec.filled(PATHS_ROOM, 0u8)
+    let n = Files.downloads(mut room)
+    text_in(move room, n)
+}
+
+fn text_in(move room: Vec<u8>, n: i32) -> str {
+    room.truncate(std.num.max(0, n).to_u64())
+    std.text.from_utf8(room) ?? ""
+}
+
+/// Windows' dialog, or ARTERY_CHOOSE for the tests.
+fn chosen_files(many: bool) -> str needs { Files, std.sys.Env } {
+    if std.sys.Env.var("ARTERY_CHOOSE") is .Some(p) { return p }
+    if !(std.os.target() is .Windows) { return "" }
+    let room: Vec<u8> = Vec.filled(PATHS_ROOM, 0u8)
+    let n = Files.choose(if many { 1 } else { 0 }, mut room)
+    text_in(move room, n)
+}
+
+fn tend_files(mut a: App) needs { Files, std.sys.Env } {
+    if std.mem.replace(mut a.files.choose, .None) is .Some(c) { let list = chosen_files(c.many); a.give_files(c, list) }
+    let mark = std.mem.replace(mut a.files.mark, "")
+    let show = std.mem.replace(mut a.files.show, "")
+    if !(std.os.target() is .Windows) { return }
+    if !mark.is_empty() { let _ = Files.mark(mark) }
+    if !show.is_empty() { Files.reveal(show) }
+}

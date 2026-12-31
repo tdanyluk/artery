@@ -7,7 +7,8 @@ namespace artery
 pub struct Spot { x: u32, y: u32, w: u32, h: u32 }
 
 /// What a frame says about its parts. They lie below each other in its picture, each from a multiple of 16 rows on.
-pub struct Patch { parts: Vec<Spot>, dx: i64, dy: i64, on: u64 }
+/// `stay`: where the picture before is right without being moved.
+pub struct Patch { parts: Vec<Spot>, dx: i64, dy: i64, on: u64, stay: Vec<Spot> = [] }
 
 fn four(v: std.json.Value) -> Option<Spot> {
     if v is .List { items: n } {
@@ -16,13 +17,19 @@ fn four(v: std.json.Value) -> Option<Spot> {
     .None
 }
 
+fn spots(list: std.json.Value) -> Vec<Spot> {
+    let out: Vec<Spot> = []
+    if list is .List { items } { for i in 0..items.len() { if four(items[i]) is .Some(p) { out.push(p) } } }
+    move out
+}
+
 fn pixels(v: std.json.Value) -> u32 { std.f64.max(0.0, std.f64.min(v.as_f64() ?? 0.0, 100_000.0)).to_u32() }
 
 /// `None` for a frame that is whole.
 pub fn patch_in(meta: std.json.Value) -> Option<Patch> {
     let list = meta.get_view("parts")?
-    let out = Patch { parts: [], dx: 0, dy: 0, on: field_num(meta, "on").to_u64() }
-    if list is .List { items } { for i in 0..items.len() { if four(items[i]) is .Some(p) { out.parts.push(p) } } }
+    let out = Patch { parts: spots(list), dx: 0, dy: 0, on: field_num(meta, "on").to_u64() }
+    if meta.get_view("stay") is .Some(s) { out.stay = spots(s) }
     if meta.get_view("moved") is .Some(m) {
         if m is .List { items: n } { if n.len() == 2 { out.dx = (n[0].as_f64() ?? 0.0).to_i64(); out.dy = (n[1].as_f64() ?? 0.0).to_i64() } }
     }
@@ -36,7 +43,11 @@ pub fn put_on(old: image.Image, new: image.Image, p: Patch) -> Option<image.Imag
         if a.w > new.w || from + a.h > new.h || a.x + a.w > old.w || a.y + a.h > old.h { return .None }
         from += (a.h + 15) / 16 * 16
     }
+    for a in p.stay { if a.x + a.w > old.w || a.y + a.h > old.h { return .None } }
     let out = moved(old, p.dx, p.dy)
+    for a in p.stay {
+        for y in a.y..a.y + a.h { let s = (y.to_u64() * old.w.to_u64() + a.x.to_u64()) * 4; out.pixels.copy_from_slice(s, old.pixels.view_of(), s, a.w.to_u64() * 4) }
+    }
     from = 0
     for a in p.parts {
         for i in 0..a.h {

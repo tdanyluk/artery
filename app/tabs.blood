@@ -45,6 +45,13 @@ pub struct Tab {
     trouble: Option<Trouble> = .None
     gone: bool = false
     zoom: f32 = 1.0
+    /// What the page asks and waits for, the answer that is typed, how many it asked, and whether it may no longer: ask.blood.
+    ask: Option<Ask> = .None
+    answer: ui.TextField = ui.TextField {}
+    /// The field for it is to get the keyboard.
+    answer_new: bool = false
+    asks: u32 = 0
+    hushed: bool = false
     scroll: Scroll = Scroll {}
     pace: Pace = Pace {}
     work: Work = Work {}
@@ -85,7 +92,7 @@ pub fn App.new_tab(mut a: App) {
 
 pub fn App.start_pictures(mut a: App) {
     a.send_size()
-    a.page_command("Page.startScreencast", "{\"format\":\"jpeg\",\"quality\":90,\"maxFramesInFlight\":2,\"parts\":true,\"bars\":true}")
+    a.page_command("Page.startScreencast", "{\"format\":\"jpeg\",\"quality\":90,\"maxFramesInFlight\":2,\"parts\":true,\"stay\":true,\"bars\":true}")
     a.p.pace.pictures.clear()
 }
 

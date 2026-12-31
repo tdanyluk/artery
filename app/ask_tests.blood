@@ -1,0 +1,37 @@
+/// Unit tests of the questions pages ask.
+namespace artery
+
+fn question(kind: str, message: str) -> std.json.Value {
+    std.json.Value.parse("{\"url\":\"https://a.com/x\",\"type\":\"$kind\",\"message\":${std.json.encode(message)},\"defaultPrompt\":\"old\"}") ?? .Null
+}
+
+test "a page gets the answer it waits for, once" {
+    let a = ready()
+    a.asked(question("prompt", "Name?"))
+    assert a.p.ask.is_some() && a.p.answer.value == "old"
+    a.answer_ask(true)
+    a.answer_ask(true)
+    assert a.p.ask.is_none() && a.outbox.len() == 1 && a.outbox[0].contains("\"accept\":true,\"promptText\":\"old\"")
+}
+
+test "a page that was told to stop asking gets a no by itself, until another one comes" {
+    let a = ready()
+    a.asked(question("alert", "1"))
+    a.hush()
+    a.asked(question("confirm", "2"))
+    assert a.p.ask.is_none() && a.outbox.len() == 2 && a.outbox[1].contains("\"accept\":false")
+    a.forget_asks()
+    a.asked(question("confirm", "3"))
+    assert a.p.ask.is_some()
+}
+
+test "going elsewhere answers first, or the page would stand still for ever" {
+    let a = ready()
+    a.asked(question("confirm", "Sure?"))
+    a.navigate("https://b.com/")
+    assert a.p.ask.is_none() && a.outbox[0].contains("handleJavaScriptDialog") && a.outbox[1].contains("Page.navigate")
+}
+
+test "long messages break between words" {
+    assert std.text.join(lines_of("one two three\nfour", 8), "|") == "one two|three|four"
+}

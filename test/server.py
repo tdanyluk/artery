@@ -65,6 +65,8 @@ addEventListener('scroll', tell); for (const k of ['mousedown', 'mouseup', 'clic
 </script>"""
 
 
+ASKS = f"""<!doctype html><title>Asks</title>{STYLE}<button style="position:absolute;left:0;top:0;width:200px;height:100px" onclick="document.title='name '+prompt('What is your name?','nobody')+(confirm('Is that right?')?' yes':' no');alert('Thank you');document.title+=' done'">Ask</button>"""
+
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
         from urllib.parse import unquote
@@ -78,6 +80,7 @@ class H(BaseHTTPRequestHandler):
         elif self.path in ("/bar?light", "/bar?dark"): body = bar(self.path.endswith("dark"))
         elif self.path == "/boxes": body = BOXES
         elif self.path == "/find": body = FIND
+        elif self.path == "/asks": body = ASKS
         elif self.path.startswith("/say?"): LOG.append(unquote(self.path[5:]))
         elif self.path.startswith("/slow.css"): time.sleep(0.25); kind = "text/css"
         elif self.path.startswith("/quick/"):

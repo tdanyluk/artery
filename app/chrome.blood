@@ -11,7 +11,7 @@ pub const C_TEXT: u32 = 0xE8EAF0
 pub const C_DIM: u32 = 0x9AA1B0
 pub const C_RED: u32 = 0xDC1F3A
 
-pub enum Icon { Back, Forward, Reload, Stop, Plus, Home, Star { full: bool }, Favorites, Settings, Tick, Edit, Trash }
+pub enum Icon { Back, Forward, Reload, Stop, Plus, Home, Star { full: bool }, Favorites, Settings, Tick, Edit, Trash, Download, Folder }
 
 /// Draw an icon as strokes on a 24 by 24 grid.
 fn draw_icon(mut c: ui.canvas.Ctx, icon: Icon, ink: ui.Color, px: f32) {
@@ -29,6 +29,8 @@ fn draw_icon(mut c: ui.canvas.Ctx, icon: Icon, ink: ui.Color, px: f32) {
         .Tick => [(5.5, 12.5, 10.0, 17.0), (10.0, 17.0, 18.5, 7.5)]
         .Edit => [(5.0, 19.0, 6.0, 15.0), (6.0, 15.0, 16.0, 5.0), (16.0, 5.0, 19.0, 8.0), (19.0, 8.0, 9.0, 18.0), (9.0, 18.0, 5.0, 19.0), (14.0, 7.0, 17.0, 10.0)]
         .Trash => [(5.0, 7.0, 19.0, 7.0), (10.0, 7.0, 10.0, 4.5), (10.0, 4.5, 14.0, 4.5), (14.0, 4.5, 14.0, 7.0), (7.0, 7.0, 8.0, 20.0), (8.0, 20.0, 16.0, 20.0), (16.0, 20.0, 17.0, 7.0)]
+        .Download => [(12.0, 4.0, 12.0, 15.0), (7.0, 10.5, 12.0, 15.5), (12.0, 15.5, 17.0, 10.5), (5.0, 20.0, 19.0, 20.0)]
+        .Folder => [(4.0, 6.0, 9.5, 6.0), (9.5, 6.0, 11.5, 8.5), (11.5, 8.5, 20.0, 8.5), (20.0, 8.5, 20.0, 18.5), (20.0, 18.5, 4.0, 18.5), (4.0, 18.5, 4.0, 6.0)]
         .Home | .Star { .. } => []
         .Stop => [(6.5, 6.5, 17.5, 17.5), (17.5, 6.5, 6.5, 17.5)]
     }

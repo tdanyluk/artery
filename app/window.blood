@@ -40,6 +40,12 @@ pub enum Msg {
     EditFind { change: ui.FieldChange }
     FindNext { back: bool }
     CloseFind
+    Answer { yes: bool }
+    EditAnswer { change: ui.FieldChange }
+    FocusAnswer
+    Hush
+    Loads
+    UseLoad { i: u64 }
     Zoom { by: i32 }
 }
 
@@ -63,8 +69,10 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
                 v.label_styled(if a.p.loading { "Loading ${a.p.url}" } else { a.p.status.clone() }, small)
             }
         }
-        if a.find.open && !a.panel && !a.tasks.open { draw_find(a, mut v) }
+        if a.find.open && a.p.ask.is_none() && !a.panel && !a.tasks.open { draw_find(a, mut v) }
+        if a.p.ask is .Some(ask) { draw_ask(a, ask, mut v) }
         if a.favorites { draw_favorites(a, mut v) }
+        if a.loads_open { draw_downloads(a, mut v) }
         if a.menu is .Some(m) { draw_menu(m, mut v) }
     }
     bind_keys(mut v)
@@ -88,6 +96,7 @@ fn draw_bar(a: App, mut v: ui.View<Msg>) {
                 icon_button(mut v, "star", if marked { "Remove from the favorites" } else { "Add to the favorites" }, .Star { full: marked }, true, .ToggleMark, 28.0, 18.0)
             }
         }
+        if !a.loads.is_empty() { icon_button(mut v, "loads", "Downloads", .Download, true, .Loads) }
         icon_button(mut v, "favorites", "Favorites", .Favorites, true, .Favorites)
         icon_button(mut v, "settings", "Settings", .Settings, true, .Settings)
     }
@@ -147,7 +156,7 @@ fn leads_to_page(msg: Msg) -> bool {
 pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     // Enter in the homepage field.
     if msg is .Go && a.panel && !a.editing { a.save_home(); return move cmds }
-    if leads_to_page(msg) { a.close_find(); a.show_settings(false); a.tasks.open = false; a.favorites = false }
+    if leads_to_page(msg) { a.close_find(); a.show_settings(false); a.tasks.open = false; a.favorites = false; a.loads_open = false }
     match move msg {
         .Edit { change } => a.edit_address(change)
         .Go => {
@@ -166,12 +175,16 @@ pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .CloseTab { i } => a.close_tab(i, true)
         .CloseThis => { let i = a.front; a.close_tab(i, true) }
         .FocusAddress => { cmds.focus(address_id()) }
-        .Page { event } => a.page_input(event)
+        .Page { event } => if a.p.ask.is_none() { a.page_input(event) }
+        .FocusAnswer => { let end = a.p.answer.value.len; a.p.answer.select(0, end); cmds.focus(answer_field()) }
         .TryAgain => a.try_again()
         .Find => { a.open_find(); if a.find.open { cmds.focus(find_field()) } }
         .EditFind { change } => a.edit_find(change)
         .FindNext { back } => a.find_next(back)
         .CloseFind => { if a.find.open { a.close_find(); cmds.focus(in_main("view").child("page")) } }
+        .Answer { yes } => { a.answer_ask(yes); cmds.focus(in_main("view").child("page")) }
+        .EditAnswer { change } => a.edit_answer(change)
+        .Hush => a.hush()
         .Zoom { by } => a.zoom(by)
         .Rename { i } => { a.rename(i); cmds.focus(name_field(i)) }
         other => a.on_choice(move other)
@@ -191,6 +204,8 @@ fn App.on_choice(mut a: App, move msg: Msg) {
         .Settings => { let open = !a.panel; a.show_settings(open); a.tasks.open = false }
         .Tasks => { a.tasks = Tasks { open: !a.tasks.open }; a.show_settings(false) }
         .Favorites => a.favorites = !a.favorites
+        .Loads => a.loads_open = !a.loads_open
+        .UseLoad { i } => a.use_load(i)
         .ToggleMark => a.toggle_mark()
         .OpenMark { i } => if i < a.settings.marks.len() { let url = a.settings.marks[i].url.clone(); a.navigate(url) }
         .RemoveMark { i } => if i < a.settings.marks.len() { let url = a.settings.marks[i].url.clone(); a.remove_mark(url) }
@@ -198,7 +213,7 @@ fn App.on_choice(mut a: App, move msg: Msg) {
         .SaveName => a.save_name()
         .TabMenu { i } => a.tab_menu(i)
         .Pick { act } => a.pick(act)
-        .CloseMenu => { a.menu = .None; a.favorites = false; a.renaming = .None }
+        .CloseMenu => { a.menu = .None; a.favorites = false; a.loads_open = false; a.renaming = .None }
         _ => {}
     }
 }
@@ -206,8 +221,8 @@ fn App.on_choice(mut a: App, move msg: Msg) {
 /// Changes whenever something in the window has to be drawn again, apart from the page itself.
 pub fn App.looks(a: App) -> str {
     let s = a.settings
-    let page = "${a.p.loading}|${a.p.status}|${a.p.url}|${a.p.title}|${a.p.history_at}/${a.p.history_len}|${a.front}/${a.tabs.len()}|${a.p.trouble.is_some()}"
+    let page = "${a.p.loading}|${a.p.status}|${a.p.url}|${a.p.title}|${a.p.history_at}/${a.p.history_len}|${a.front}/${a.tabs.len()}|${a.p.trouble.is_some()}|${a.p.asks}${a.p.ask.is_some()}${a.p.answer.rev}:${a.p.answer.selection.anchor}:${a.p.answer.selection.caret}"
     let typed = "${a.address.rev}:${a.address.selection.anchor}:${a.address.selection.caret}|${a.name.rev}:${a.name.selection.anchor}:${a.name.selection.caret}|${a.home.rev}:${a.home.selection.anchor}:${a.home.selection.caret}"
-    let open = "${a.panel}${a.tasks.open}${a.favorites}${a.menu.is_some()}${a.renaming.is_some()}${a.find.open}${a.find.missing}${a.find.text.rev}:${a.find.text.selection.anchor}:${a.find.text.selection.caret}|${a.turned}|${a.bar_looks()}"
+    let open = "${a.loads_open}${a.panel}${a.tasks.open}${a.favorites}${a.menu.is_some()}${a.renaming.is_some()}${a.find.open}${a.find.missing}${a.find.text.rev}:${a.find.text.selection.anchor}:${a.find.text.selection.caret}|${a.turned}|${a.bar_looks()}"
     "$page|$typed|$open|${s.home}|${s.marks.len()}|${s.aws}${s.as_chrome}${s.photos}${s.audio}${s.video}"
 }

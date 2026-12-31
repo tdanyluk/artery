@@ -1,0 +1,108 @@
+/// Downloads: the engine saves them into the Downloads folder and tells how far they are. They are never opened.
+namespace artery
+
+shareable extern service Files {
+    @target(os: "windows")
+    fn downloads(mut out: [u8]) -> i32 = "artery_files_downloads";
+    @target(os: "windows")
+    fn reveal(path: [u8]) = "artery_files_reveal";
+    @target(os: "windows")
+    fn mark(path: [u8]) -> i32 = "artery_files_mark";
+    @target(os: "windows")
+    fn choose(many: i32, mut out: [u8]) -> i32 = "artery_files_choose";
+}
+
+const LOAD_H: f32 = 48.0
+
+pub struct Load { guid: str, name: str, total: f64 = 0.0, got: f64 = 0.0, state: str = "inProgress", path: str = "" }
+
+/// What the window has to do with files, since only it may.
+pub struct FileWork { folder: str = "", show: str = "", mark: str = "", choose: Option<Choice> = .None }
+pub struct Choice { session: str, node: i64, many: bool }
+
+/// Tell the engine where files go. Without a folder there are no downloads.
+pub fn App.allow_downloads(mut a: App) {
+    if a.files.folder.is_empty() { return }
+    let to = std.json.encode(a.files.folder)
+    a.command(ID_REST, "", "Browser.setDownloadBehavior", "{\"behavior\":\"allow\",\"downloadPath\":$to,\"eventsEnabled\":true}")
+}
+
+pub fn App.load_starts(mut a: App, p: std.json.Value) {
+    a.loads.push(Load { guid: field_str(p, "guid"), name: field_str(p, "suggestedFilename") })
+    a.loads_open = true
+    a.turned += 1
+}
+
+pub fn App.load_moves(mut a: App, p: std.json.Value) {
+    let guid = field_str(p, "guid")
+    let i = a.loads.find_index({ x => x.guid == guid }) ?? return
+    a.loads[i].total = field_num(p, "totalBytes")
+    a.loads[i].got = field_num(p, "receivedBytes")
+    a.loads[i].state = field_str(p, "state")
+    a.loads[i].path = field_str(p, "filePath")
+    if a.loads[i].state == "completed" { a.files.mark = a.loads[i].path.clone() }
+    a.turned += 1
+}
+
+/// The button of a download: stop it, or show where it is.
+pub fn App.use_load(mut a: App, i: u64) {
+    if i >= a.loads.len() { return }
+    match a.loads[i].state {
+        "inProgress" => { let guid = std.json.encode(a.loads[i].guid); a.command(ID_REST, "", "Browser.cancelDownload", "{\"guid\":$guid}") }
+        "completed" => a.files.show = a.loads[i].path.clone()
+        _ => { let _ = try a.loads.remove(i); a.turned += 1 }
+    }
+}
+
+/// The current tab's page wants files to upload. Only the tab one looks at may ask.
+pub fn App.wants_files(mut a: App, session: str, p: std.json.Value) {
+    if a.at != a.front { return }
+    a.files.choose = .Some(Choice { session: session.clone(), node: field_num(p, "backendNodeId").to_i64(), many: field_str(p, "mode") == "selectMultiple" })
+}
+
+/// `list` has one path per line.
+pub fn App.give_files(mut a: App, c: Choice, list: str) {
+    let paths: Vec<str> = []
+    // The engine takes the name behind the last slash.
+    for x in list.split("\n") { if !x.trim().is_empty() { paths.push(std.json.encode(x.trim().replace("\\", "/"))) } }
+    if paths.is_empty() { return }
+    a.command(ID_REST, c.session, "DOM.setFileInputFiles", "{\"files\":[${std.text.join(paths, ",")}],\"backendNodeId\":${c.node}}")
+}
+
+pub fn size_text(n: f64) -> str {
+    if n < 1000.0 { return "${n.to_i64()} B" }
+    if n < 1_000_000.0 { return "${(n / 1000.0).round().to_i64()} KB" }
+    let tenths = (n / 100_000.0).round().to_i64()
+    "${tenths / 10}.${tenths % 10} MB"
+}
+
+fn Load.says(x: Load) -> str {
+    match x.state {
+        "completed" => "${size_text(x.got)}, saved"
+        "canceled" => "Not saved"
+        _ => if x.total > 0.0 { "${size_text(x.got)} of ${size_text(x.total)}" } else { "${size_text(x.got)} so far" }
+    }
+}
+
+/// The list below its button, the newest first.
+pub fn draw_downloads(a: App, mut v: ui.View<Msg>) {
+    let n = a.loads.len()
+    let size = v.vp()
+    let h = std.f32.min(size.h - a.top_h() - 30.0, 12.0 + LOAD_H * std.num.max(1, n).to_f32())
+    draw_drop(mut v, "loads", size.w - LIST_W - 12.0, a.top_h() - 4.0, LIST_W, h) { mut v =>
+        v.scroll("list", ui.Box { w: .Fill, h: .Fill }) { mut v => for k in 0..n { draw_load(a.loads[n - 1 - k], n - 1 - k, mut v) } }
+    }
+}
+
+fn draw_load(x: Load, i: u64, mut v: ui.View<Msg>) {
+    let pad = v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0), clip_children: true })
+    let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+    let (name, icon) = match x.state { "inProgress" => ("Cancel", Icon.Stop), "completed" => ("Show in its folder", Icon.Folder), _ => ("Remove from the list", Icon.Trash) }
+    v.row("load$i", ui.Box { h: .Fixed(LOAD_H), align: .Center, gap: 4.0 }) { mut v =>
+        v.col("text", ui.Box { w: .Fill, style: pad }) { mut v =>
+            v.label(short(x.name, 38))
+            v.label_styled(x.says(), dim)
+        }
+        icon_button(mut v, "use", name, icon, true, .UseLoad { i }, 30.0, 18.0)
+    }
+}
