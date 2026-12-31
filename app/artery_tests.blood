@@ -60,7 +60,19 @@ test "history decides what Back and Forward do" {
     a.go_history(1)
     assert a.outbox.is_empty()
     a.go_history(-1)
-    assert a.outbox[0].contains("\"entryId\":1")
+    assert a.outbox.len() == 1 && a.outbox[0].contains("Page.getNavigationHistory")
+}
+
+test "Back goes by what the history is now, and two quick ones go two pages" {
+    let a = ready()
+    let four = "\"entries\":[{\"id\":0,\"url\":\"https://a.test/\"},{\"id\":1},{\"id\":2},{\"id\":3}]"
+    a.receive("{\"id\":3,\"sessionId\":\"S1\",\"result\":{\"currentIndex\":2,$four}}")
+    a.go_history(-1)
+    a.go_history(-1)
+    a.receive("{\"id\":3,\"sessionId\":\"S1\",\"result\":{\"currentIndex\":3,$four}}")
+    assert a.outbox[2].contains("\"entryId\":1")
+    a.receive("{\"id\":3,\"sessionId\":\"S1\",\"result\":{\"currentIndex\":1,$four}}")
+    assert a.outbox.len() == 3
 }
 
 test "the first page takes the place of the empty one" {

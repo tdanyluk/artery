@@ -114,6 +114,7 @@ fn App.history_came(mut a: App, r: std.json.Value) {
         a.p.history_first = if items.len() > 0 && field_str(items[0], "url") == "about:blank" { 1 } else { 0 }
     } }
     if a.p.history_first == 1 && a.p.history_len == 2 && a.p.history_at == 1 { a.forget_blank() }
+    a.step_history()
 }
 
 /// The first page of a tab takes the place of the empty one, as in other browsers. Otherwise a site that goes back

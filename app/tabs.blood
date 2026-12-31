@@ -16,6 +16,8 @@ pub struct Tab {
     first_url: str = ""
     history_at: i64 = 0
     history_len: i64 = 0
+    /// How far Back and Forward want to go once the engine has said where the page is.
+    history_step: i64 = 0
     /// Where Back stops: 1 when the page began empty.
     history_first: i64 = 0
     pointer: Option<Pointer> = .None

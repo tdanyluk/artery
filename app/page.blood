@@ -186,9 +186,18 @@ pub fn App.send_size(mut a: App) {
 pub fn App.can_back(a: App) -> bool { a.p.history_at > a.p.history_first }
 pub fn App.can_forward(a: App) -> bool { a.p.history_at + 1 < a.p.history_len }
 
+/// Back or forward. A page may have changed its history since it was last asked, so ask again first.
 pub fn App.go_history(mut a: App, step: i64) {
-    let to = a.p.history_at + step
+    let to = a.p.history_at + a.p.history_step + step
     if to < a.p.history_first || to >= a.p.history_len { return }
+    a.p.history_step += step
+    a.ask_history()
+}
+
+/// The history is known now: go where the user wanted.
+pub fn App.step_history(mut a: App) {
+    let to = a.p.history_at + std.mem.replace(mut a.p.history_step, 0)
+    if to == a.p.history_at || to < a.p.history_first || to >= a.p.history_len { return }
     a.answer_ask(false)
     a.load_begins()
     a.p.loading = true
