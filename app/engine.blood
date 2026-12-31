@@ -168,21 +168,7 @@ fn App.loaded(mut a: App) {
 
 fn App.event(mut a: App, method: str, session: str, p: std.json.Value) {
     match method {
-        "Page.screencastFrame" => {
-            a.picture_came(field_num(p, "sessionId").to_u64())
-            if a.at != a.front { return }
-            if !a.p.frame.is_empty() { let _ = a.take_picture() }
-            a.p.frame = field_str(p, "data")
-            a.p.patch = .None
-            if p.get_view("metadata") is .Some(m) {
-                a.p.patch = patch_in(m)
-                a.p.next_no = field_num(p, "sessionId").to_u64()
-                let y = field_num(m, "scrollOffsetY").to_f32()
-                a.p.frame_still = stills_in(m)
-                a.p.veil = veil_in(m, y)
-                a.frame_at(y)
-            }
-        }
+        "Page.screencastFrame" => a.frame_came(p)
         "Page.frameNavigated" => a.navigated(session, p)
         "Page.javascriptDialogOpening" => a.asked(p)
         "Page.fileChooserOpened" => a.wants_files(session, p)
@@ -196,6 +182,29 @@ fn App.event(mut a: App, method: str, session: str, p: std.json.Value) {
         }
         "Page.frameStartedLoading" => if session == a.p.session { if !a.p.loading { a.load_begins() }; a.p.loading = true }
         "Page.loadEventFired" | "Page.frameStoppedLoading" => if session == a.p.session && a.p.loading { a.loaded() }
+        _ => a.target_event(method, p)
+    }
+}
+
+fn App.frame_came(mut a: App, p: std.json.Value) {
+    a.picture_came(field_num(p, "sessionId").to_u64())
+    if a.at != a.front { return }
+    if !a.p.frame.is_empty() { let _ = a.take_picture() }
+    a.p.frame = field_str(p, "data")
+    a.p.patch = .None
+    if p.get_view("metadata") is .Some(m) {
+        a.p.patch = patch_in(m)
+        a.p.next_no = field_num(p, "sessionId").to_u64()
+        let y = field_num(m, "scrollOffsetY").to_f32()
+        a.p.frame_still = stills_in(m)
+        a.p.veil = veil_in(m, y)
+        a.frame_at(y)
+    }
+}
+
+/// What happens to whole pages: they come, go, and crash.
+fn App.target_event(mut a: App, method: str, p: std.json.Value) {
+    match method {
         "Target.targetCreated" | "Target.targetInfoChanged" => {
             if p.get_view("targetInfo") is .Some(t) { a.target_info(t) }
         }

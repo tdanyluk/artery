@@ -231,6 +231,18 @@ fn refresh(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut work: Option
     if a.p.title != seen.title { seen.title = a.p.title.clone(); show_title(a, sh) }
 }
 
+/// What else is due now and then.
+fn tend_rest(mut a: App) needs { Files, Caption, Processes, std.sys.Host } {
+    a.tend_bar()
+    a.tidy()
+    tend_title_menu(mut a)
+    tend_files(mut a)
+    tend_last_tabs(mut a, false)
+    a.ask_jar()
+    tend_jar(mut a)
+    a.tend_tasks()
+}
+
 fn run(first: str) -> u8 needs { std.sys.Threads, Files, Caption, Processes, Media, Feeds, ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
     let sh = ui.Window.open(1200.0, 800.0, "Artery", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
     if !sh.is_open() { std.sys.Stdio.eprintln("artery: could not open a window"); return 2 }
@@ -262,15 +274,7 @@ fn run(first: str) -> u8 needs { std.sys.Threads, Files, Caption, Processes, Med
         if std.mem.replace(mut a.start_engine, false) { launch_again(mut a, mut link, mut child) }
         conn = tend(mut a, mut link, move conn)
         let played = a.tend_media()
-        a.tend_bar()
-        a.tidy()
-        tend_title_menu(mut a)
-        tend_files(mut a)
-        tend_last_tabs(mut a, false)
-        a.ask_jar()
-        tend_jar(mut a)
-        a.tend_tasks()
-
+        tend_rest(mut a)
         tend_clipboard(mut a, mut sh)
 
         refresh(mut a, mut sh, mut w, mut work, mut seen, played)

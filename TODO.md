@@ -24,7 +24,7 @@
   - [x] Zoom with Ctrl and + - 0, or Ctrl and the wheel. Each tab has its own
   - [x] Find in page with Ctrl+F
   - [x] Print to PDF (E) (Ctrl+P, into the Downloads folder)
-  - [ ] Staying signed in after a restart, only if the user turns it on (cookies are private data on the disk)
+  - [x] Staying signed in after a restart, only if the user turns it on (cookies are private data on the disk) (`app/signed_in.blood`: off at first, cookies encrypted by Windows for this user, only those with an end date)
   - [x] A fast installer, asked on 2026-12-31. After the next engine build, so it packs the newest version.
 - [ ] **telex.hu: four times as fast as Edge**, tried for on 2026-12-31 ("try to beat it 4x on speed"). Measure first in both, one after the other: until something shows, until loading ends, pictures per second while scrolling, processor time. Then the biggest first. Laying out and drawing only what changed is the first big step.
   - Measured on 2026-12-31, two rounds, without a window (`.work/speed.mjs`): loaded after 2.3 and 2.9 s (Edge 3.8 and 3.6), processor 16 s in the first 15 s (Edge 16 to 17). Scrolling: 5 to 6 pictures a second (Edge 39).
@@ -54,7 +54,7 @@
 - [ ] Engine: CNN takes 5.2 s of one core, Chrome's window 1.6 s. 3.8 of 6.5 s are styles computed again while scripts run, over 2 s of that because of changed attributes ("why attr | beside").
 - [ ] Window: it kept 796 MB with ten tabs when FFmpeg was there, 208 MB in an earlier run without it. Suspect: a video on GitHub's homepage.
 - [ ] Compare times the way Blood Browser does (`test/times.mjs start|small-on|small-off|big-on|big-off`), with the charger plugged in and no other Artery open: their small pages and our big ones, photos on and off, a line for the engine alone. Then the ten tabs again with the engine-only column, and the results into the README.
-- [ ] `test/telex.ps1` still ends with the cookie window open, though refusing works by hand after a few seconds.
+- [x] `test/telex.ps1` still ends with the cookie window open, though refusing works by hand after a few seconds. Done on 2026-12-31: a click before the partner list has loaded does nothing, so the test clicks again.
 - [ ] GitHub's engine build fails: the compiler there refuses 24 definitions that the local build accepts.
 - [ ] Linux: the window needs wgpu-native v29 (15 MB), font headers (1.2 MB) and an engine for Linux, all downloads: ask first. WSL Ubuntu first, then a small Debian without a Vulkan driver.
 - [x] Settings: switches for photos, audio and video. Test: `test/switches.ps1`.
@@ -66,7 +66,7 @@
 - [ ] An address typed one second after opening a tab was lost once, while YouTube played and the PC was on battery.
 - [ ] Scrolling up quickly on Wikipedia shows its side bar twice for a moment (a bar that stays in place is drawn into a strip).
 - [ ] See-through pictures over a video can't be blended with it; YouTube's channel sign is left out for that reason.
-- [ ] `test/telex.ps1` waits 25 s for the cookie window, too short on battery. Six quick clicks on telex.hu aren't measured with the newest window.
+- [x] `test/telex.ps1` waits 25 s for the cookie window, too short on battery. Six quick clicks on telex.hu aren't measured with the newest window. Done on 2026-12-31: a click in the moment when the next page has nothing on it is lost, as in Chrome; the test now asks that the next click works.
 - [ ] Try HLS video on a real page. A smaller FFmpeg, its files take 122 MB (needs a download: ask first).
 - [x] YouTube plays (`MediaSource` in the window), 2026-12-30. Test: `test/pieces.ps1`.
 - [x] Memory with 10 tabs: 4,985 MB at first, now 2,563 MB, Chrome 2,175 MB. With the six sites that are the same for both 2,007 against 1,542 MB. Hidden tabs rest (`test/rest.mjs`).
@@ -78,6 +78,6 @@
 - [x] Bookmarks (star, bar, Ctrl+D) and the settings panel: built, tested and installed on 2026-12-30.
 - [ ] Bring the window's code within the guidelines in CLAUDE.md (functions up to 30 lines, files up to 400).
 - [ ] Find out why one test window stopped responding to the scroll test on 2026-12-30 (seen once, not reproduced in 153 bursts of scrolling).
-- [ ] Later: a setting for the browser identifier (user agent) that pages see. Default: the engine's own, as now. The other choice: the one the Chrome installed on this PC sends. Asked on 2026-12-31.
-- [ ] The homepage setting: a field to type the address in, with "Use this page" beside it. Asked on 2026-12-31.
+- [x] Later: a setting for the browser identifier (user agent) that pages see. Default: the engine's own, as now. The other choice: the one the Chrome installed on this PC sends. Asked on 2026-12-31. Done on 2026-12-31.
+- [x] The homepage setting: a field to type the address in, with "Use this page" beside it. Asked on 2026-12-31. Done on 2026-12-31.
 - [ ] YouTube in the real window took 1.6 s in one round and 12.5 s in the two others (`test/windows.mjs`, recorded pages, new tab). Find out why.
