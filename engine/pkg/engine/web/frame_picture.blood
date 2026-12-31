@@ -1,0 +1,30 @@
+/// The picture of an embedded page, drawn only where it changed. Scrolling the page around it changes nothing in it.
+namespace web
+
+/// `old` is the place among the pictures of the last one.
+priv fn frame_picture(mut h: Host, area: base.Rect, old: Option<u32>) -> raster.Bitmap {
+    if h.view.styles.pool.is_empty() || h.o.print { return h.paint(area, base.TRANSPARENT) }
+    h.prepare_pictures(area)
+    let doc = h.at
+    let mine = h.paint_cache.frames.remove(doc) ?? paint.Again {}
+    if old is .Some(at) && h.pictures.items[at] is .Pixels(_) {
+        if std.mem.replace(mut h.pictures.items[at], .Pixels(nothing())) is .Pixels(b) { mine.picture = move b }
+    }
+    let outer = std.mem.replace(mut h.paint_cache.again, move mine)
+    let out = nothing()
+    for round in 0..4 {
+        paint_selection(mut h)
+        let o = screen_paint(area, h.o.scale, base.TRANSPARENT, false, h.o.lcd_text, h.o.without_still, h.o.video, h.o.bars)
+        o.again = true
+        out = paint.render_with(mut h.paint_cache, h.view.tree, h.doc, h.view.styles, mut h.db, h.pictures, o)
+        // The first to need a system font: once more, without the blank glyphs.
+        if round == 3 || !h.repaint_for_fonts() { break }
+        outer = paint.Again {}
+    }
+    let kept = std.mem.replace(mut h.paint_cache.again, move outer)
+    h.paint_cache.frames.insert(doc, move kept)
+    h.clock.mark("paint")
+    move out
+}
+
+priv fn nothing() -> raster.Bitmap { raster.Bitmap { w: 0, h: 0, px: [] } }

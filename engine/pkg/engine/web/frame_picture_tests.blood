@@ -1,0 +1,28 @@
+namespace web
+
+/// The picture made from the last one, and the same made from nothing.
+priv fn both_pictures(mut p: Page) -> (raster.Bitmap, raster.Bitmap) fails { LoadError } {
+    let quick = p.screenshot(ShotOptions {})?
+    p.host.paint_cache = paint.Cache.new()
+    (move quick, p.screenshot(ShotOptions {})?)
+}
+
+test "embedded pages drawn over their last picture look like new ones" {
+    let p = Page.open(net.Handle.offline()?, PageOptions { scripts:true })
+    defer p.close()
+    let _ = p.set_content("""
+        <!doctype html><body style='margin:0;height:3000px'><p id=t>outside</p>
+        <iframe id=a style='width:300px;height:150px;border:0;background:#eef' srcdoc="<body style='margin:4px'><h1 id=h>One</h1><div style='width:90px;height:40px;background:#08f8'></div><iframe id=b style='width:120px;height:40px' srcdoc='<b id=c>inner</b>'></iframe><div style='height:900px'></div>"></iframe>
+        """.trim_view(),"https://example.test/")
+    p.wait(.Load, 4000)?
+    let before = p.screenshot(ShotOptions {})?
+    for change in ["1", "t.textContent='moved'", "scrollTo(0,20)", "a.contentDocument.getElementById('h').textContent='Two'"
+        "a.contentDocument.getElementById('b').contentDocument.body.style.background='#fc0'", "a.contentWindow.scrollTo(0,30)", "a.style.width='240px'", "a.contentDocument.body.style.background='#cfc'"] {
+        let _ = p.evaluate(change)?
+        let (quick, fresh) = both_pictures(mut p)?
+        assert quick.w == fresh.w && quick.px == fresh.px
+        if change != "1" { assert quick.px != before.px }
+        before = p.screenshot(ShotOptions {})?
+        assert before.px == fresh.px
+    }
+}

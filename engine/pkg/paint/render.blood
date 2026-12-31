@@ -23,6 +23,8 @@ pub struct Cache {
     /// Of the other documents: scene_shelf.blood.
     priv shelf: Vec<Shelved> = []
     pub again: Again = Again {}
+    /// The same for the embedded pages, by document, without their pictures.
+    pub frames: Map<u32, Again> = Map.new()
 }
 
 pub fn Cache.new() -> Cache { Cache { glyphs: new_glyphs(), decoded: Map.new() } }

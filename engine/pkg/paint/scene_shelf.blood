@@ -19,3 +19,11 @@ fn Cache.take_from_shelf(mut c: Cache, doc: u32) {
     std.mem.swap(mut c.cached_scene, mut c.shelf[i].scene)
     let _ = try c.shelf.remove(i)
 }
+
+/// The layout of `doc` changed; the other pages are as they were.
+pub fn Cache.forget_scene_of(mut c: Cache, doc: u32) {
+    c.shelf.retain { s => s.doc != doc }
+    if c.scene_doc != doc { return }
+    c.cached_scene = .None
+    c.scene_armed = false
+}

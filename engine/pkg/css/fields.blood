@@ -8,6 +8,8 @@ pub struct Fields {
     priv values: Vec<Val> = []
     priv bits: [u64; 7] = [0; 7]
     priv slots: Vec<u8> = []
+    /// In the order of the bits, so that no slots are needed: settled.blood.
+    priv settled: bool = false
 }
 
 @inline
@@ -16,6 +18,7 @@ priv fn has_field(f: Fields, p: u16) -> bool {
 }
 
 priv fn field_slot(f: Fields, p: u16) -> u64 {
+    if f.settled { return settled_slot(f, p) }
     if !f.slots.is_empty() {
         // Only reached for a set bit. A byte is enough for nearly all
         // styles. For huge blocks (all), check the high part against keys.
@@ -57,6 +60,7 @@ priv fn write_field(mut f: Fields, p: u16, move v: Val) {
         f.values[i] = move v
         return
     }
+    unsettle(mut f)
     let i = f.keys.len()
     if i == 16 {
         f.slots = Vec.zeroed_u8(N_LONG.to_u64())

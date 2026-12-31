@@ -352,16 +352,8 @@ priv fn sync_phases(mut c: Cdp, mut p: web.Page) {
         if c.frames[i].worker != 0 { continue }
         if !c.frames[i].live { continue }
         let f = i.to_u32()
-        p.host.enter(c.frames[i].doc)
-        let phase = p.host.view.phase
-        let stopped = p.host.view.stopped
-        let url = p.host.doc.url.clone()
         let on = p.host.o.scripts
-        let opens = p.host.view.scripts.opens
-        let moves = p.host.view.scripts.moves
-        let bare = p.host.view.scripts.realm == web.NO_SLOT
-        let dom_ready = if on { p.host.view.scripts.dom_ready } else { phase is .Interactive | .Complete }
-        let loaded = if on { p.host.view.scripts.loaded } else { phase is .Complete }
+        let web.Glance { phase, stopped, url, opens, moves, bare, dom_ready, loaded } = p.host.glance(c.frames[i].doc)
         p.host.enter(p.top)
         let past = phase is .Loading | .Interactive | .Complete | .Failed
         // Scripts for every new document run in those without scripts of their own, too.

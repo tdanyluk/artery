@@ -1,0 +1,51 @@
+/// Looking at a document of the page without entering it, which moves two large records each time. The turns of the main
+/// loop and every picture ask about all of them.
+namespace web
+
+/// How far a document is.
+pub struct Glance {
+    pub phase: Phase
+    pub stopped: bool
+    pub url: str
+    pub opens: u32
+    pub moves: u32
+    /// It has no scripts of its own.
+    pub bare: bool
+    pub dom_ready: bool
+    pub loaded: bool
+}
+
+pub fn Host.glance(h: Host, ix: u32) -> Glance {
+    if ix == h.at { glance_at(h.doc, h.view, h.o.scripts) } else { glance_at(h.parked[ix].doc, h.parked[ix].view, h.o.scripts) }
+}
+
+priv fn glance_at(d: dom.Document, v: View, scripts: bool) -> Glance {
+    Glance {
+        phase: v.phase, stopped: v.stopped, url: d.url.clone(), opens: v.scripts.opens, moves: v.scripts.moves, bare: v.scripts.realm == NO_SLOT
+        dom_ready: if scripts { v.scripts.dom_ready } else { v.phase is .Interactive | .Complete }
+        loaded: if scripts { v.scripts.loaded } else { v.phase is .Complete }
+    }
+}
+
+/// Nothing of it runs or ever will, as it is now.
+fn Host.at_rest(h: Host, ix: u32) -> bool {
+    if ix == h.at { rests(h.view) } else { rests(h.parked[ix].view) }
+}
+
+priv fn rests(v: View) -> bool { v.retired || v.phase is .Failed | .Requested | .Empty }
+
+/// What tells whether a new picture of the page can differ from the last.
+pub fn Host.mark_documents(h: Host, mut to: std.bytes.Bytes) {
+    for ix in 0u32..h.documents() {
+        if ix == h.at { mark_document(h.doc, h.view, mut to) } else { mark_document(h.parked[ix].doc, h.parked[ix].view, mut to) }
+        if !h.cssom.anims.is_empty() { to.push_u64_le(std.perf.now_ns()) }
+    }
+}
+
+priv fn mark_document(d: dom.Document, v: View, mut to: std.bytes.Bytes) {
+    if v.retired { return }
+    to.push_u64_le(d.version)
+    to.push_u32_le(v.style_pass.to_u32())
+    for n in [v.scroll.x, v.scroll.y, v.size.w, v.size.h] { to.push_u32_le(n.to_bits()) }
+    to.push_u32_le(v.images.len().to_u32())
+}

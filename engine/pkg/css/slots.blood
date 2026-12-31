@@ -59,6 +59,7 @@ priv fn reuse_slots(mut e:Engine, mut st:Styles) {
     st.asked_for.clear()
     // Its keys may tell of parents whose numbers now go to others.
     st.made.clear()
+    st.empty_free()
     let unused = st.free.len()
     set_enough(mut st,live.len() - unused)
     e.epoch += 1
@@ -69,8 +70,7 @@ priv fn reuse_slots(mut e:Engine, mut st:Styles) {
 priv fn next_slot(st:Styles) -> u32 { if st.free.is_empty() { st.pool.len().to_u32() } else { st.free[st.free.len() - 1] } }
 priv fn keep_style(mut st:Styles, move b:ComputedStyle, move data:Resolved) -> u32 {
     let data = move data
-    fitted(mut data.props.keys)
-    fitted(mut data.props.values)
+    settle(mut data.props)
     if st.free.try_pop() is .Some(id) {
         st.pool[id] = move b
         st.resolved[id] = move data

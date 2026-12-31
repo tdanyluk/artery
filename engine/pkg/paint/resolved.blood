@@ -205,12 +205,7 @@ priv fn layers(st: css.Styles, ix: u32, mask: bool, current: base.Color) -> Vec<
 priv fn lower_paint(st: css.Styles, ix: u32) -> Option<css.ComputedStyle> {
     if ix >= st.resolved.len() || ix >= st.pool.len() { return .None }
     let auto_outline = resolved(st,ix,css.prop.OUTLINE_STYLE) is .Some(css.Val.Kw(css.kw.AUTO))
-    let needed = auto_outline
-    for key in st.resolved[ix].props.keys_view() {
-        if key is css.prop.TRANSFORM | css.prop.TRANSLATE | css.prop.SCALE | css.prop.ROTATE | css.prop.FILTER
-            | css.prop.BACKGROUND_IMAGE | css.prop.MASK_IMAGE | css.prop.BOX_SHADOW | css.prop.MIX_BLEND_MODE | css.prop.BACKDROP_FILTER { needed = true; break }
-    }
-    if !needed { return .None }
+    if !auto_outline && !shows_more(st, ix) { return .None }
     let s = st.pool[ix].clone()
     let c = st.texts[s.text].color
     if auto_outline {
