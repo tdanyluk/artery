@@ -709,6 +709,7 @@ priv fn front_says(mut c: Cdp, mut p: web.Page, session: u32, v: std.json.Value)
             c.config.browser_insecure = j_bool(v, "ignore", false)
             p.host.io.send(.IgnoreCertificateErrors(c.config.insecure || c.config.browser_insecure || c.target_insecure))
         }
+        "blocking" => p.host.io.blocking.set(j_bool(v, "on", false), names_in(j_at(v, "except")), "")
         "cancelDownload" => cancel_download(mut c, mut p, j_str(v, "guid"))
         "took" => download_took(mut c, mut p, j_str(v, "guid"), j_num(v, "bytes", 0.0))
         "attach" => {

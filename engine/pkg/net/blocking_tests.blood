@@ -1,0 +1,49 @@
+namespace net
+
+priv const BLOCK_LIST: str = "! a list\n== hosts\nads.test doubleclick.net zoo.test\n== rules\nb 511 0 banner - /banner/*/img^\nb 1 1 track - ||cdn.test/track.\nb 511 0 promo shop.test|~my.shop.test /promo/\na 2 0 - - ||ads.test/logo*.png|\nb 511 0 - news.* -ad-\n== plain\nplain.test\n== hide\n.ad-box\n#top-ad\n== sites\nnews.test,~old.news.test\t.sponsor\n@shop.test\t#top-ad\n== end\n"
+
+priv fn blocking() -> Blocking {
+    let b = Blocking {}
+    b.set(true, ["friend.test"], BLOCK_LIST)
+    b
+}
+
+priv fn refused(mut b: Blocking, url: str, page: str, dest: Dest = .Script) -> bool { b.refuses(Request { url: own(url), dest }, page) }
+
+test "a server on the list and those below it give nothing, except to their own pages" {
+    let b = blocking()
+    for url in ["https://ads.test/a.js", "https://x.y.ads.test:8443/a.js", "https://u:p@ADS.test/a", "wss://zoo.test/a", "http://securepubads.g.doubleclick.net/tag"] { assert refused(mut b, url, "https://news.test/") }
+    for url in ["https://bads.test/a.js", "https://ads.test.org/a.js", "https://a.test/?u=https://ads.test/", "data:text/plain,ads.test", "https://double.net/"] { assert !refused(mut b, url, "https://page.test/") }
+    assert !refused(mut b, "https://ads.test/a.js", "https://www.ads.test/") && !refused(mut b, "https://ads.test/", "https://news.test/", .Document)
+    assert refused(mut b, "https://ads.test/", "https://news.test/", .Frame)
+}
+
+test "patterns, kinds, parties and sites of a rule all count" {
+    let b = blocking()
+    let page = "https://page.test/a"
+    assert refused(mut b, "https://a.test/banner/12/img?x", page) && refused(mut b, "https://a.test/banner/12/img", page)
+    assert !refused(mut b, "https://a.test/banner/12/images", page) && !refused(mut b, "https://a.test/banners/12/img", page)
+    assert refused(mut b, "https://x.cdn.test/track.js", page) && !refused(mut b, "https://x.cdn.test/track.js", page, .Image)
+    assert !refused(mut b, "https://x.cdn.test/track.js", "https://cdn.test/")
+    assert refused(mut b, "https://a.test/promo/1", "https://www.shop.test/") && !refused(mut b, "https://a.test/promo/1", "https://my.shop.test/") && !refused(mut b, "https://a.test/promo/1", page)
+    assert refused(mut b, "https://a.test/x-ad-1", "https://www.news.co.uk/") && !refused(mut b, "https://a.test/x-ad-1", "https://news.my.co.uk/")
+    // What is allowed after all.
+    assert !refused(mut b, "https://ads.test/logo-2.png", page, .Image) && refused(mut b, "https://ads.test/logo-2.png?a", page, .Image)
+}
+
+test "nothing is blocked on a site with an exception, or when it is switched off" {
+    let b = blocking()
+    assert !refused(mut b, "https://ads.test/a.js", "https://www.friend.test/") && refused(mut b, "https://ads.test/a.js", "https://notfriend.test/")
+    b.set(false, [], "")
+    assert !refused(mut b, "https://ads.test/a.js", "https://news.test/")
+    b.set(true, [], "")
+    assert refused(mut b, "https://ads.test/a.js", "https://friend.test/") && b.edition == 3
+}
+
+test "a page hides what is for every page and what is for its site" {
+    let b = blocking()
+    let end = "{display:none!important}"
+    assert b.styles("page.test") == ".ad-box$end\n#top-ad$end"
+    assert b.styles("www.news.test") == ".sponsor$end\n.ad-box$end\n#top-ad$end" && !b.styles("old.news.test").contains("sponsor")
+    assert b.styles("shop.test") == ".ad-box$end" && b.styles("plain.test") == ""
+}

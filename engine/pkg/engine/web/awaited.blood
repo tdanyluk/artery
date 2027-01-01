@@ -4,7 +4,7 @@ namespace web
 /// Images that load, or that nothing has asked for yet: they aren't broken.
 priv fn note_awaited(mut h: Host) {
     let awaited: Set<u32> = Set.new()
-    h.view.images.for_each { node, use => if h.images[use.ix].state is .Loading { let _ = awaited.insert(node) } }
+    h.view.images.for_each { node, use => if h.images[use.ix].state is .Loading || h.adverts.pictures.contains(use.ix) { let _ = awaited.insert(node) } }
     for n in h.view.lazy { let _ = awaited.insert(n.ix) }
     for x in h.view.undecided { let _ = awaited.insert(x.0.ix) }
     h.pictures.awaited = move awaited

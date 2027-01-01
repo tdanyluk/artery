@@ -333,6 +333,8 @@ pub struct View {
     pub ready_images: Set<u32> = Set.new()
     /// Ours: how many pictures will never come. Until then their places are empty.
     pub failed_images: u32 = 0
+    /// Ours: for which settings and which address adverts were hidden last.
+    pub advert_styles: (u32, str) = (0, "")
     /// Nearby, off-screen lazy images count for network idle, not load.
     pub passive_images: Set<u32> = Set.new()
     /// Scroll position of the viewport.
@@ -510,6 +512,8 @@ pub linear struct Host {
     pub font: FontState
     /// Events that came while something waited for others: handled first.
     pub backlog: Vec<net.Event>
+    /// Ours: adverts.blood.
+    pub adverts: Adverts = Adverts {}
     pub bound: Vec<BoundEvent>
     /// Things a person debugging the page would want to know: failed loads, script errors.
     pub notes: Vec<str>

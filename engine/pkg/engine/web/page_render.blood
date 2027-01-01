@@ -29,6 +29,7 @@ priv fn detached_changes(d: dom.Document) -> bool {
 /// Bring `h.view.styles` up to date.
 pub fn Host.ensure_style(mut h: Host) {
     hold_place(mut h)
+    hide_adverts(mut h)
     if h.view.styles.version != h.doc.version { sync_owners(mut h) }
     if h.o.reader { h.view.css.reader = true }
     if h.view.css.reader && !h.view.css.inline_vars && h.view.styles.version != h.doc.version && css.inline_vars(h.doc) {

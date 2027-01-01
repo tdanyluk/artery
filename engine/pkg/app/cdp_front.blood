@@ -162,6 +162,10 @@ priv struct CdpPageConfig {
     files: bool = true
     /// Ours: client_files.blood.
     client_files: bool = false
+    /// Ours: blood_blocking.blood.
+    block_list: str = ""
+    block_on: bool = false
+    block_except: Vec<str> = []
     cache_dir: str = ""
     private_networks: bool = true
     allow_origins: Vec<str> = []
