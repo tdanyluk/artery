@@ -37,7 +37,9 @@ Rules for this work, from the user:
   - [x] Picture memory: 64 blocks for each page process instead of 8.
   - [x] Linux with AWS-LC, 2027-01-01.
   - [x] All tests on Windows and Linux, 2027-01-01.
-  - [ ] Times, memory and films again; README numbers and charts are still those of 2026-12-30 and 31.
+  - [x] Times and memory again, 2027-01-01: ten tabs 2,924 MB (3,634 before).
+  - [ ] Big pages with scripts are about 15 % slower than on 2026-12-30: 2.8 a second (3.3), 98 s of processor (88), CNN 6.7 s (6.0), while Chrome stayed the same. Find the change that did it.
+  - [ ] The charts and the film in the README are still the old ones.
 - [ ] **Batch 4.**
   - [x] A painter thread in the player makes each video's picture ready; the window only takes it. `app/media_draw.c`; 2027-01-01.
   - [x] FFmpeg in a process of its own with few rights, on Windows an AppContainer: `app/media_box_win.c`, `app/media_link.c`, `test/media_process.ps1`; 2027-01-01. On Linux too, tried on 2027-01-01.

@@ -50,6 +50,8 @@ All results with charts: [docs/artery-vs-chrome.pdf](docs/artery-vs-chrome.pdf),
 
 So the engine is far ahead on small pages and with scripts off, and level on big pages with scripts when many load at once. In daily use with large sites, Chrome is quicker and takes less memory. Of 900 loads of big pages with scripts 43 failed; in two smaller checks all failures were ours. The ten tabs were measured once each; Reddit asked Chrome to prove it's human and eBay gave Artery an error page.
 
+Measured again on 2027-01-01, after the drawing thread, the cache on disk and the video process came (Chrome in brackets, where it was measured too): start 141 ms (1,289), small pages 545 a second (16), big pages with scripts 2.8 a second (3.4), 10 tabs at rest 2,924 MB. So the ten tabs take a fifth less than before, and big pages with scripts load about 15 % slower.
+
 To repeat it: `test\times.mjs` (engine only), `test\windows.mjs` (real windows), `test\tenpages.ps1` (ten tabs), then `python test\report.py out.pdf`.
 
 A tab that isn't on screen rests: its timers run once a second, its animation stops, and it gives memory back, unless it plays something.
