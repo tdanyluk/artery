@@ -673,6 +673,7 @@ priv fn paint_frames(mut h: Host, clip: base.Rect) {
             continue
         }
         let map = if sad { failure_picture(area.w, area.h, h.o.scale) } else { frame_picture(mut h, area, old) }
+        let holes = frame_holes(mut h)
         h.enter(me)
         if h.view.frame_pictures.lookup(todo[i].0) is .Some(at) {
             h.pictures.items[at] = .Pixels(move map)
@@ -681,6 +682,7 @@ priv fn paint_frames(mut h: Host, clip: base.Rect) {
             h.pictures.items.push(.Pixels(move map))
             h.view.frame_pictures.insert(todo[i].0, at)
         }
+        keep_holes(mut h, todo[i].0, move holes)
     }
 }
 

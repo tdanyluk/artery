@@ -37,6 +37,8 @@ pub struct Images {
     /// Current editor values for the document being painted. An empty
     /// string is a real edit, not permission to fall back to the markup.
     pub editors: Map<u32,str> = Map.new()
+    /// Ours: the holes in pictures of frames, by place in `items`, as parts of the picture: video.blood.
+    pub holes: Map<u32, Vec<base.Rect>> = Map.new()
     pub items: Vec<Picture>
 }
 

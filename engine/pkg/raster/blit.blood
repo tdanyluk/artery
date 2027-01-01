@@ -383,7 +383,7 @@ priv fn blend8(mode: Blend, s: Px8, d: Px8) -> Px8 {
         .SrcAtop => mix8(s, d, d.a, is)
         .DstOver => mix8(s, d, id, one)
         .DstIn => mix8(s, d, zero, s.a)
-        .DstOut => mix8(s, d, zero, is)
+        .DstOut | .Hole => mix8(s, d, zero, is)
         .DstAtop => mix8(s, d, id, s.a)
         .Xor => mix8(s, d, id, is)
         .Copy => s

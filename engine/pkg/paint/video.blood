@@ -29,3 +29,62 @@ pub fn shows_through(black: raster.Bitmap, white: raster.Bitmap, x: u32, y: u32)
     }
     if free { .None } else { .Some(move out) }
 }
+
+/// What `Options.video` says to cut a hole instead: the picture is see-through where a video shows, with what lies over it
+/// drawn as usual, and the client puts the video below.
+pub const HOLE: base.Color = base.TRANSPARENT
+
+/// The number a client gave a video it plays, and the size of its picture: the mark's value, `"7 1280 720"`. Zeros for
+/// what isn't there.
+pub fn played(d: dom.Document, n: base.NodeId) -> (u32, f32, f32) {
+    let .Some(mark) = d.atoms.find(PLAYED) else { return (0, 0.0, 0.0) }
+    let text = if d.attr(n, mark) is .Some(t) { base.own(t) } else { "" }
+    let out: [u32; 3] = [0; 3]
+    let i: u64 = 0
+    for part in text.split(" ") {
+        if i < 3 { out[i] = std.num.parse_u32(part) ?? 0 }
+        i += 1
+    }
+    if out[1] > 65536 || out[2] > 65536 { return (out[0], 0.0, 0.0) }
+    (out[0], out[1].to_f32(), out[2].to_f32())
+}
+
+/// Where the picture of a played video goes in its content box `area`, by `object-fit` and `object-position`. All of the
+/// box when the client didn't say how large the picture is.
+pub fn video_box(st: css.Styles, s: css.ComputedStyle, d: dom.Document, n: base.NodeId, area: base.Rect) -> base.Rect {
+    let (_, w, h) = played(d, n)
+    if w <= 0.0 || h <= 0.0 { return area }
+    fit_object(st, s, area, layout.Replaced { w, h, ratio: w / h })
+}
+
+/// The place of a played video in its content box `area`: a hole or one colour.
+priv fn paint_played(mut p: Painter, v: View, b: u32, n: base.NodeId, area: base.Rect, c: base.Color) {
+    if c.a != 0 { p.c.fill_rect(area, c); return }
+    let s = style(v, b)
+    let whole = border_box(v, b)
+    let shape = shrink(radii(v.css, s, whole, snap(whole, v.scale)), edges_add(snapped_border(v, b), v.tree.boxes[b].padding))
+    shape.r = snap(area, v.scale)
+    save(mut p)
+    clip_box(mut p, shape)
+    cut_hole(mut p, snap(video_box(v.css, s, v.doc, n, area), v.scale))
+    restore(mut p)
+}
+
+priv fn cut_hole(mut p: Painter, r: base.Rect) {
+    if r.is_empty() { return }
+    p.c.fill(path(plain(r)), .NonZero, .Solid(base.BLACK), .Hole)
+}
+
+/// The holes in the picture of a frame go through the page below it too. `dst` is where that picture is drawn. Whole
+/// pixels: of one that is cut only partly, the picture has the rest.
+priv fn paint_frame_holes(mut p: Painter, v: View, ix: u32, dst: base.Rect) {
+    if v.video != .Some(HOLE) { return }
+    let holes = v.images.holes.lookup(ix) ?? return
+    let back = invert(p.m) ?? return
+    for h in holes {
+        let r = map_rect(p.m, rect(dst.x + h.x * dst.w, dst.y + h.y * dst.h, h.w * dst.w, h.h * dst.h))
+        let x = std.f32.floor(r.x + 0.01)
+        let y = std.f32.floor(r.y + 0.01)
+        cut_hole(mut p, map_rect(back, rect(x, y, std.f32.ceil(r.right() - 0.01) - x, std.f32.ceil(r.bottom() - 0.01) - y)))
+    }
+}

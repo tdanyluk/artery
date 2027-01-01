@@ -35,6 +35,8 @@ pub struct Canvas {
     priv line: Vec<u8>
     /// Writing down what is drawn instead of drawing: notes.blood.
     notes: Notes = Notes {}
+    /// Of the groups in progress: hole.blood.
+    holes: Vec<Hole> = []
 }
 
 @derive(Copy)
@@ -325,6 +327,7 @@ fn Canvas.afford(mut c: Canvas, w: u32, h: u32, each: u64) -> bool {
 
 pub fn Canvas.fill(mut c: Canvas, p: Path, rule: FillRule, s: Source, blend: Blend) {
     if c.notes.on { c.note_fill(p, rule, s, blend); return }
+    if blend is .Hole { c.cut(p, rule); return }
     let ink = Ink { sh: shader(s, c.m), tex: Texture {}, alpha: 255, blend }
     c.fill_ink(p, c.m, rule, ink, no_image())
 }
@@ -629,6 +632,7 @@ pub fn Canvas.pop_tinted_layer(mut c: Canvas, tint: Option<[f32;4]>) {
     let .Some(l) = c.layers.try_pop() else { return }
     while c.states.len() > l.states { c.pop_state() }
     c.pop_state()
+    let hole = c.take_hole()
     let Layer { bm, half, ox, oy, drawn, alpha, blend, filters, .. } = move l
     c.half = move half
     let used = c.drawn
@@ -687,6 +691,8 @@ pub fn Canvas.pop_tinted_layer(mut c: Canvas, tint: Option<[f32;4]>) {
         tex: Texture { x0: 0, y0: 0, x1: top.w.to_i32(), y1: top.h.to_i32(), clamp: false }
         alpha, blend, tint
     }
-    c.box_ink(Box { x0: part.x0.to_f32(), y0: part.y0.to_f32(), x1: part.x1.to_f32(), y1: part.y1.to_f32() }, ink, top)
+    let b = Box { x0: part.x0.to_f32(), y0: part.y0.to_f32(), x1: part.x1.to_f32(), y1: part.y1.to_f32() }
+    c.open_hole(hole, b, ink, top)
+    c.box_ink(b, ink, top)
     if plain { c.reuse(move top, used, tx, ty) }
 }

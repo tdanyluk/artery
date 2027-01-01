@@ -1,0 +1,43 @@
+/// Ours: videos that a client plays itself and shows below the page's pictures.
+///
+/// The client's script marks an element it has a picture for with the attribute `blood-played="NUMBER WIDTH HEIGHT"`: a
+/// number of its own and the size of the video's picture. Until then the engine shows the poster.
+///
+/// `Page.startScreencast {hole: true}`: the place of each marked video is cut out of the pictures down to fully
+/// see-through (RGBA 0,0,0,0), and what lies over it is drawn as usual, so a client puts the video below the picture and
+/// has nothing else to do. Shared pictures are premultiplied; PNG ones are not; JPEG has no such pixels and is refused.
+/// The event's metadata has, in place of `video` and `open`:
+///   `videos`: a list of `{element, node, frameId, box, shown}` for every marked video of the page and its frames, also
+///   those the picture doesn't show, 64 at most. `element` is the client's number (0: none), which only counts together
+///   with `frameId`, as each frame has its own script; `node` is the `backendNodeId`. `box`: `[x, y, width, height]` of the
+///   video's whole picture, by `object-fit` and `object-position`, in pixels from the corner of this picture, with
+///   fractions and possibly outside of it. `shown`: the part of it that the boxes around the video let through.
+/// A page can set the mark too, so `box` may be anything. Only the holes say where a video is seen.
+///
+/// `Page.captureScreenshot {shared: true}` cuts the same holes while such a screencast runs, or when asked with
+/// `hole: true`, and then has `videos` in its answer, in pixels of its own picture.
+///
+/// A video in a box turned in space (`perspective`) is no hole: the page shows there.
+namespace app
+
+priv fn casts_hole(c: Cdp) -> bool { c.casts.any { x => x.hole } }
+
+/// `clip` is the part of the page that a picture at `p`'s scale shows.
+priv fn hole_list(c: Cdp, mut p: web.Page, clip: base.Rect) -> str {
+    let k = p.host.o.scale
+    let dx = p.host.view.scroll.x - clip.x
+    let dy = p.host.view.scroll.y - clip.y
+    let out: Vec<str> = []
+    for v in p.host.played_videos() {
+        let box = pixels_json(v.place.offset(dx, dy), k)
+        let shown = pixels_json(v.shown.offset(dx, dy), k)
+        out.push("{\"element\":${v.number},\"node\":${node_number(v.doc, v.node)},\"frameId\":\"${c.frames[c.frame_of_doc(v.doc)].id}\",\"box\":$box,\"shown\":$shown}")
+    }
+    "\"videos\":[${std.text.join(out, ",")}]"
+}
+
+priv fn pixels_json(r: base.Rect, k: f32) -> str {
+    let out: Vec<str> = []
+    for v in [r.x, r.y, r.w, r.h] { out.push(num(((v * k).to_f64() * 64.0).round() / 64.0)) }
+    "[${std.text.join(out, ",")}]"
+}

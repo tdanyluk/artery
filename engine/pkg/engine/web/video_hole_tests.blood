@@ -1,0 +1,39 @@
+namespace web
+
+priv fn see_through(b: raster.Bitmap, x: u32, y: u32) -> bool { b.px[(y.to_u64() * b.w.to_u64() + x.to_u64()) * 4 + 3] == 0 }
+
+test "videos in the page and in frames are holes, and the list says where" {
+    let p = Page.open(net.Handle.offline()?, PageOptions { scripts: true })
+    defer p.close()
+    let _ = p.set_content("""
+        <!doctype html><style>body{margin:0;height:3000px;background:#fff}video{display:block;object-fit:fill}</style>
+        <video id=v blood-played="3 64 36" style="position:absolute;left:10px;top:20px;width:160px;height:90px"></video>
+        <div style="position:absolute;left:10px;top:20px;width:40px;height:40px;background:#f00"></div>
+        <div style="position:absolute;left:400px;top:0;width:100px;height:50px;overflow:hidden"><video blood-played="4" style="width:200px;height:200px"></video></div>
+        <iframe style="position:absolute;left:200px;top:200px;width:300px;height:200px;border:0" srcdoc="<body style='margin:0;background:#00f'><video blood-played='5 30 20' style='display:block;margin:20px;width:150px;height:100px'></video>"></iframe>
+        <video blood-played="6" style="position:absolute;left:0;top:2000px;width:50px;height:50px"></video>
+        """.trim_view(), "https://example.test/")
+    p.wait(.Load, 4000)?
+    let plain = p.screenshot(ShotOptions {})?
+    assert !see_through(plain, 100, 60) && !see_through(plain, 250, 250)
+    p.host.o.video = .Some(paint.HOLE)
+    let b = p.screenshot(ShotOptions {})?
+    assert see_through(b, 100, 60) && !see_through(b, 30, 40) && !see_through(b, 180, 60)
+    assert see_through(b, 450, 25) && !see_through(b, 450, 60)
+    assert see_through(b, 250, 250) && see_through(b, 220, 220) && !see_through(b, 210, 210) && !see_through(b, 371, 250)
+    let list = p.host.played_videos()
+    assert list.len() == 4
+    let numbers: Vec<u32> = []
+    for v in list {
+        numbers.push(v.number)
+        if v.number == 3 { assert v.place == base.Rect { x: 10.0, y: 20.0, w: 160.0, h: 90.0 } }
+        if v.number == 4 { assert v.shown == base.Rect { x: 400.0, y: 0.0, w: 100.0, h: 50.0 } && v.place.w == 200.0 }
+        if v.number == 5 { assert v.place == base.Rect { x: 220.0, y: 220.0, w: 150.0, h: 100.0 } && v.doc != 0 }
+    }
+    numbers.sort()
+    assert numbers == [3, 4, 5, 6]
+    // Drawn over the last picture, a hole that moved is where it is now.
+    let _ = p.evaluate("v.style.left='200px';scrollTo(0,10)")?
+    let (quick, fresh) = both_pictures(mut p)?
+    assert quick.px == fresh.px && see_through(fresh, 340, 50) && !see_through(fresh, 100, 50)
+}

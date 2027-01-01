@@ -1,0 +1,54 @@
+/// Ours: cutting a hole through a page's picture, down to what a client shows below it (a video). Filling with
+/// `Blend.Hole` makes the pixels see-through, also those below the groups in progress: what is under a group would show
+/// in the hole otherwise. Each group keeps the shape of its own holes until it's put on what is below it, with its
+/// opacity, its clip and its mask.
+namespace raster
+
+/// The holes of the group number `depth`, black where they are. `ox`, `oy`: the device position of its corner.
+struct Hole { depth: u64, ox: i32, oy: i32, bm: Bitmap }
+
+fn Canvas.cut(mut c: Canvas, p: Path, rule: FillRule) {
+    let ink = Ink { sh: shader(.Solid(base.BLACK), c.m), tex: Texture {}, alpha: 255, blend: .DstOut }
+    c.fill_ink(p, c.m, rule, ink, no_image())
+    let shape = Ink { sh: shader(.Solid(base.BLACK), c.m), tex: Texture {}, alpha: 255, blend: .SrcOver }
+    c.in_holes(true, { mut c => c.fill_ink(p, c.m, rule, shape, no_image()) })
+}
+
+/// Draw on the holes of the innermost group in place of its picture. `make`: also when it has none yet.
+priv fn Canvas.in_holes(mut c: Canvas, make: bool, draw: (mut Canvas) -> ()) {
+    let depth = c.layers.len()
+    if depth == 0 || !c.half.is_empty() || c.bm.w == 0 { return }
+    if c.holes.is_empty() || c.holes[c.holes.len() - 1].depth != depth {
+        if !make { return }
+        c.holes.push(Hole { depth, ox: c.ox, oy: c.oy, bm: Bitmap.new(c.bm.w, c.bm.h) })
+    }
+    let at = c.holes.len() - 1
+    let picture = std.mem.replace(mut c.bm, std.mem.replace(mut c.holes[at].bm, no_image()))
+    draw(mut c)
+    c.holes[at].bm = std.mem.replace(mut c.bm, move picture)
+}
+
+/// The holes of the group that has just ended.
+fn Canvas.take_hole(mut c: Canvas) -> Option<Hole> {
+    let n = c.holes.len()
+    if n == 0 || c.holes[n - 1].depth <= c.layers.len() { return .None }
+    c.holes.try_pop()
+}
+
+/// Before a group `top` goes into the box `b` of what is below it: its holes go through that too. A group that masks
+/// the one below it masks that one's holes.
+fn Canvas.open_hole(mut c: Canvas, hole: Option<Hole>, b: Box, ink: Ink, top: Bitmap) {
+    if hole is .Some(h) {
+        let all = Box { x0: h.ox.to_f32(), y0: h.oy.to_f32(), x1: h.ox.to_f32() + h.bm.w.to_f32(), y1: h.oy.to_f32() + h.bm.h.to_f32() }
+        c.box_ink(all, h.ink(ink.alpha, .DstOut), h.bm)
+        c.in_holes(true, { mut c => c.box_ink(all, h.ink(ink.alpha, .SrcOver), h.bm) })
+    }
+    if ink.blend is .DstIn { c.in_holes(false, { mut c => c.box_ink(b, ink, top) }) }
+}
+
+priv fn Hole.ink(h: Hole, alpha: u32, blend: Blend) -> Ink {
+    Ink {
+        sh: Shader { kind: .Image, inv: base.Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0 - h.ox.to_f32(), f: 0.0 - h.oy.to_f32() } }
+        tex: Texture { x0: 0, y0: 0, x1: h.bm.w.to_i32(), y1: h.bm.h.to_i32(), clamp: false }, alpha, blend
+    }
+}

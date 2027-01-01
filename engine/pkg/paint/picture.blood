@@ -114,7 +114,7 @@ priv fn paint_replaced(mut p: Painter, mut db: fonts.FontDb, v: View, b: u32) {
         }
         return
     }
-    if v.video is .Some(c) { if plays(v.doc, n) { p.c.fill_rect(area, c); return } }
+    if v.video is .Some(c) { if plays(v.doc, n) { paint_played(mut p, v, b, n, area, c); return } }
     if v.images.by_node.get_view(n.ix) is .Some(i) {
         let ix = i.to_owned()
         if ix < v.images.items.len() && !(v.images.items[ix] is .Broken) {
@@ -146,6 +146,7 @@ priv fn paint_object(mut p: Painter, mut db: fonts.FontDb, v: View, b: u32, area
     let over = dst.x < show.x || dst.y < show.y || dst.right() > show.right() || dst.bottom() > show.bottom()
     let clip = is_round(shape) || over
     if clip { save(mut p); clip_box(mut p, shape) }
+    paint_frame_holes(mut p, v, ix, dst)
     // Resolve SVG preserveAspectRatio in the unsnapped object viewport,
     // then fit that picture to the device rectangle just like a bitmap.
     // Fitting the viewBox directly to rounded edges can add letterboxing.
