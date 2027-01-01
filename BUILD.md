@@ -9,6 +9,16 @@
 
 Measured on 2026-12-30 on this PC (16 GB RAM, 8 cores), with other programs open. **Plug the laptop in:** a big change to the script engine took 49 minutes on battery, with tests running beside it (24.2 GB, 119 pauses of 168 s in all).
 
+## From a fresh download
+
+On Windows `build.bat` does everything, and `run.bat` starts the result. It needs Git and Visual Studio 2022's C++ tools ("Desktop development with C++", free of charge).
+
+1. `get-tools.ps1` fetches the compilers, AWS-LC and FFmpeg into `.tools` and `.work`: about 510 MB, each file checked against its SHA-256. Only once.
+2. The engine is built when there is none yet, or when its sources changed since the last good build.
+3. `build.cmd` builds the window into `dist`, with everybody's licences in `dist\licenses`.
+
+FFmpeg's makers delete builds of a single day after a while. Without it the window still works, but plays no video and sound.
+
 ## The rule
 
 1. **Always run `build-engine.cmd`.** It has all the fast settings in it and shows the progress.

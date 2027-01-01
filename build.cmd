@@ -12,6 +12,17 @@ cmd /c .tools\env.cmd 28 editbin /nologo /subsystem:windows dist\Artery.exe || e
 if not exist dist\engine mkdir dist\engine
 copy /y engine\out\blood-browser.exe dist\engine\ >nul || exit /b 1
 copy /y engine\LICENSE dist\engine\ >nul
+copy /y engine\pkg\awstls\vendor\windows-x64\licenses\* dist\engine\ >nul || exit /b 1
+rem Everybody's notices have to go with the program. linux\appimage.sh packs the same ones.
+if not exist dist\licenses mkdir dist\licenses
+copy /y LICENSE dist\licenses\Artery.txt >nul || exit /b 1
+copy /y engine\THIRD-PARTY.md dist\licenses\engine.md >nul || exit /b 1
+copy /y engine\UNICODE-LICENSE.txt dist\licenses\Unicode.txt >nul || exit /b 1
+copy /y engine\packaging\blood-notices.md dist\licenses\engine-blood.md >nul || exit /b 1
+copy /y engine\pkg\webcrypto\LICENSE dist\licenses\engine-webcrypto.txt >nul || exit /b 1
+copy /y engine\pkg\avif\NOTICE dist\licenses\engine-avif.txt >nul || exit /b 1
+copy /y engine\pkg\fonts\OFL.txt dist\licenses\engine-font.txt >nul || exit /b 1
+copy /y .tools\b28\THIRD-PARTY-NOTICES.md dist\licenses\window-blood.md >nul || exit /b 1
 copy /y adverts\list.txt dist\engine\adverts.txt >nul || exit /b 1
 if not exist dist\reader mkdir dist\reader
 copy /y reader\* dist\reader\ >nul || exit /b 1

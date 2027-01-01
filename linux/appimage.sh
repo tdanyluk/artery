@@ -10,6 +10,17 @@ install -m644 $app/ffmpeg/* $dir/app/ffmpeg/
 install -m644 $root/reader/* $dir/app/reader/
 install -m644 $root/adverts/list.txt $dir/app/engine/adverts.txt
 install -m644 $root/engine/LICENSE $dir/app/engine/LICENSE
+# Everybody's notices have to go with the program. build.cmd copies the same ones.
+mkdir -p $dir/app/licenses
+install -m644 $root/engine/pkg/awstls/vendor/linux-x64/licenses/* $dir/app/engine/
+install -m644 $root/LICENSE $dir/app/licenses/Artery.txt
+install -m644 $root/engine/THIRD-PARTY.md $dir/app/licenses/engine.md
+install -m644 $root/engine/UNICODE-LICENSE.txt $dir/app/licenses/Unicode.txt
+install -m644 $root/engine/packaging/blood-notices.md $dir/app/licenses/engine-blood.md
+install -m644 $root/engine/pkg/webcrypto/LICENSE $dir/app/licenses/engine-webcrypto.txt
+install -m644 $root/engine/pkg/avif/NOTICE $dir/app/licenses/engine-avif.txt
+install -m644 $root/engine/pkg/fonts/OFL.txt $dir/app/licenses/engine-font.txt
+install -m644 $root/.tools/b28/THIRD-PARTY-NOTICES.md $dir/app/licenses/window-blood.md
 install -m644 $root/icon/artery.png $dir/artery.png; ln -s artery.png $dir/.DirIcon
 # The file can't be written to, so settings and cookies go where Linux programs keep theirs.
 cat > $dir/AppRun <<'RUN'
