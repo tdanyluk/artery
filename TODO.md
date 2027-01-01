@@ -49,6 +49,11 @@ Rules for this work, from the user:
   - [ ] White parts at the edge of the screen when scrolling up and down by a tiny amount, very fast. Found on 2027-01-01, before the release of 0.1.1.
   - [ ] Reading view: only the text and pictures of an article, in a calm layout. Asked on 2027-01-01, before the release of 0.1.1.
   - [ ] Blocks ads with a standard list, on by default, with a switch in the settings and one for each site. Asked on 2027-01-01, before the release of 0.1.1.
+  - [ ] "Let an agent control this browser", asked on 2027-01-01, before the release of 0.1.1:
+    - A setting, off by default, with a clear warning: an agent can do anything the user can, and read the cookies that keep them signed in. Text on a bad page could trick it.
+    - When it's on, the engine starts with `--shared`. The settings show the address and the password to copy, new ones at each start, and the window has a clear sign.
+    - A second shortcut, "Artery for agents", with a settings file of its own and no sign-ins.
+    - To test: cookies, closing tabs and private windows with `--shared`; who sizes the page and answers dialogs; whether tabs that the agent opens show up; Playwright's agent server.
   - [ ] After these quick fixes: an installer, marked as a new version, 0.1.1 (at least the last number goes up with every installer). Asked on 2027-01-01.
   - **Stop here after that installer, until the user says to continue.** Asked on 2027-01-01. Nothing below starts before, helpers neither.
 - [ ] **Batch 5: one network process.** Owns cookies, connections, the cache and the downloads. Steps in `docs/network-and-sandbox.md` (planned on 2027-01-01), three engine builds.
