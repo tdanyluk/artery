@@ -23,10 +23,13 @@ pub struct Piece {
     /// The picture there, or none, and what stays in place as pictures of their own.
     id: ui.ImageId = ui.ImageId.none()
     still_ids: Vec<ui.ImageId> = []
-    /// What stays in place in this frame while the page scrolls: compose.blood.
+    /// What stays in place in this frame while the page scrolls: still.blood.
     still: Vec<Still> = []
     /// What the page was like then: rows.blood. `h` may be less than the picture has, when the rest no longer fits.
     rows: Rows = Rows {}
+    /// Where it is see-through for a video, and whether the videos are elsewhere by now: holes.blood.
+    holes: Vec<Hole> = []
+    off: bool = false
 }
 
 pub struct Scroll {
@@ -71,10 +74,12 @@ pub struct Scroll {
     strip_ms: u64 = 0
     data: Option<Shot> = .None
     data_strip: i64 = -1
-    /// How much of the page was asked for, and how much is in `data`. The page may be longer by the time it's drawn.
+    /// From where on and how much of the page was asked for, and how much is in `data`. The page may be longer by the time it's drawn.
+    asked_y: f32 = 0.0
     asked_h: f32 = 0.0
     data_h: f32 = 0.0
     data_rows: Rows = Rows {}
+    data_holes: Vec<Hole> = []
     /// The whole page in little detail, or nothing.
     small: Vec<image.Image> = []
     small_id: ui.ImageId = ui.ImageId.none()
@@ -231,6 +236,7 @@ pub fn App.keep(mut a: App, move p: Piece) {
     }
     a.drop_covered()
     a.drop_far()
+    a.check_holes()
 }
 
 fn App.keep_frame(mut a: App, move p: Piece) {

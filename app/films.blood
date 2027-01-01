@@ -1,0 +1,174 @@
+/// The pictures of videos, each a layer of its own below the page's. Those have holes where a video is seen: holes.blood.
+/// A video's new picture is the only thing that goes to the graphics card for it, and the card stretches it to its place.
+/// The browser's own controls are drawn over it, still below the page's pictures.
+namespace artery
+
+/// What the graphics card has of player `player`, which plays element `number` of `frame`. It stays when the player goes,
+/// until the page has changed: the old page is still seen while the next one loads.
+pub struct Film { player: u32, session: str, frame: str, number: u64, id: ui.ImageId = ui.ImageId.none(), pic: image.Image }
+
+const C_PAST: u32 = 0xDC1F3A
+const C_TO_COME: u32 = 0x808080
+const C_SOUND: u32 = 0xF0F2F4
+const C_SOUND_INK: u32 = 0x303030
+
+fn App.film_of(a: App, h: Hole) -> Option<u64> { a.films.find_index({ f => f.number == h.number && f.frame == h.frame && f.session == a.p.session }) }
+
+/// The player this window made for the element that the mark of a hole names. Only the same frame of the same tab counts.
+fn App.player_of(a: App, h: Hole) -> Option<u64> {
+    if h.number == 0 { return .None }
+    a.media.find_index({ m => !m.gone && m.element == h.number && m.frame == h.frame && m.session == a.p.session })
+}
+
+fn App.screen(a: App) -> Part { Part { x: 0, y: 0, w: px(a.page_w, a.scale), h: px(a.page_h, a.scale) } }
+
+/// Whether something of player `i` is on the screen: its video, or its controls.
+pub fn App.player_shows(a: App, i: u64) -> bool {
+    if a.media[i].session != a.p.session { return false }
+    if !a.media[i].at.is_empty() { return true }
+    let n = a.newest() ?? return false
+    for k in 0..a.p.scroll.pieces[n].holes.len() {
+        if a.player_of(a.p.scroll.pieces[n].holes[k]) == .Some(i) && !a.hole_now(n, k).1.and(a.screen()).is_empty() { return true }
+    }
+    false
+}
+
+/// Forget the pictures of players that are gone: a new picture of the page came.
+pub fn App.drop_old_films(mut a: App) { a.films.retain { f => a.media.any({ m => m.id == f.player && !m.gone }) } }
+
+/// Bring the pictures of the videos on the screen up to date.
+pub fn App.tend_films(mut a: App, mut sh: ui.Window) needs { ui.WindowHost, Media } {
+    let .Some(n) = a.newest() else { a.films.clear(); return }
+    let holes = a.p.scroll.pieces[n].holes.clone()
+    a.films.retain { f => f.session == a.p.session && holes.any({ h => h.number == f.number && h.frame == f.frame }) }
+    for k in 0..holes.len() {
+        let (place, seen) = a.hole_now(n, k)
+        if seen.and(a.screen()).is_empty() { continue }
+        if a.player_of(holes[k]) is .Some(i) { a.tend_film(mut sh, i, holes[k], place) }
+    }
+}
+
+/// Show the newest picture of player `i`, if it has a new one. No larger than it is or than its place.
+fn App.tend_film(mut a: App, mut sh: ui.Window, i: u64, h: Hole, place: Part) needs { ui.WindowHost, Media } {
+    let player = a.media[i].id
+    let own = [0u32; 2]
+    let fresh = Media.fresh(player) == 1
+    if Media.size(player, mut own) != 1 { return }
+    let (w, height) = (std.num.min(place.w.to_u32(), own[0]), std.num.min(place.h.to_u32(), own[1]))
+    let at = a.film_of(h) ?? a.films.len()
+    if at == a.films.len() { a.films.push(Film { player, session: a.p.session.clone(), frame: h.frame.clone(), number: h.number, pic: image.Image { w: 0, h: 0, pixels: [] } }) }
+    let same = a.films[at].pic.w == w && a.films[at].pic.h == height
+    if same && !fresh && a.films[at].player == player && !a.films[at].id.is_none() { return }
+    let size = w.to_u64() * height.to_u64() * 4
+    if !same { a.films[at].pic = image.Image { w, h: height, pixels: Vec.filled(size, 0u8) } }
+    a.films[at].player = player
+    if Media.picture(player, mut a.films[at].pic.pixels.slice_mut(0, size), w, height) != 1 { return }
+    a.films[at].id = put_again(mut sh, mut a.up, a.films[at].id, a.films[at].pic)
+}
+
+/// Draw the videos where the newest frame has them. The picture is laid a second time below itself, one pixel larger on
+/// every side: the hole may reach so far, as it is rounded by the engine.
+fn draw_films(a: App, mut v: ui.View<Msg>, pane: Pane) {
+    let n = a.newest() ?? return
+    for k in 0..a.p.scroll.pieces[n].holes.len() {
+        let h: view Hole = a.p.scroll.pieces[n].holes[k]
+        let (place, seen) = a.hole_now(n, k)
+        let edge = seen.wider(1)
+        let id = if a.film_of(h) is .Some(f) { a.films[f].id } else { ui.ImageId.none() }
+        if id.is_none() {
+            placed(mut v, pane, "dark$k", edge, edge) { mut v, size => fill(mut v, "black", size.w, size.h, 0u32) }
+        } else {
+            placed(mut v, pane, "edge$k", place.wider(1), edge) { mut v, size => v.image("picture", size, id) }
+            placed(mut v, pane, "film$k", place, edge) { mut v, size => v.image("picture", size, id) }
+        }
+        if a.player_of(h) is .Some(i) {
+            if a.media[i].controls { placed(mut v, pane, "film-keys$k", place, edge) { mut v, size => draw_video_keys(mut v, a.media[i], size) } }
+        }
+    }
+}
+
+/// The controls of players that are only heard. They lie over the page where its script says.
+fn draw_sounds(a: App, mut v: ui.View<Msg>, pane: Pane) {
+    for i in 0..a.media.len() {
+        let m: view Player = a.media[i]
+        if m.session != a.p.session || m.gone || m.at.len() != 8 { continue }
+        let up = -px(a.p.scroll.shown, a.scale)
+        let place = part_at(m.at[0], m.at[1], m.at[2], m.at[3], a.scale).down(up)
+        placed(mut v, pane, "sound$i", place, part_at(m.at[4], m.at[5], m.at[6], m.at[7], a.scale).down(up)) { mut v, size => draw_sound_keys(mut v, m, size) }
+    }
+}
+
+fn fill(mut v: ui.View<Msg>, key: str, w: f32, h: f32, colour: u32) {
+    let style = v.style(ui.Style { bg: .Some(rgb(colour)) })
+    v.rect(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style })
+}
+
+/// How far the player is, as a line.
+fn draw_line(mut v: ui.View<Msg>, m: Player, w: f32, thick: f32) {
+    v.row("line", ui.Box { w: .Fixed(w), h: .Fixed(thick) }) { mut v =>
+        fill(mut v, "past", w * m.part, thick, C_PAST)
+        fill(mut v, "to-come", w * (1.0 - m.part), thick, C_TO_COME)
+    }
+}
+
+/// A triangle: press to play.
+fn play_sign(mut c: ui.canvas.Ctx, x: f32, y: f32, big: f32, ink: u32) {
+    let left = x - big / 2.0
+    c.tri_solid(ui.canvas.Pt { x: left, y: y - big }, ui.canvas.Pt { x: left, y: y + big }, ui.canvas.Pt { x: x + big * 1.5, y }, rgb(ink), 0u32)
+}
+
+/// Along the lower edge of a video is its line, and in its middle the sign while it is paused.
+fn draw_video_keys(mut v: ui.View<Msg>, m: Player, size: ui.Size) {
+    let paused = !m.playing
+    v.stack("keys", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v =>
+        v.canvas("sign", size) { mut c, _ => if paused { play_sign(mut c, size.w / 2.0, size.h / 2.0, std.f32.min(size.w, size.h) / 6.0, 0xFFFFFFu32) } }
+        v.col("foot", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), justify: .End }) { mut v => draw_line(mut v, m, size.w, std.f32.max(2.0, size.h / 60.0)) }
+    }
+}
+
+/// A sound's button is on the left, and its line in the middle beside it.
+fn draw_sound_keys(mut v: ui.View<Msg>, m: Player, size: ui.Size) {
+    let (w, h, big, playing) = (size.w, size.h, size.h / 6.0, m.playing)
+    let ground = v.style(ui.Style { bg: .Some(rgb(C_SOUND)) })
+    v.row("keys", ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, style: ground }) { mut v =>
+        v.canvas("button", ui.Size { w: h, h }) { mut c, _ =>
+            if !playing { play_sign(mut c, h / 2.0, h / 2.0, big, C_SOUND_INK); return }
+            let st = ui.canvas.StrokeStyle { width: big * 0.66, ink: rgb(C_SOUND_INK) }
+            for x in [h / 2.0 - big * 0.66, h / 2.0 + big * 0.66] { c.line(ui.canvas.Pt { x, y: h / 2.0 - big }, ui.canvas.Pt { x, y: h / 2.0 + big }, st) }
+        }
+        draw_line(mut v, m, std.f32.max(0.0, w - h * 4.0 / 3.0), 3.0)
+    }
+}
+
+/// A tab with a frame that has a hole for element 1 of frame "F", and the player for it.
+fn playing_page() -> App {
+    let a = App { scale: 1.0, page_w: 10.0, page_h: 100.0 }
+    a.p.session = "S1"
+    let frame = Piece { y: 0.0, h: 100.0, strip: -1, at_ms: 1, pic: image.Image { w: 10, h: 100, pixels: [] } }
+    frame.holes = [hole(1, 50)]
+    a.p.scroll.pieces = [move frame]
+    a.media.push(Player { id: 7u32, session: "S1", ctx: 4, frame: "F", element: 1 })
+    a
+}
+
+test "a hole shows only what this window plays for the same element, frame and tab" {
+    let a = playing_page()
+    assert a.player_shows(0) && a.player_of(hole(1, 0)) == .Some(0)
+    a.p.scroll.shown = 70.0
+    assert !a.player_shows(0)
+    a.p.scroll.shown = 0.0
+    a.media[0].frame = "G"
+    assert !a.player_shows(0)
+    a.media[0].frame = "F"
+    a.media[0].session = "S2"
+    assert !a.player_shows(0) && a.player_of(hole(0, 0)).is_none()
+}
+
+test "a video's last picture stays until the page has changed" {
+    let a = playing_page()
+    a.films.push(Film { player: 7u32, session: "S1", frame: "F", number: 1, pic: image.Image { w: 1, h: 1, pixels: [] } })
+    a.media[0].gone = true
+    assert a.film_of(hole(1, 50)).is_some()
+    a.drop_old_films()
+    assert a.films.is_empty()
+}

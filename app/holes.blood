@@ -1,0 +1,148 @@
+/// The holes in the page's pictures. The engine leaves them see-through where a video shows that this window plays, and the
+/// window puts that below them: films.blood. What the page has over a video is in the pictures as usual. So only the
+/// engine decides where a video is seen, and nothing can show beside it.
+namespace artery
+
+/// The engine lists no more.
+const MOST_HOLES: u64 = 64
+/// Nothing on a page is farther away than this.
+const FAR_AWAY: f64 = 1.0e7
+/// Two holes this many pixels apart are the same: each picture is rounded by itself.
+const SAME_HOLE: i64 = 2
+
+/// A video on the page, in the page's pixels. `place`: its whole picture. `seen`: what the boxes around it let through.
+/// `number`: the element's own in the script of its frame (media_script.blood). A page can write any number there, so it
+/// only counts together with `frame`, and if this window plays that element: `App.player_of`. 0: none.
+/// `still`: which of the parts that stay in place it lies in.
+pub struct Hole { number: u64, frame: str, place: Part, seen: Part, still: Option<u64> = .None }
+
+/// Those that came with a picture whose first row is row `top` of the page.
+pub fn holes_in(v: std.json.Value, top: i64) -> Vec<Hole> {
+    let out: Vec<Hole> = []
+    let .Some(list) = v.get_view("videos") else { return out }
+    if list is .List { items } {
+        for i in 0..std.num.min(items.len(), MOST_HOLES) {
+            let place = box_in(items[i], "box") ?? continue
+            let seen = box_in(items[i], "shown") ?? continue
+            let (number, frame) = (std.f64.max(field_num(items[i], "element"), 0.0).to_u64(), field_str(items[i], "frameId"))
+            // One element has one place. A second one with its number is made up.
+            let known = out.any({ h => h.number == number && h.frame == frame })
+            out.push(Hole { number: if known { 0u64 } else { number }, frame, place: place.down(top), seen: seen.down(top) })
+        }
+    }
+    out
+}
+
+/// Four numbers: x, y, width, height.
+fn box_in(v: std.json.Value, key: str) -> Option<Part> {
+    let n: Vec<f32> = []
+    if v.get_view(key)? is .List { items } {
+        for i in 0..items.len() { n.push(std.f64.clamp(items[i].as_f64() ?? 0.0, -FAR_AWAY, FAR_AWAY).to_f32()) }
+    }
+    if n.len() != 4 { return .None }
+    let p = part_at(n[0], n[1], n[2], n[3], 1.0)
+    if p.is_empty() { .None } else { .Some(p) }
+}
+
+/// The newest frame: it says where the videos are now.
+pub fn App.newest(a: App) -> Option<u64> {
+    let n = a.p.scroll.pieces.len()
+    if n > 0 && a.p.scroll.pieces[n - 1].strip < 0 { .Some(n - 1) } else { .None }
+}
+
+/// Where hole `i` of the newest frame, number `n`, is on the screen: the video's picture, and what is seen of it.
+pub fn App.hole_now(a: App, n: u64, i: u64) -> (Part, Part) {
+    let p: view Piece = a.p.scroll.pieces[n]
+    let h: view Hole = p.holes[i]
+    let by = if h.still is .Some(k) { a.strays(p.still[k]) - px(p.y, a.scale) } else { -px(a.p.scroll.shown, a.scale) }
+    (h.place.down(by), h.seen.down(by))
+}
+
+/// Find the videos that lie in a part that stays in place, so that they stay there too. One that only slid below such a
+/// part isn't seen through it.
+pub fn Piece.tie_holes(mut p: Piece, scale: f32) {
+    let (w, h, top) = (p.pic.w.to_i64(), p.pic.h.to_i64(), px(p.y, scale))
+    for i in 0..p.holes.len() {
+        let seen = p.holes[i].seen.down(-top).and(Part { x: 0, y: 0, w, h })
+        if seen.is_empty() { continue }
+        for k in 0..p.still.len() {
+            if p.still[k].part(scale, w, h).wider(1).holds(seen) && is_open(p.pic, seen) { p.holes[i].still = .Some(k) }
+        }
+    }
+}
+
+/// Whether the picture has a hole in this part of it. Looks at some pixels in each of some rows.
+fn is_open(pic: image.Image, p: Part) -> bool {
+    for r in 0i64..16 {
+        for c in 0i64..16 {
+            let (x, y) = (p.x + p.w * (2 * c + 1) / 32, p.y + p.h * (2 * r + 1) / 32)
+            let at = ((y * pic.w.to_i64() + x) * 4 + 3).to_u64()
+            if at < pic.pixels.len() && pic.pixels[at] == 0u8 { return true }
+        }
+    }
+    false
+}
+
+/// See which older pictures have their holes where the videos are now. The others are drawn below the videos, and again
+/// soon: a page moves its videos, starts new ones and takes some away.
+pub fn App.check_holes(mut a: App) {
+    let n = a.newest() ?? return
+    for i in 0..n {
+        let p: view Piece = a.p.scroll.pieces[i]
+        let top = px(p.y, a.scale)
+        let rows = Part { x: 0, y: top, w: p.pic.w.to_i64(), h: px(p.h, a.scale) }
+        let off = !fits_holes(p.holes, a.p.scroll.pieces[n].holes, rows)
+        a.p.scroll.pieces[i].off = off
+    }
+}
+
+/// Whether `old` and `now` are the same holes in `rows`. Videos in parts that stay in place are in no strip.
+fn fits_holes(old: Vec<Hole>, now: Vec<Hole>, rows: Part) -> bool {
+    !old.any({ h => !stays(h, now) && is_alone(h, now, rows) }) && !now.any({ h => !stays(h, now) && is_alone(h, old, rows) })
+}
+
+fn stays(h: Hole, now: Vec<Hole>) -> bool { h.still.is_some() || now.any({ x => x.still.is_some() && x.number == h.number && x.frame == h.frame }) }
+
+/// Whether `h` is seen in `rows`, and none of `others` is in the same place.
+fn is_alone(h: Hole, others: Vec<Hole>, rows: Part) -> bool {
+    !h.seen.and(rows).is_empty() && !others.any({ x => is_near(x.seen, h.seen) && is_near(x.place, h.place) })
+}
+
+fn is_near(a: Part, b: Part) -> bool { a.wider(SAME_HOLE).holds(b) && b.wider(SAME_HOLE).holds(a) }
+
+fn hole(number: u64, y: i64) -> Hole {
+    let at = Part { x: 2, y, w: 4, h: 10 }
+    Hole { number, frame: "F", place: at, seen: at }
+}
+
+test "the engine's list of videos" {
+    let text = "{\"videos\":[{\"element\":3,\"node\":9,\"frameId\":\"F\",\"box\":[10.5,-20.25,100,50.5],\"shown\":[10.5,0,100,30.25]},{\"element\":3,\"frameId\":\"F\",\"box\":[0,0,9,9],\"shown\":[0,0,9,9]},{\"element\":4,\"frameId\":\"F\",\"box\":[0,0,1e99,9]}]}"
+    let v = std.json.Value.parse(text) catch { _ => { assert false; return } }
+    let all = holes_in(v, 1_000)
+    assert all.len() == 2 && all[0].number == 3 && all[0].frame == "F" && all[1].number == 0
+    assert all[0].place.y == 980 && all[0].place.h == 50 && all[0].seen.y == 1_000 && all[0].seen.h == 30
+}
+
+test "a video in a part that stays in place stays with it, and one that slid below doesn't" {
+    let p = Piece { y: 100.0, h: 100.0, strip: -1, at_ms: 1, pic: image.Image { w: 10, h: 100, pixels: Vec.filled(4_000, 255u8) } }
+    p.still = [Still { x: 0.0, y: 0.0, w: 10.0, h: 30.0, from: 0.0, to: 1.0e9 }]
+    p.holes = [hole(1, 105), hole(2, 150)]
+    p.tie_holes(1.0)
+    assert p.holes[0].still.is_none()
+    for i in 0u64..1_000 { p.pic.pixels[i * 4 + 3] = 0u8 }
+    p.tie_holes(1.0)
+    assert p.holes[0].still == .Some(0u64) && p.holes[1].still.is_none()
+    let a = App { scale: 1.0 }
+    a.p.scroll.pieces = [move p]
+    a.p.scroll.shown = 130.0
+    assert a.hole_now(0, 0).0.y == 5 && a.hole_now(0, 1).0.y == 20
+}
+
+test "a strip fits while the videos in it are where they were" {
+    let rows = Part { x: 0, y: 100, w: 10, h: 100 }
+    assert fits_holes([hole(1, 150)], [hole(2, 151), hole(3, 20)], rows)
+    assert !fits_holes([], [hole(1, 150)], rows) && !fits_holes([hole(1, 150)], [], rows) && !fits_holes([hole(1, 150)], [hole(1, 160)], rows)
+    let stays = hole(1, 150)
+    stays.still = .Some(0u64)
+    assert fits_holes([hole(1, 120)], [stays], rows)
+}

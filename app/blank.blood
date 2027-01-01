@@ -23,14 +23,14 @@ pub fn is_blank(pic: image.Image) -> bool {
 }
 
 /// A picture of the page as it came: its number, what it changes, where the page was scrolled to in it, what stays in
-/// place, what lies where, whether something lies over the page, and what is over its videos.
-pub struct Frame { no: u64, shot: Option<Shot>, patch: Option<Patch>, y: f32, still: Vec<Still>, rows: Rows, veiled: bool, veil: Option<Veil> }
+/// place, what lies where, whether something lies over the page, and where its videos are.
+pub struct Frame { no: u64, shot: Option<Shot>, patch: Option<Patch>, y: f32, still: Vec<Still>, rows: Rows, veiled: bool, holes: Vec<Hole> }
 
-pub fn frame_in(p: std.json.Value, m: std.json.Value) -> Frame {
+pub fn frame_in(p: std.json.Value, m: std.json.Value, scale: f32) -> Frame {
     let y = field_num(m, "scrollOffsetY").to_f32()
     Frame {
         no: field_num(p, "sessionId").to_u64(), shot: shot_in(p, "shared"), patch: patch_in(m), y
-        still: stills_in(m), rows: rows_in(m), veiled: field_flag(m, "veiled"), veil: veil_in(m, y)
+        still: stills_in(m), rows: rows_in(m), veiled: field_flag(m, "veiled"), holes: holes_in(m, px(y, scale))
     }
 }
 
@@ -47,7 +47,6 @@ pub fn App.take_pictures(mut a: App) -> bool needs { Pictures } {
 
 fn App.take_picture(mut a: App, move f: Frame) -> bool needs { Pictures } {
     let pic: Option<image.Image> = if f.shot is .Some(s) { s.read() } else { .None }
-    let over: Option<image.Image> = if f.veil is .Some(v) { v.read() } else { .None }
     a.drop_frame(f)
     a.picture_read(pic.is_some())
     a.p.frame_y = f.y
@@ -56,9 +55,9 @@ fn App.take_picture(mut a: App, move f: Frame) -> bool needs { Pictures } {
     a.p.frame_veiled = f.veiled
     a.p.patch = f.patch.clone()
     let no = f.no
-    a.p.veil = move f.veil
-    a.p.over = move over
+    a.p.frame_holes = move f.holes
     let .Some(pic) = move pic else { a.begin_again(); return false }
+    if !a.p.frame_holes.is_empty() { make_blend(mut pic) }
     let pic = move a.whole_frame(move pic) ?? return false
     a.p.frame_no = no
     a.take_frame(move pic)
@@ -92,5 +91,8 @@ priv fn App.show_frame(mut a: App, move pic: image.Image) {
     if a.p.frame_rows.length > 0.0 { a.p.scroll.length = a.p.frame_rows.length }
     a.p.scroll.stiff = a.p.frame_veiled
     a.p.scroll.paper = paper_of(pic)
-    a.keep(Piece { y: a.p.frame_y, h, strip: -1, at_ms: a.now_ms, pic: move pic, still: a.p.frame_still.clone(), rows: a.p.frame_rows.clone() })
+    a.drop_old_films()
+    let p = Piece { y: a.p.frame_y, h, strip: -1, at_ms: a.now_ms, pic: move pic, still: a.p.frame_still.clone(), rows: a.p.frame_rows.clone(), holes: a.p.frame_holes.clone() }
+    p.tie_holes(a.scale)
+    a.keep(move p)
 }

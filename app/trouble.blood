@@ -64,14 +64,13 @@ fn App.renew(mut a: App) {
     let url = a.p.url.clone()
     let title = a.p.title.clone()
     let last = std.mem.replace(mut a.p.last, [])
-    a.p = Tab { url: url.clone(), title, first_url: url, last: move last, last_y: a.p.last_y, hidden_ms: a.p.hidden_ms, zoom: a.p.zoom, status: a.p.status.clone() }
+    a.p = Tab { url: url.clone(), title, first_url: url, last: move last, hidden_ms: a.p.hidden_ms, zoom: a.p.zoom, status: a.p.status.clone() }
     a.new_page()
 }
 
-/// Players that belonged to the page.
+/// Players that belonged to the page: `App.drop_players` closes them.
 fn App.end_media_of_page(mut a: App) {
-    let session = a.p.session.clone()
-    a.media.retain { x => x.session != session }
+    for i in 0..a.media.len() { if a.media[i].session == a.p.session { a.media[i].gone = true } }
 }
 
 /// Ask for the current tab's page if it has none. Hidden tabs wait until someone looks.

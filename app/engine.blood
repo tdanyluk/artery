@@ -110,6 +110,7 @@ fn App.answer(mut a: App, id: u64, r: std.json.Value) {
                 if a.p.scroll.data_strip == -1 { a.give_back(session, s) } else { a.p.scroll.data = .Some(move s) }
             }
             a.p.scroll.data_rows = rows_in(r)
+            a.p.scroll.data_holes = holes_in(r, px(a.p.scroll.asked_y, a.scale))
             a.p.scroll.data_h = a.p.scroll.asked_h
         }
         _ => {}
@@ -200,7 +201,7 @@ fn App.event(mut a: App, method: str, session: str, p: std.json.Value) {
 
 fn App.frame_came(mut a: App, p: std.json.Value) {
     a.picture_came(field_num(p, "sessionId").to_u64())
-    let f = frame_in(p, p.get_view("metadata") ?? return)
+    let f = frame_in(p, p.get_view("metadata") ?? return, a.scale)
     if a.at != a.front { a.drop_frame(f); return }
     a.frame_at(f.y)
     a.p.frames.push(move f)

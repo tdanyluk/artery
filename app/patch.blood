@@ -107,12 +107,12 @@ pub fn App.whole_frame(mut a: App, move pic: image.Image) -> Option<image.Image>
 }
 
 /// The frame that `p` changes. It is taken from its piece, which shows it from the graphics card from now on. It's a
-/// copy when that piece isn't on the card yet, and when the window draws with it because of a video.
+/// copy when that piece isn't on the card yet.
 fn App.frame_before(mut a: App, new: image.Image, p: Patch) -> Option<image.Image> {
     if !a.p.blank.is_empty() { return if p.fits(a.p.blank[0], new) { .Some(hand_over(mut a.p.blank[0])) } else { .None } }
     let n = a.p.scroll.pieces.len()
     if n == 0 || a.p.scroll.pieces[n - 1].strip >= 0 || !p.fits(a.p.scroll.pieces[n - 1].pic, new) { return .None }
-    if a.has_players() || a.p.scroll.pieces[n - 1].id.is_none() { return .Some(a.p.scroll.pieces[n - 1].pic.clone()) }
+    if a.p.scroll.pieces[n - 1].id.is_none() { return .Some(a.p.scroll.pieces[n - 1].pic.clone()) }
     .Some(hand_over(mut a.p.scroll.pieces[n - 1].pic))
 }
 

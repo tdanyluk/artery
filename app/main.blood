@@ -12,29 +12,13 @@ fn take_pictures(mut a: App, mut work: Option<std.sys.Thread<Cut>>, window: u64)
         let shot = move std.mem.replace(mut a.p.scroll.data, .None) ?? return any
         let strip = a.p.scroll.data_strip
         let at_ms = if strip == SMALL { a.p.scroll.small_ms } else { a.p.scroll.strip_ms }
-        let todo = Uncut { session: a.p.session.clone(), shot: move shot, turn: a.p.scroll.turn, strip, at_ms, strip_px: a.page_h * a.scale, lead_px: lead_of(1, a.page_h) * a.scale, rows: a.p.scroll.data_rows.clone(), h: a.p.scroll.data_h, window }
+        let todo = Uncut { session: a.p.session.clone(), shot: move shot, turn: a.p.scroll.turn, strip, at_ms, strip_px: a.page_h * a.scale, lead_px: lead_of(1, a.page_h) * a.scale, rows: a.p.scroll.data_rows.clone(), holes: a.p.scroll.data_holes.clone(), h: a.p.scroll.data_h, window }
         match move std.sys.Thread.spawn(move todo, std.sys.Thread.Options {}, cut_strips) {
             .Ok(t) => { if move std.mem.replace(mut work, .Some(move t)) is .Some(old) { let _ = std.sys.Thread.join(move old) } }
             .Err(e) => { let std.sys.Thread.SpawnError { arg, .. } = move e; if a.take_strips(cut_strips(move arg)) { any = true } }
         }
     }
     any
-}
-
-/// Bring what is on the graphics card up to date. A page with a video is drawn into one picture, all others are layers.
-fn show_page(mut a: App, mut sh: ui.Window) needs { ui.WindowHost, Media } {
-    if a.p.scroll.pieces.is_empty() || !a.media_on_page() {
-        if !a.image.is_none() { sh.release_image(a.image); a.image = ui.ImageId.none(); a.canvas = [] }
-        a.tend_layers(mut sh)
-        return
-    }
-    a.only_with_pixels()
-    a.sweep_layers(mut sh)
-    let (w, h) = (px(a.page_w, a.scale).to_u64(), px(a.page_h, a.scale).to_u64())
-    a.compose(w, h)
-    a.draw_media(w, h)
-    let id = sh.replace_image(a.image, a.canvas.view_of(), w, h)
-    if !id.is_none() { a.image = id }
 }
 
 /// Entries chosen in the menu of the title bar.
@@ -165,7 +149,7 @@ fn refresh(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut work: Option
     let slid = a.slide(std.f32.min(50.0, (tick - seen.at).to_f32() / 1_000_000.0))
     seen.at = tick
     let again = std.mem.replace(mut a.redraw, false)
-    if came || slid || again || played { show_page(mut a, mut sh) }
+    if came || slid || again || played { a.tend_films(mut sh); a.tend_layers(mut sh) }
     let moved = came || slid || again || played
     if moved || line != seen.status { seen.status = line; w.invalidate() }
     if a.p.title != seen.title { seen.title = a.p.title.clone(); show_title(a, sh) }

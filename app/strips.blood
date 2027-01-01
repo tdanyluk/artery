@@ -3,13 +3,15 @@ namespace artery
 
 /// What the picture thread gets, and what it makes of it. `session`: the page whose picture it is. `h`: how
 /// much of the page it shows. `window`: to be woken.
-pub struct Uncut { session: str, shot: Shot, turn: u64, strip: i64, at_ms: u64, strip_px: f32, lead_px: f32, rows: Rows, h: f32, window: u64 }
-pub struct Cut { session: str, shot: Shot, there: bool = false, turn: u64, strip: i64, at_ms: u64, pics: Vec<image.Image>, rows: Rows = Rows {}, h: f32 = 0.0 }
+/// `holes`: where it shows videos.
+pub struct Uncut { session: str, shot: Shot, turn: u64, strip: i64, at_ms: u64, strip_px: f32, lead_px: f32, rows: Rows, holes: Vec<Hole>, h: f32, window: u64 }
+pub struct Cut { session: str, shot: Shot, there: bool = false, turn: u64, strip: i64, at_ms: u64, pics: Vec<image.Image>, rows: Rows = Rows {}, holes: Vec<Hole> = [], h: f32 = 0.0 }
 
 /// What the thread does.
 pub fn cut_strips(move u: Uncut) -> Cut needs { Pictures, Waking } {
     let window = u.window
     let out = cut_up(move u)
+    if !out.holes.is_empty() { for i in 0..out.pics.len() { make_blend(mut out.pics[i]) } }
     wake(window)
     out
 }
@@ -17,7 +19,7 @@ pub fn cut_strips(move u: Uncut) -> Cut needs { Pictures, Waking } {
 /// Read a picture and cut it into strips. Each begins `lead_px` earlier than its place, so the rows there are in two
 /// of them; the first strip of a page has none before it.
 fn cut_up(move u: Uncut) -> Cut needs { Pictures } {
-    let out = Cut { session: u.session.clone(), shot: u.shot.clone(), turn: u.turn, strip: u.strip, at_ms: u.at_ms, pics: [], rows: u.rows.clone(), h: u.h }
+    let out = Cut { session: u.session.clone(), shot: u.shot.clone(), turn: u.turn, strip: u.strip, at_ms: u.at_ms, pics: [], rows: u.rows.clone(), holes: u.holes.clone(), h: u.h }
     if u.strip == SMALL { if move u.shot.read() is .Some(pic) { out.there = true; out.pics.push(move pic) }; return move out }
     let first = if u.strip == 0 { 0.0f32 } else { u.lead_px }
     let h = u.shot.h.to_u64()
@@ -53,7 +55,7 @@ pub fn App.take_strips(mut a: App, move d: Cut) -> bool {
         // Only a strip of today's width fits.
         if (pic.w.to_f32() - a.page_w * a.scale).abs() < 2.0 {
             let h = pic.h.to_f32() / a.scale
-            a.p.scroll.cut.push(Piece { y: k.to_f32() * a.page_h - lead_of(k, a.page_h), h, strip: k, at_ms: d.at_ms, pic: move pic, rows: d.rows.clone() })
+            a.p.scroll.cut.push(Piece { y: k.to_f32() * a.page_h - lead_of(k, a.page_h), h, strip: k, at_ms: d.at_ms, pic: move pic, rows: d.rows.clone(), holes: d.holes.clone() })
         }
         k += 1
     }
