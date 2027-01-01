@@ -99,7 +99,7 @@ The Ubuntu is a WSL system of its own named `artery-linux`; an older one named `
 
 | Step | Where | Time |
 |---|---|---|
-| 1. `linux/setup.sh` as root, then `linux/headers.sh` | Ubuntu 26.04 in WSL, once | minutes |
+| 1. `linux/setup.sh` as root, then `linux/headers.sh` and `linux/keyring.sh` | Ubuntu 26.04 in WSL, once | minutes |
 | 2. `linux\window.cmd` or `powershell .\build-engine.ps1 -Linux` | Windows | 40 s, or about 16 minutes |
 | 3. `python linux\objects.py window` or `engine` | Windows | 30 s |
 | 4. `bash linux/link.sh window` or `engine` | Ubuntu | seconds |

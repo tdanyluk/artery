@@ -25,7 +25,7 @@ int artery_files_key(uint8_t *out, size_t room);
 int main(void) { uint8_t k[32]; if (artery_files_key(k, 32) != 32) return 1; for (int i = 0; i < 32; i++) printf("%02x", k[i]); return 0; }
 C
 gcc -Wall -o key main.c $root/app/key_linux.c -ldl; mkdir lib; gcc -shared -fPIC -o lib/libsecret-1.so.0 ring.c
-export HOME=$t/home; mkdir $HOME; unset XDG_STATE_HOME; file=$HOME/.local/state/artery/key
+export HOME=$t/home DBUS_SESSION_BUS_ADDRESS=unix:path=$t/none; mkdir $HOME; unset XDG_STATE_HOME; file=$HOME/.local/state/artery/key
 say() { if [ "$1" = "$2" ]; then echo "PASS $3"; else echo "FAIL $3 ($1, not $2)"; fails=$((fails + 1)); fi; }
 one=$(./key); say ${#one} 64 "without a keyring there is a key"; say "$(./key)" "$one" "the same one the next time"
 say "$(stat -c %a $file)" 600 "in a file that only the user reads"

@@ -11,6 +11,7 @@ $site = Start-Process python -ArgumentList "`"$PSScriptRoot\server.py`"", $Port 
 function Open-Tab($page) { $null = [Keys2]::Ctrl($h, 0x54); Start-Sleep -Milliseconds 500; [W]::Type($h, "127.0.0.1:$Port/$page"); [W]::Key($h, 13) }
 # The MB that Artery and all it started reserve.
 function Get-FamilyMB {
+  if ($env:ARTERY_LINUX) { return [int](Get-Family | Measure-Object MB -Sum).Sum }
   $all = @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, PrivatePageCount); $ids = @($app.Id)
   for ($i = 0; $i -lt $ids.Count; $i++) { $ids += @($all | Where-Object { $_.ParentProcessId -eq $ids[$i] -and $ids -notcontains $_.ProcessId } | ForEach-Object ProcessId) }
   [int](($all | Where-Object { $ids -contains $_.ProcessId } | Measure-Object PrivatePageCount -Sum).Sum / 1MB)

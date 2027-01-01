@@ -55,7 +55,7 @@ $HandsAt = 20000 + (Get-Random 20000)
 # Starts the window or a test site in Ubuntu; everything else as usual.
 function Start-Process($FilePath, $ArgumentList, [switch]$PassThru, $WindowStyle, $RedirectStandardError) {
   $start = @('-d', 'artery-linux', '--'); $hands = ConvertTo-Ubuntu "$PSScriptRoot\..\linux\hands.py"
-  $env:WSLENV = 'ARTERY_SETTINGS/p:ARTERY_DOWNLOADS/p:ARTERY_CHOOSE/p'
+  $env:WSLENV = 'ARTERY_SETTINGS/p:ARTERY_DOWNLOADS/p:ARTERY_CHOOSE/p:ARTERY_NAP'
   if ($FilePath -eq 'python') { $start += @('python3', $hands, 'site', (ConvertTo-Ubuntu $ArgumentList[0]), $ArgumentList[1]) }
   elseif ($FilePath -eq $Exe) { $script:HandsAt++; $start += @('python3', $hands, "$HandsAt") + @($ArgumentList | Where-Object { $_ }) }
   else { return Microsoft.PowerShell.Management\Start-Process @PSBoundParameters }

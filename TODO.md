@@ -39,7 +39,7 @@ Rules for this work, from the user:
   - [ ] Then all tests, films and times on Windows and Linux, installer, `main`, GitHub.
 - [ ] **Batch 4.**
   - [x] A painter thread in the player makes each video's picture ready; the window only takes it. `app/media_draw.c`; 2027-01-01.
-  - [x] FFmpeg in a process of its own with few rights, on Windows an AppContainer: `app/media_box_win.c`, `app/media_link.c`, `test/media_process.ps1`; 2027-01-01. Left: run it on Linux (compiled only).
+  - [x] FFmpeg in a process of its own with few rights, on Windows an AppContainer: `app/media_box_win.c`, `app/media_link.c`, `test/media_process.ps1`; 2027-01-01. On Linux too, tried on 2027-01-01.
 - [ ] **Batch 5: one network process.** Owns cookies, connections, the cache and the downloads. Steps in `docs/network-and-sandbox.md` (planned on 2027-01-01), three engine builds.
   - [ ] Steps 0 and 1: one loop serves several pages; the messages as bytes (branch `engine-network`).
   - Decided, as in Chrome: a download goes on when its tab is closed. The network view for developers shows no cookie lines.
@@ -74,7 +74,7 @@ Rules for this work, from the user:
     7. LOW: cut-off answers without a length count as whole (`netio/conn.blood:640`); download names can hide their ending (`cdp_download.blood:56`); no check for revoked certificates.
     8. Linux: `ca_only` 1 for the system's certificates in `tls_aws.blood`, 0 only for added files; hide AWS-LC's symbols.
     9. Play videos in a process of its own with few rights: done on Windows on 2027-01-01, see batch 4. Linux: written, not run yet.
-    10. A page from the internet could name a home address as a video, and the player fetched it. Refused since 2027-01-01 on Windows (`app/at_home.blood`). On Linux too (`app/media_home_linux.c`), not tried there yet. A page at home with an internet name (some network drives) can't play its videos now.
+    10. A page from the internet could name a home address as a video, and the player fetched it. Refused since 2027-01-01 on Windows (`app/at_home.blood`). On Linux too (`app/media_home_linux.c`), tried there. A page at home with an internet name (some network drives) can't play its videos now.
 - [x] chatgpt.com: Enter sends the message and the answer comes, tried twice with the engine of 2027-01-01 (two "hello" messages). All 113 files asked for with `modulepreload` can be imported. What cured it isn't known; one of that day's engine changes.
   - [ ] The answer came after 15 to 20 s, while an engine build was running. Look whether it is slow without that too.
 - [ ] Say what the small picture of the whole page costs the engine (ms), and whether a third of the size is right.
@@ -84,7 +84,8 @@ Rules for this work, from the user:
   - [x] 2. A private mode, opened with an icon or link (toolbar or tab right-click menu) and Ctrl+Shift+N. It opens a separate, clearly marked window that starts without the saved cookies. When it closes, it leaves no cookies, open tabs or other traces on disk.
   - [x] 3. A "Clear cookies" button in the settings, which signs out everywhere. Ask before clearing.
   - [x] 4. On Linux, encrypt the saved cookie file, as on Windows. Tested with a stand-in for the system keyring only.
-  - [ ] Try it with the real keyring on Linux (`linux/key_test.sh`); the user said yes to that.
+  - [x] With GNOME's real keyring on Linux (`linux/key_test.sh`, `test/signed_in.ps1`), 2027-01-01.
+  - [ ] Linux: who cancels the keyring's dialog gets a new key in a file, and the next close writes over the cookies that the old key locked. Keep them instead.
 - [ ] **Again and again: our engine code almost like a plugin**, asked on 2026-12-31. Every now and then, best right before an engine build, do a round that moves our code out of the original engine files into files of our own and leaves only small hooks, so that newer engine versions are easy to merge. Only where that makes sense, not for the number alone. Scripts in `merge/` help with a merge: `permission.py` takes the AWS-LC permission out of about 300 original lines before it and puts it back after. Count before and after with `git diff --diff-filter=M --shortstat ce9af66 -- engine`. 2026-12-31, before the first round: 1,064 added, 443 removed.
 - [ ] **Closer to a browser for every day**, without very big engine changes, asked on 2026-12-31. How the parts fit together may change where that makes it more reliable. Engine changes stay moderate, no rewrites: at most 5,000 changed lines in files the original engine version has (pull request 303, `fc07dc5`), better far fewer. New code in files of its own doesn't count and has no limit, so put it there where that makes sense. On 2026-12-31: 1064 added and 443 removed. Count again with `git diff --diff-filter=M --shortstat ce9af66 -- engine`. After the video controls, the scrollbar and copy and paste. The engine already has the commands for the ones marked (E).
   - [x] Downloads (E): to the Downloads folder, with progress, and never opened by themselves
@@ -161,7 +162,7 @@ Kept for their details. The scrolling fix and the pictures through shared memory
   - [ ] 10. Downloads go to the disk piece by piece instead of being held whole in memory and passed on as text. About 50-100 changed, 100-200 new.
   - [ ] 11. Video data (MediaSource, YouTube) through shared memory instead of base64 in JSON. About 50-100 changed, 150-300 new.
   - [x] 12. FFmpeg in a locked-down process of its own (also number 9 of the security audit), Windows, 2027-01-01. Test: `test/media_process.ps1`.
-  - [ ] The same on Linux (`media_box_linux.c`, `media_guard_linux.c`): compiles, but has to be linked and tried there.
+  - [x] The same on Linux (`media_box_linux.c`, `media_guard_linux.c`), 2027-01-01.
   - [ ] 13. The engine provides `<video>` and `<audio>` itself and talks to the window directly, in place of our script in every page, which pages can see, change or break. Best together with the video steps above. Size not guessed yet.
   - [ ] 14. A process of its own for frames from other sites, like Chrome. They appear to share the process and the script engine of the page around them (to be confirmed), so a frame that breaks out could reach that page's data. A large redesign, after the network process and the sandbox.
   - [ ] 15. IndexedDB kept after a restart, like localStorage: locked on the disk, cleared with the cookies, nothing from private windows.

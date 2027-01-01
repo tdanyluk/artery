@@ -24,7 +24,7 @@ try {
   Start-Sleep 1; [W]::Click($h, 1177, 61); Start-Sleep -Milliseconds 400; [W]::Click($h, 272, 622); Start-Sleep -Milliseconds 400; [W]::Shot($h, "$Shots\settings.png")
   Check 'clearing the cookies asks first' (Test-Path $file) $file
   [W]::Click($h, 552, 622); Start-Sleep -Milliseconds 400; Check 'Cancel keeps them' (Test-Path $file) $file
-  [W]::Click($h, 272, 622); Start-Sleep -Milliseconds 400; [W]::Click($h, 479, 622); Start-Sleep -Milliseconds 700
+  [W]::Click($h, 272, 622); Start-Sleep -Milliseconds 400; [W]::Click($h, 500, 622); Start-Sleep -Milliseconds 700
   Check 'Clear removes the files' (!(Test-Path $file) -and !(Test-Path $kept)) $file
   [W]::Click($h, 101, 61); Wait-Title 'and the page no longer knows us' 'I am nobody*' 8
   Close-App; Start-App "http://127.0.0.1:$Port/who"; Wait-Title 'also after a restart' 'I am nobody*' 12; Close-App

@@ -23,7 +23,9 @@ public static class Film {
     double high = b.Height / s, wide = b.Width / s; var found = new List<double>(); var l = new Look();
     for (double y = Top + 40; y < high - 40; y += 8) { l.Rows++; int a = Digit(at(120, y)), c = Digit(at(160, y)); if (a < 0 || c < 0) l.Unread++; else found.Add((c * 64 + a) * 16 + 8 - (y - Top)); }
     if (found.Count == 0) { l.At = -1; return l; }
-    found.Sort(); l.At = found[found.Count / 2]; l.Off = found.Count(f => Math.Abs(f - l.At) > 20);
+    var rows = found.ToArray(); found.Sort(); l.At = found[found.Count / 2];
+    // Where the picture is rough two colours can mix into a third one, in a row by itself. What is torn is off by the same in rows that follow each other.
+    for (int i = 1; i < rows.Length; i++) if (Math.Abs(rows[i] - l.At) > 20 && Math.Abs(rows[i] - rows[i - 1]) < 12) l.Off++;
     bool was = false; for (double y = Top + 40; y < high - 40; y += 4) { int c = at(wide - 100, y); bool box = (c >> 16 & 255) < 40 && (c >> 8 & 255) > 140 && (c & 255) > 140; if (box && !was) { l.Boxes++; l.BoxAt = y - Top; } was = box; }
     return l; }
   public static double Top = 84;

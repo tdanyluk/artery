@@ -62,7 +62,7 @@ function Stop-One($id) { Stop-Process -Id $id -Force }
 # Private windows that the window under test opened. They outlive it.
 function Find-Private { @((Get-CimInstance Win32_Process -Filter "Name='Artery.exe'" | Where-Object { $_.ParentProcessId -eq $app.Id -and $_.CommandLine -like '*--private*' }).ProcessId | Where-Object { $_ }) }
 function Stop-Private($ids) { Stop-Process -Id $ids -Force -ErrorAction SilentlyContinue }
-if ($env:ARTERY_LINUX) { . "$PSScriptRoot\..\linux\win.ps1"; $Code = (Use-Linux $Code) + $Far; if ($MoreCode -match 'class Keys2') { $MoreCode = '' } }
+if ($env:ARTERY_LINUX) { . "$PSScriptRoot\..\linux\win.ps1"; $Code = (Use-Linux $Code) + $Far; $MoreCode = $MoreCode -replace '(?s)public static class Keys2 \{.*?\n\}', '' }
 Add-Type -ReferencedAssemblies System.Drawing, System.Core, System ($Code + $MoreCode)
 [void][W]::SetThreadDpiAwarenessContext([IntPtr]-4)
 # For the tests: start `$Exe`, wait for a window title. They count failures in `$script:fails`.
