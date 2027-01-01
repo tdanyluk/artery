@@ -1,0 +1,134 @@
+/// Ours: when the page is written down for the thread that draws strips (draw_thread.blood). That takes a walk over the
+/// page without drawing anything, and happens after a frame for the client that shows a change, or when the view comes
+/// near the end of what the last tape covers.
+namespace app
+
+/// The last tape of a session.
+priv struct TapeDone {
+    session: u32
+    /// What the other thread has of its pictures.
+    reel: paint.Reel = paint.Reel.new()
+    no: u64 = 0
+    loader: str = ""
+    /// The page as it was, and the frame after which that was last looked at.
+    marks: u64 = 0
+    sent: u64 = 0
+    looked: u64 = 0
+    /// What it covers, in CSS pixels.
+    area: base.Rect = base.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    scale: f32 = 0.0
+    /// When it was made, and how long that took.
+    at: u64 = 0
+    took: u64 = 0
+}
+
+priv struct Taping { list: Vec<TapeDone> = [], count: u64 = 0 }
+
+/// Screens on a tape before and after the view.
+priv const SCREENS_BEFORE: f32 = 3.0
+priv const SCREENS_AFTER: f32 = 6.0
+/// With less than this left on one side, and more of the page there, it is time for the next one.
+priv const SCREENS_LEFT: f32 = 1.5
+/// Making tapes may take a fifth of the page's time at most.
+priv const TAPE_REST: u64 = 4
+/// What changes without a trace in the document, as canvases and animations do, is looked at this often.
+priv const TAPE_LOOK: u64 = 1_000_000_000
+
+/// The page's thread, the reader, the network's and this one: with fewer processors they would take turns.
+priv fn can_draw_apart() -> bool needs { std.tasks.Tasks } { std.tasks.Tasks.width() >= 4 }
+
+/// Make the tapes that are due. Returns when to look again, `std.u64.MAX` when nobody wants any.
+priv fn tape_tick(mut tabs: Vec<Cdp>, mut p: web.Page, draws: std.sync.Sink<DrawJob>, mut t: Taping) -> u64 {
+    if t.list.is_empty() && !tabs.any({ c => c.casts.any({ x => x.from_list }) }) { return std.u64.MAX }
+    let want: Vec<(u64, u64)> = []
+    for i in 0..tabs.len() { for k in 0..tabs[i].casts.len() { if tabs[i].casts[k].from_list { want.push((i, k)) } } }
+    let before = t.list.len()
+    t.list.retain { d => want.any({ w => tabs[w.0].casts[w.1].session == d.session && tabs[w.0].frames[0].loader == d.loader }) }
+    if t.list.len() < before { let _ = draws.send(.Keep([d.session for d in t.list])) }
+    // From now on the reader thread has the wire, so that requests pass while a script runs.
+    if !want.is_empty() && !relayed(p) { p.host.hear() }
+    let look = std.u64.MAX
+    for (i, k) in want { look = std.num.min(look, tape_due(mut tabs[i], mut p, k, draws, mut t)) }
+    look
+}
+
+priv fn tape_due(mut c: Cdp, mut p: web.Page, k: u64, draws: std.sync.Sink<DrawJob>, mut t: Taping) -> u64 {
+    let (session, sent, shown) = (c.casts[k].session, c.casts[k].sent, c.casts[k].at)
+    if !c.frames[0].seen.commit || sent == 0 { return std.u64.MAX }
+    let at = t.list.find_index({ d => d.session == session }) ?? t.list.len()
+    if at == t.list.len() { t.list.push(TapeDone { session, loader: c.frames[0].loader.clone() }) }
+    // Nothing has changed since the last frame that was looked at.
+    if t.list[at].looked == shown { return std.u64.MAX }
+    let now = std.perf.now_ns()
+    let next = t.list[at].at + TAPE_REST * t.list[at].took
+    if t.list[at].no > 0 && now < next { return next }
+    use_tab(mut c, mut p)
+    p.host.ensure_layout()
+    let marks = content_marks(mut p)
+    let quiet = t.list[at].no > 0 && marks == t.list[at].marks && covers(t.list[at], p.host)
+    if quiet && sent != t.list[at].sent && now < t.list[at].at + TAPE_LOOK { return t.list[at].at + TAPE_LOOK }
+    t.list[at].looked = shown
+    if quiet && sent == t.list[at].sent { return std.u64.MAX }
+    t.count += 1
+    t.list[at].no = t.count
+    t.list[at].marks = marks
+    t.list[at].sent = sent
+    make_tape(c, mut p, draws, mut t.list[at])
+    std.u64.MAX
+}
+
+/// A number that changes when what a tape shows does, as far as the documents tell: not with the page's own scrolling.
+priv fn content_marks(mut p: web.Page) -> u64 {
+    let h = std.bytes.Bytes.new()
+    h.push_u64_le(p.selection_mark())
+    p.host.mark_contents(mut h)
+    std.bytes.load_u64_le(std.hash.blake3(h), 0)
+}
+
+/// Whether there is enough of the page around the view on the tape.
+priv fn covers(d: TapeDone, h: web.Host) -> bool {
+    if d.scale != h.o.scale { return false }
+    let (y, high) = (h.view.scroll.y, h.view.size.h)
+    let end = std.f32.max(h.view.tree.page.h, high)
+    let (from, to) = (std.f32.max(y - SCREENS_LEFT * high, 0.0), std.f32.min(y + (1.0 + SCREENS_LEFT) * high, end))
+    from >= d.area.y && to <= d.area.y + d.area.h + 1.0 && h.view.scroll.x + h.view.size.w <= d.area.x + d.area.w + 1.0
+}
+
+/// The part of the page for a tape, on whole device pixels.
+priv fn tape_area(h: web.Host) -> base.Rect {
+    let (y, high, k) = (h.view.scroll.y, h.view.size.h, h.o.scale)
+    let end = std.f32.max(h.view.tree.page.h, high)
+    let wide = h.view.scroll.x + h.view.size.w
+    let from = (std.f32.max(y - SCREENS_BEFORE * high, 0.0) * k).floor() / k
+    // A tape has an end at 2^26 pixels. The view and what follows it count more than what was before.
+    let most = 67_000_000.0 / (wide * k * k)
+    if (y - from) + (1.0 + SCREENS_AFTER) * high > most { from = (std.f32.max(y - high, 0.0) * k).floor() / k }
+    let to = std.f32.min(std.f32.min(y + (1.0 + SCREENS_AFTER) * high, end), from + most)
+    base.Rect { x: 0.0, y: from, w: wide, h: to - from }
+}
+
+priv fn make_tape(c: Cdp, mut p: web.Page, draws: std.sync.Sink<DrawJob>, mut d: TapeDone) {
+    let began = std.perf.now_ns()
+    d.area = tape_area(p.host)
+    d.scale = p.host.o.scale
+    p.host.paint_cache.reel.swap(mut d.reel)
+    write_down(mut p.host, d.area, base.BLACK)
+    let made = p.host.paint_cache.take_recorded() ?? paint.Recorded.blank(d.area, d.scale)
+    p.host.paint_cache.reel.swap(mut d.reel)
+    d.at = std.perf.now_ns()
+    d.took = d.at - began
+    let sid = c.sid_of(d.session) ?? return
+    let _ = draws.send(.Tape(Taped { session: d.session, sid, no: d.no, loader: d.loader.clone(), rows: page_rows(p), made: move made }))
+}
+
+/// As `shared_shot` paints a strip: without what stays in place, and `video` where the client plays one.
+priv fn write_down(mut h: web.Host, area: base.Rect, video: base.Color) {
+    for _ in 0..3 {
+        h.prepare_pictures(area)
+        web.paint_selection(mut h)
+        let o = web.screen_paint(area, h.o.scale, base.WHITE, h.o.print, h.o.lcd_text, true, .Some(video), h.o.bars)
+        o.tape = true
+        let _ = paint.render_with(mut h.paint_cache, h.view.tree, h.doc, h.view.styles, mut h.db, h.pictures, o)
+        if !h.repaint_for_fonts() { return }
+    }
+}

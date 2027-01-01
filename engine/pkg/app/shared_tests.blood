@@ -4,12 +4,14 @@ test "every window of a process has its eight pictures, and a full shelf lends n
     provide { Shared } {
         let shelves: Vec<Shelf> = [Shelf {}, Shelf {}, Shelf {}]
         let px: Vec<u8> = Vec.filled(64, 7u8)
-        let names: Set<str> = Set.new()
+        let names: Vec<str> = []
         for k in 0..shelves.len() {
             for i in 0..8 {
                 let _ = i
                 let v = std.json.Value.parse(shelves[k].lend(4, 4, px) ?? "") ?? .Null
-                assert j_num(v, "size", 0.0) == 64.0 && names.insert(j_str(v, "name"))
+                let name = j_str(v, "name")
+                assert j_num(v, "size", 0.0) == 64.0 && name != "" && !names.contains(name)
+                names.push(name)
             }
             assert !shelves[k].has_room(1) && shelves[k].lend(4, 4, px).is_none()
         }

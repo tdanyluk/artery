@@ -1,0 +1,281 @@
+/// Ours: a thread that draws strips of the page for a client that slides them, also while a script holds up the page.
+/// The page's thread writes down how an area around the view is painted (draw_tapes.blood), a "tape", and sends it here.
+/// The thread that reads commands passes requests for strips here past the page's thread.
+///
+/// How a client uses it. All in sessions of pages; numbers are CSS pixels unless said otherwise.
+///
+/// `Page.startScreencast {"shared":true,"fromList":true,...}` turns it on for the session. The answer says
+///   `{"fromList":true}` when that works here, and `{}` when it doesn't (too few processors): then ask as without it.
+/// `Page.captureScreenshot {"shared":true,"fromList":true,"withoutStill":true,"clip":{x,y,width,height,scale}}`, written
+///   without spaces around `:`, is answered from the newest tape and never waits for the page. `scale` is at most 1;
+///   a smaller one gives a small picture of a longer part.
+///   The whole picture: `{"length":L,"rows":"R","tape":N,"loader":"D","origin":[X,Y],"scale":S,"shared":{...}}`.
+///     `length` and `rows` as with other shared pictures (the page's height, and the codes of its rows), both of the
+///     moment of the tape: a strip of an older tape whose rows have other codes now is out of date.
+///     `tape`: a number that grows with each tape of this process. `loader`: the document, as `Page.frameNavigated` has it.
+///     `origin`: the place of the first pixel on the page, in device pixels, whole numbers. `scale`: device pixels for a
+///     CSS pixel in this picture. `shared`: as without `fromList`; hand it back with `Page.releasePicture`.
+///   Nothing usable: `{"tape":N,"loader":"D","incomplete":true,"why":"W","area":[x,y,width,height]}`, without a picture.
+///     `area` is what the tape covers, `tape` is 0 and `area` all 0 when there is none yet. `why`:
+///     `none` no tape yet: ask again soon; `outside` part of the clip lies outside `area`: cut it or ask again after
+///     scrolling; `missing` something there couldn't be written down, or its pictures need too much memory: ask the
+///     same without `fromList`, which waits for the page; `scale` and `still`: a request this thread doesn't do.
+/// `Page.releasePicture {"name":...}` as before, for the pictures of both threads. It is answered by the page.
+/// `Page.stopScreencast`, or the end of the session, ends it. Without `fromList` everything is as it was.
+namespace app
+
+/// What the thread is told. Jobs are done in the order they come.
+priv enum DrawJob {
+    Tape(Taped)
+    /// A client's message for it, as it came.
+    Ask(Vec<u8>)
+    Release(str)
+    /// Only these sessions still want strips.
+    Keep(Vec<u32>)
+    /// The page goes: forget all of it, and say so.
+    End
+}
+
+priv struct Taped { session: u32, sid: str, no: u64, loader: str, rows: str, made: paint.Recorded }
+
+/// One session's newest tape, and the pictures on it.
+pub struct Easel {
+    session: u32, sid: str, no: u64, loader: str, rows: str
+    tape: raster.Tape
+    plates: raster.Plates = raster.Plates {}
+    files: Map<u64, paint.Encoded> = Map.new()
+    /// The strip that needed each decoded picture last, the number of the newest one, and the bytes of all.
+    used: Map<u64, u64> = Map.new()
+    turn: u64 = 0
+    bytes: u64 = 0
+    /// Where the last strip was: pictures near it are decoded ahead.
+    near: raster.Area = raster.Area { x0: 0, y0: 0, x1: 0, y1: 0 }
+    /// Nothing is left to decode ahead.
+    ready: bool = false
+}
+
+pub struct Studio { easels: Vec<Easel> = [], shelf: Shelf = Shelf {} }
+
+/// Decoded pictures of a page take at most this much.
+priv const MOST_PHOTOS: u64 = 64 * 1024 * 1024
+
+/// Whether a client's message is for this thread. Texts within a message have their quotes escaped, so a page can't
+/// make one look like this.
+priv fn says(f: [u8], text: [u8]) -> bool { std.bytes.find(f, 5, f.len(), text) < f.len() }
+
+/// Pass a client's message on: strips of a tape are for the drawing thread, all others for the page.
+priv fn pass_on(to: net.Caller, draws: std.sync.Sink<DrawJob>, move f: Vec<u8>) {
+    if f.len() > 5 && f.len() < 4096 && f[0] == FRAME_CDP {
+        if says(f, b"\"method\":\"Page.captureScreenshot\"") && says(f, b"\"fromList\":true") { let _ = draws.send(.Ask(move f)); return }
+        if says(f, b"\"method\":\"Page.releasePicture\"") { if lent_name(f) is .Some(name) { let _ = draws.send(.Release(move name)) } }
+    }
+    to.send(move f)
+}
+
+priv fn lent_name(f: [u8]) -> Option<str> {
+    let v = std.json.decode_value_bytes(f[5..], 64) ?? return .None
+    .Some(j_str(j_at(v, "params"), "name"))
+}
+
+priv fn draw_thread(jobs: std.sync.Channel<DrawJob>, done: std.sync.Channel<bool>, writes: std.sync.Channel<Vec<u8>>) needs { Shared, std.tasks.Tasks } {
+    let out = writes.sink()
+    let s = Studio {}
+    loop {
+        match move jobs.try_recv() {
+            .Ok(j) => { s.take_job(move j, done, out); continue }
+            .Err(_) => if s.decode_ahead() { continue }
+        }
+        match move (try jobs.recv()) { .Ok(j) => s.take_job(move j, done, out), .Err(_) => break }
+    }
+    s.clear()
+    out.release()
+}
+
+priv fn Studio.take_job(mut s: Studio, move job: DrawJob, done: std.sync.Channel<bool>, out: std.sync.Sink<Vec<u8>>) needs { Shared } {
+    match move job {
+        .Tape(t) => s.hang(move t)
+        .Ask(f) => { let _ = out.send(s.reply(f)) }
+        .Release(name) => s.shelf.release(name)
+        .Keep(list) => s.easels.retain { e => list.contains(e.session) }
+        .End => { s.clear(); let _ = done.send(true) }
+    }
+}
+
+priv fn Studio.clear(mut s: Studio) needs { Shared } {
+    s.easels.clear()
+    for b in mut s.shelf.blocks { b.lent = false; b.used_ns = 0 }
+    s.shelf.tidy(0)
+}
+
+/// Put up a new tape. What only the old one showed goes: the page's side counts on that and sends it again.
+fn Studio.hang(mut s: Studio, move t: Taped) {
+    let Taped { session, sid, no, loader, rows, made } = move t
+    let paint.Recorded { tape, files, shown } = move made
+    let at = s.easels.find_index({ e => e.session == session }) ?? s.easels.len()
+    if at == s.easels.len() { s.easels.push(Easel { session, sid: "", no, loader: "", rows: "", tape: raster.Tape.new() }) }
+    let pixels = std.mem.take(mut tape.pixels)
+    s.easels[at].plates.pixels.retain({ id, _ => tape.uses.contains(id) })
+    for item in move pixels { let (id, bm) = move item; s.easels[at].plates.pixels.insert(id, move bm) }
+    s.easels[at].files.retain({ id, _ => shown.contains(id) })
+    for item in move files { let (id, e) = move item; s.easels[at].files.insert(id, move e) }
+    s.easels[at].drop_photos({ id => shown.contains(id) })
+    s.easels[at].sid = move sid
+    s.easels[at].loader = move loader
+    s.easels[at].rows = move rows
+    s.easels[at].no = no
+    s.easels[at].tape = move tape
+    s.easels[at].ready = false
+}
+
+priv fn Easel.drop_photos(mut e: Easel, keep: (u64) -> bool) {
+    e.plates.photos.retain({ id, _ => keep(id) })
+    e.used.retain({ id, _ => keep(id) })
+    let sum: u64 = 0
+    e.plates.photos.for_each { _, b => sum += b.px.len() }
+    e.bytes = sum
+}
+
+/// Make room for `need` bytes of a picture by dropping those that were needed longest ago, but none of this strip.
+fn Easel.make_room(mut e: Easel, need: u64) -> bool {
+    if need > MOST_PHOTOS { return false }
+    while e.bytes + need > MOST_PHOTOS {
+        let oldest: Option<(u64, u64)> = .None
+        e.used.for_each { id, at =>
+            if at >= e.turn || !e.plates.photos.contains(id) { return }
+            if oldest is .Some(o) { if o.1 <= at { return } }
+            oldest = .Some((id, at))
+        }
+        let id = (oldest ?? return false).0
+        if e.plates.photos.remove(id) is .Some(b) { e.bytes -= b.px.len() }
+        let _ = e.used.remove(id)
+    }
+    true
+}
+
+/// Have a picture decoded, large enough. False when it takes too much memory.
+priv fn Easel.develop(mut e: Easel, want: raster.Want) -> bool {
+    let file: view paint.Encoded = e.files.get_view(want.id) ?? return false
+    if e.plates.photos.get_view(want.id) is .Some(had) { if file.enough(had, want.need) { e.used.insert(want.id, e.turn); return true } }
+    let cost = file.cost(want.need)
+    if cost > MOST_PHOTOS { return false }
+    let bm = file.decode(want.need.w, want.need.h) ?? raster.Bitmap { w: 0, h: 0, px: [] }
+    if e.plates.photos.remove(want.id) is .Some(old) { e.bytes -= old.px.len() }
+    if !e.make_room(bm.px.len()) { return false }
+    e.bytes += bm.px.len()
+    e.plates.photos.insert(want.id, move bm)
+    e.used.insert(want.id, e.turn)
+    true
+}
+
+/// While nobody asks: decode one picture near the last strip, if there is room without dropping another.
+priv fn Studio.decode_ahead(mut s: Studio) -> bool {
+    for e in mut s.easels {
+        if e.ready { continue }
+        let high = e.near.y1 - e.near.y0
+        let a = raster.Area { x0: 0, y0: e.near.y0 - 2 * high, x1: e.tape.w.to_i32(), y1: e.near.y1 + 4 * high }
+        for want in e.tape.wants(a) {
+            let file: view paint.Encoded = e.files.get_view(want.id) ?? continue
+            if e.plates.photos.get_view(want.id) is .Some(had) { if file.enough(had, want.need) { continue } }
+            if e.bytes + file.cost(want.need) > MOST_PHOTOS { continue }
+            let _ = e.develop(want)
+            return true
+        }
+        e.ready = true
+    }
+    false
+}
+
+priv struct Strip { id: i64, sid: str, clip: base.Rect, scale: f32, still: bool }
+
+priv fn strip_of(v: std.json.Value) -> Strip {
+    let p = j_at(v, "params")
+    let k = j_at(p, "clip")
+    let clip = base.Rect { x: j_num(k, "x", 0.0).to_f32(), y: j_num(k, "y", 0.0).to_f32(), w: j_num(k, "width", 0.0).to_f32(), h: j_num(k, "height", 0.0).to_f32() }
+    let id = if v.get_view("id") is .Some(x) { x.as_i64() ?? 0 } else { 0 }
+    Strip { id, sid: j_str(v, "sessionId"), clip, scale: j_num(k, "scale", 1.0).to_f32(), still: !j_bool(p, "withoutStill", false) }
+}
+
+/// The frame that answers a client's message.
+priv fn Studio.reply(mut s: Studio, f: [u8]) -> Vec<u8> needs { Shared } {
+    let out = std.bytes.Bytes.new()
+    let session = std.bytes.load_u32_le(f, 1)
+    let v = std.json.decode_value_bytes(f[5..], 64) ?? std.json.Value.Null
+    let ask = strip_of(v)
+    let sid = ask.sid.clone()
+    for e in s.easels { if e.session == session { sid = e.sid.clone() } }
+    match try s.strip_answer(session, ask) {
+        .Ok(body) => page_result_frame(mut out, session, sid, ask.id, body)
+        .Err(e) => push_frame(mut out, FRAME_CDP, session, cdp_error(ask.id, sid, e))
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn Studio.strip_answer(mut s: Studio, session: u32, ask: Strip) -> str needs { Shared } fails { CdpError } {
+    let at = s.easels.find_index({ e => e.session == session }) ?? return nothing_drawn(.None, "none")
+    let c = ask.clip
+    if !(c.w > 0.0 && c.h > 0.0) || !(c.x + c.y + c.w + c.h).is_finite() { fail cdp_params("A shared picture needs a clip") }
+    if ask.still { return nothing_drawn(.Some(s.easels[at]), "still") }
+    if !(ask.scale > 0.0 && ask.scale <= 1.0) { return nothing_drawn(.Some(s.easels[at]), "scale") }
+    if !s.shelf.has_room(1) { fail cdp_fail("All shared pictures are lent") }
+    let pic = s.easels[at].draw(c, ask.scale) catch { why => return nothing_drawn(.Some(s.easels[at]), if why is .Outside { "outside" } else { "missing" }) }
+    let lent = s.shelf.lend(pic.w, pic.h, pic.px.view_of()) ?? fail cdp_fail("No shared memory for a picture")
+    let e: view Easel = s.easels[at]
+    let k = e.tape.scale * ask.scale
+    "{${e.rows},\"tape\":${e.no},\"loader\":${q(e.loader)},\"origin\":[${(c.x * k).round().to_i32()},${(c.y * k).round().to_i32()}],\"scale\":${num(k.to_f64())},\"shared\":$lent}"
+}
+
+priv fn nothing_drawn(e: Option<view Easel>, why: str) -> str {
+    let .Some(e) = e else { return "{\"tape\":0,\"loader\":\"\",\"incomplete\":true,\"why\":\"$why\",\"area\":[0,0,0,0]}" }
+    let k = e.tape.scale.to_f64()
+    let parts: Vec<str> = []
+    for n in [e.tape.x.to_f64(), e.tape.y.to_f64(), e.tape.w.to_f64(), e.tape.h.to_f64()] { parts.push(num(n / k)) }
+    "{\"tape\":${e.no},\"loader\":${q(e.loader)},\"incomplete\":true,\"why\":\"$why\",\"area\":[${std.text.join(parts, ",")}]}"
+}
+
+/// Why there is no picture: the tape ends before, or something isn't on it.
+@derive(Copy)
+priv enum Lack { Outside, Missing }
+
+/// The picture of a part of the page, or why there is none.
+fn Easel.draw(mut e: Easel, clip: base.Rect, small: f32) -> raster.Bitmap fails { Lack } {
+    let k = e.tape.scale
+    let (w, h) = shot_size(clip, k)
+    if w > 65535 || h > 131072 { fail Lack.Outside }
+    let (x, y) = ((clip.x * k).round().to_i32(), (clip.y * k).round().to_i32())
+    let a = raster.Area { x0: x - e.tape.x, y0: y - e.tape.y, x1: x - e.tape.x + w.to_i32(), y1: y - e.tape.y + h.to_i32() }
+    if a.both(raster.Area { x0: 0, y0: 0, x1: e.tape.w.to_i32(), y1: e.tape.h.to_i32() }) != a { fail Lack.Outside }
+    if !e.tape.is_whole(a) { fail Lack.Missing }
+    if small == 1.0 { e.near = a; e.ready = false; return e.strip(x, y, w, h)? }
+    e.smaller(x, y, w, h, shot_size(clip, k * small))?
+}
+
+priv fn Easel.strip(mut e: Easel, x: i32, y: i32, w: u32, h: u32) -> raster.Bitmap fails { Lack } {
+    e.turn += 1
+    let a = raster.Area { x0: x - e.tape.x, y0: y - e.tape.y, x1: x - e.tape.x + w.to_i32(), y1: y - e.tape.y + h.to_i32() }
+    for want in e.tape.wants(a) { if !e.develop(want) { fail Lack.Missing } }
+    let (pic, whole) = paint.tape_strip(e.tape, e.plates, x, y, w, h)
+    if !whole { fail Lack.Missing }
+    move pic
+}
+
+/// How many rows of a small picture are made from one strip.
+priv const BAND_ROWS: u32 = 64
+
+/// The same made smaller, strip by strip, each with a few rows more on both sides so that no seam shows.
+priv fn Easel.smaller(mut e: Easel, x: i32, y: i32, w: u32, h: u32, size: (u32, u32)) -> raster.Bitmap fails { Lack } {
+    let (kx, ky) = (size.0.to_f32() / w.to_f32(), size.1.to_f32() / h.to_f32())
+    let c = raster.Canvas.new(size.0, size.1)
+    let row: u32 = 0
+    while row < size.1 {
+        let end = std.num.min(row + BAND_ROWS, size.1)
+        let from = std.f32.max((row.to_f32() / ky).floor() - 8.0 / ky, 0.0).to_u32()
+        let to = std.num.min((end.to_f32() / ky + 8.0 / ky).ceil().to_u32(), h)
+        let part = e.strip(x, y + from.to_i32(), w, to - from)?
+        c.save()
+        c.clip_rect(base.Rect { x: 0.0, y: row.to_f32(), w: size.0.to_f32(), h: (end - row).to_f32() })
+        c.image(part, base.Rect { x: 0.0, y: 0.0, w: w.to_f32(), h: part.h.to_f32() }, base.Rect { x: 0.0, y: from.to_f32() * ky, w: w.to_f32() * kx, h: part.h.to_f32() * ky }, .Smooth, 1.0, .SrcOver)
+        c.restore()
+        row = end
+    }
+    c.finish()
+}
