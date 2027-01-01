@@ -108,6 +108,7 @@ fn App.answer(mut a: App, id: u64, r: std.json.Value) {
                 if a.p.scroll.data_strip == -1 { a.give_back(session, s) } else { a.p.scroll.data = .Some(move s) }
             }
             a.p.scroll.data_rows = rows_in(r)
+            a.p.scroll.data_h = a.p.scroll.asked_h
         }
         _ => {}
     }

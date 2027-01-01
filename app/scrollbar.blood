@@ -140,6 +140,9 @@ pub fn App.tend_bar(mut a: App) {
     }
 }
 
+/// Whether its looks are changing.
+pub fn App.bar_fades(a: App) -> bool { a.p.bar.grow > 0.0 && a.p.bar.grow < 1.0 || a.p.bar.shade > 0.0 && a.p.bar.shade < 1.0 }
+
 fn towards(x: f32, goal: f32, step: f32) -> f32 { if x < goal { std.f32.min(goal, x + step) } else { std.f32.max(goal, x - step) } }
 
 /// Changes whenever the bar has to be drawn again.

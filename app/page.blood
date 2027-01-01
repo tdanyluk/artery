@@ -26,7 +26,9 @@ pub struct App {
     select_due: bool = false
     address_held: bool = false
     address_ms: u64 = 0
+    /// The whole page as one picture, while a video is part of it, and all pictures of it on the graphics card: layers.blood.
     image: ui.ImageId = ui.ImageId.none()
+    up: Vec<ui.ImageId> = []
 
     /// The tab that commands and answers are about. It is out of `tabs` while it's here.
     p: Tab = Tab { status: "Starting the engine..." }
@@ -36,6 +38,8 @@ pub struct App {
     front: u64 = 0
     /// Show the page again although nothing on it changed.
     redraw: bool = false
+    /// The next turn of the loop must not wait for anything.
+    soon: bool = false
     /// Counts pages and sizes shown, for `Scroll.turn`.
     turns: u64 = 0
     /// The last tab was closed.
@@ -104,7 +108,7 @@ pub struct App {
     move_x: Option<f32> = .None
     move_y: f32 = 0.0
     move_mods: u32 = 0
-    /// What the window shows, when no single picture has it all.
+    /// What the window shows of a page with a video.
     canvas: Vec<u8> = []
     /// Players, what the page's elements asked of them, and the script's secret name. Without a name there are none.
     media: Vec<Player> = []

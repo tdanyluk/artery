@@ -1,0 +1,160 @@
+/// Shows a page as layers: each picture of it goes to the graphics card once, when it comes, and is only moved from then
+/// on. Bottom to top: the page's colour, the small picture, strips, frames, and what stays in place while the page
+/// scrolls. That is cut out of its frame as pictures of its own; the frame is see-through there.
+namespace artery
+
+/// Pictures on the graphics card. Lent ones have no second copy in memory: when the card is reset, they are gone until the
+/// engine draws them again.
+fn put_up(mut sh: ui.Window, mut up: Vec<ui.ImageId>, pic: image.Image, lent: bool) -> ui.ImageId needs { ui.WindowHost } {
+    let (w, h) = (pic.w.to_u64(), pic.h.to_u64())
+    let id = ui.ImageId.none()
+    if lent && free_slot(up) is .Some(slot) {
+        if sh.upload_external(slot, pic.pixels.view_of(), w, h, .Rgba8) { id = ui.ImageId.external(slot) }
+    }
+    if id.is_none() { id = sh.upload_image(pic.pixels.view_of(), w, h) }
+    if !id.is_none() { up.push(id) }
+    id
+}
+
+fn free_slot(up: Vec<ui.ImageId>) -> Option<ui.ExternalSlot> {
+    for n in 1u32..ui.MAX_EXTERNAL + 1 {
+        let slot = ui.ExternalSlot.new(n)?
+        if !up.contains(ui.ImageId.external(slot)) { return .Some(slot) }
+    }
+    .None
+}
+
+fn take_down(mut sh: ui.Window, id: ui.ImageId) needs { ui.WindowHost } {
+    if id.is_external() { if ui.ExternalSlot.new(id.raw ^ ui.IMAGE_EXTERNAL) is .Some(slot) { sh.clear_external(slot) } } else { sh.release_image(id) }
+}
+
+/// The pixels of a part of a picture.
+fn cut_out(pic: image.Image, p: Part) -> image.Image {
+    let out = Vec.filled((p.w * p.h * 4).to_u64(), 255u8)
+    copy_part(mut out, p.w, p.h, 0, 0, pic.pixels.view_of(), pic.w.to_i64(), pic.h.to_i64(), p)
+    image.Image { w: p.w.to_u32(), h: p.h.to_u32(), pixels: move out }
+}
+
+/// How much is seen of a part of a picture: 0 nothing, 255 all.
+fn veil_part(mut pic: image.Image, p: Part, shown: u8) {
+    let w = pic.w.to_i64()
+    for y in p.y..p.y + p.h {
+        let at = ((y * w + p.x) * 4 + 3).to_u64()
+        for x in 0..p.w.to_u64() { pic.pixels[at + x * 4] = shown }
+    }
+}
+
+/// Put piece `i` up, and what stays in place in it as pictures of their own.
+fn App.put_up_piece(mut a: App, mut sh: ui.Window, i: u64) needs { ui.WindowHost } {
+    let (w, h) = (a.p.scroll.pieces[i].pic.w.to_i64(), a.p.scroll.pieces[i].pic.h.to_i64())
+    let parts: Vec<Part> = []
+    for s in a.p.scroll.pieces[i].still { parts.push(s.part(a.scale, w, h)) }
+    let ids: Vec<ui.ImageId> = []
+    for p in parts { ids.push(if p.w > 0 && p.h > 0 { put_up(mut sh, mut a.up, cut_out(a.p.scroll.pieces[i].pic, p), false) } else { ui.ImageId.none() }) }
+    for p in parts { veil_part(mut a.p.scroll.pieces[i].pic, p, 0u8) }
+    let strip = a.p.scroll.pieces[i].strip >= 0
+    a.p.scroll.pieces[i].id = put_up(mut sh, mut a.up, a.p.scroll.pieces[i].pic, strip)
+    for p in parts { veil_part(mut a.p.scroll.pieces[i].pic, p, 255u8) }
+    a.p.scroll.pieces[i].still_ids = move ids
+}
+
+/// The piece to put up next, the uppermost first.
+fn App.next_up(a: App) -> Option<u64> {
+    let i = a.p.scroll.pieces.len()
+    while i > 0 {
+        i -= 1
+        if a.p.scroll.pieces[i].id.is_none() && !a.p.scroll.pieces[i].pic.pixels.is_empty() { return .Some(i) }
+    }
+    .None
+}
+
+fn App.small_waits(a: App) -> bool { !a.p.scroll.small.is_empty() && a.p.scroll.small_id.is_none() && !a.p.scroll.small[0].pixels.is_empty() }
+
+/// Put up one picture that isn't yet, and take down what is no longer part of the page. One at a time, because it takes a
+/// few ms.
+pub fn App.tend_layers(mut a: App, mut sh: ui.Window) needs { ui.WindowHost } {
+    if a.next_up() is .Some(i) { a.put_up_piece(mut sh, i) } else if a.small_waits() { a.p.scroll.small_id = put_up(mut sh, mut a.up, a.p.scroll.small[0], true) }
+    a.shed_pixels()
+    a.sweep_layers(mut sh)
+    if a.next_up().is_some() || a.small_waits() { a.redraw = true }
+}
+
+/// What is on the graphics card needs no pixels here, but for the newest frame, which the next one changes. A page with
+/// videos is drawn with them: compose.blood.
+fn App.shed_pixels(mut a: App) {
+    if a.has_players() { return }
+    let n = a.p.scroll.pieces.len()
+    for i in 0..n { if !a.p.scroll.pieces[i].id.is_none() && (i + 1 < n || a.p.scroll.pieces[i].strip >= 0) { a.p.scroll.pieces[i].pic.pixels = [] } }
+    if !a.p.scroll.small.is_empty() && !a.p.scroll.small_id.is_none() { a.p.scroll.small[0].pixels = [] }
+}
+
+/// Take down what no piece of the page uses any more.
+pub fn App.sweep_layers(mut a: App, mut sh: ui.Window) needs { ui.WindowHost } {
+    let used: Vec<ui.ImageId> = []
+    for p in a.p.scroll.pieces { used.push(p.id); for id in p.still_ids { used.push(id) } }
+    if !a.p.scroll.small.is_empty() { used.push(a.p.scroll.small_id) }
+    for id in a.up { if !used.contains(id) { take_down(mut sh, id) } }
+    a.up.retain { id => used.contains(id) }
+}
+
+/// Before a page is drawn with a video: what has no pixels any more can't be part of that. The engine draws it again.
+pub fn App.only_with_pixels(mut a: App) {
+    a.p.scroll.pieces.retain { p => !p.pic.pixels.is_empty() }
+    if !a.p.scroll.small.is_empty() && a.p.scroll.small[0].pixels.is_empty() { a.p.scroll.small.clear(); a.p.scroll.small_ms = 0 }
+}
+
+/// The place for the page: its size in pixels, and how many pixels one point of the window has.
+@derive(Copy)
+struct Pane { w: i64, h: i64, k: f32 }
+
+/// Draw the page, `size` large, `top` points below the window's edge.
+pub fn draw_layers(a: App, mut v: ui.View<Msg>, size: ui.Size, top: f32) {
+    let k = a.scale / a.enlarged()
+    // The page begins on a whole pixel, so all of its layers do.
+    let down = (top * k).ceil() / k - top
+    let pane = Pane { w: px(size.w, k), h: px(size.h - down, k), k }
+    let c = a.p.scroll.paper
+    let paper = v.style(ui.Style { bg: .Some(ui.Color.srgb(c[0], c[1], c[2], 1.0)), pad: ui.Insets { left: 0.0, top: down, right: 0.0, bottom: 0.0 } })
+    let clip = v.style(ui.Style { clip_children: true })
+    v.col("page-place", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style: paper }) { mut v =>
+        v.decorative()
+        v.stack("layers", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h - down), style: clip }) { mut v =>
+            if !a.p.scroll.small.is_empty() { draw_rough(a, mut v, pane) }
+            for i in 0..a.p.scroll.pieces.len() { draw_sharp(a, mut v, pane, i) }
+        }
+    }
+}
+
+/// Piece `i`. What stays in place in the newest frame is drawn where it stays; older frames are see-through there.
+fn draw_sharp(a: App, mut v: ui.View<Msg>, pane: Pane, i: u64) {
+    let p: view Piece = a.p.scroll.pieces[i]
+    let (w, h, y) = (p.pic.w.to_i64(), p.pic.h.to_i64(), a.row_of(p.y))
+    layer(mut v, pane, "p$i", p.id, Part { x: 0, y, w, h }, px(p.h, a.scale))
+    if i + 1 < a.p.scroll.pieces.len() && y != 0 { return }
+    for k in 0..p.still_ids.len() {
+        let s = p.still[k].part(a.scale, w, h)
+        layer(mut v, pane, "s$i-$k", p.still_ids[k], Part { y: s.y + a.strays(p.still[k]), ..s }, s.h)
+    }
+}
+
+/// The small picture, stretched over the page as far as it fits it.
+fn draw_rough(a: App, mut v: ui.View<Msg>, pane: Pane) {
+    let (rows, seen) = a.rough()
+    layer(mut v, pane, "rough", a.p.scroll.small_id, Part { x: 0, y: a.row_of(0.0), w: pane.w, h: rows }, seen)
+}
+
+/// The first `rows` rows of the picture `id`, which lies at `at`.
+fn layer(mut v: ui.View<Msg>, pane: Pane, key: str, id: ui.ImageId, at: Part, rows: i64) {
+    let (top, bottom) = (at.y, at.y + std.num.min(rows, at.h))
+    if id.is_none() || bottom <= top || bottom <= 0 || top >= pane.h { return }
+    let k = pane.k
+    let (w, h, seen) = (at.w.to_f32() / k, at.h.to_f32() / k, (bottom - top).to_f32() / k)
+    // A box that reaches from the screen's top to the layer's end, with the layer at its end: so it may begin above it.
+    let place = v.style(ui.Style { pad: ui.Insets { left: at.x.to_f32() / k, top: std.num.max(top, 0).to_f32() / k, right: 0.0, bottom: 0.0 } })
+    let some = v.style(ui.Style { clip_children: bottom - top < at.h })
+    v.col(key, ui.Box { w: .Fixed((at.x + at.w).to_f32() / k), h: .Fixed(bottom.to_f32() / k), justify: .End, style: place }) { mut v =>
+        v.col("rows", ui.Box { w: .Fixed(w), h: .Fixed(seen), style: some }) { mut v =>
+            v.image("picture", ui.Size { w, h }, id)
+        }
+    }
+}

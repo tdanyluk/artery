@@ -20,8 +20,9 @@ try {
   Film 'up while loading' { Turn 25 50 -1 }
   Start-Sleep 3
   Film 'slowly down' { Turn 20 70 1 }
-  Film 'fast down' { Turn 50 12 1 }
-  Film 'fast up' { Turn 40 12 -1 }
+  # Faster, and two looks have too little in common to be compared; scroll.ps1 goes faster.
+  Film 'fast down' { Turn 50 24 1 }
+  Film 'fast up' { Turn 40 24 -1 }
   "$script:fails failed"
 } finally { if ($app -and !$app.HasExited) { Stop-Process -Id $app.Id -Force }; if (!$site.HasExited) { Stop-Process -Id $site.Id -Force } }
 exit $script:fails

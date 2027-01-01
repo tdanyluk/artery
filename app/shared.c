@@ -25,9 +25,9 @@ static Block *take(const uint8_t *name, size_t n, uint64_t size) {
     return free;
 }
 
-// Copies `h` rows of a picture, each `row` bytes apart and `w` pixels of 4 bytes long. The caller has made sure that they
+// Copies `h` rows of a picture from row `first` on, each `row` bytes apart and `w` pixels of 4 bytes long. The caller has made sure that they
 // lie within `size`, and `shared_map` that the block really is as large. Returns 1 when the picture is there.
-int32_t artery_shared_read(const uint8_t *name, size_t n, uint64_t size, uint64_t row, uint32_t w, uint32_t h, uint8_t *out, size_t room) {
+int32_t artery_shared_read(const uint8_t *name, size_t n, uint64_t size, uint64_t row, uint32_t first, uint32_t w, uint32_t h, uint8_t *out, size_t room) {
     size_t line = (size_t)w * 4;
     if (!n || n > NAME || room != line * h) return 0;
     shared_lock();
@@ -35,8 +35,9 @@ int32_t artery_shared_read(const uint8_t *name, size_t n, uint64_t size, uint64_
     if (b) b->readers++;
     shared_unlock();
     if (!b) return 0;
-    if (row == line) memcpy(out, b->at, line * h);
-    else for (uint32_t y = 0; y < h; y++) memcpy(out + y * line, b->at + y * row, line);
+    const uint8_t *from = b->at + first * row;
+    if (row == line) memcpy(out, from, line * h);
+    else for (uint32_t y = 0; y < h; y++) memcpy(out + y * line, from + y * row, line);
     shared_lock();
     b->readers--;
     b->used_ms = shared_ms();

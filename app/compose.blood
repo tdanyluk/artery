@@ -1,4 +1,5 @@
-/// Puts the picture on screen together from the pictures of the page.
+/// Puts the picture on screen together from the pictures of the page, for a page with a video: that is drawn into it.
+/// All other pages are shown as layers (layers.blood).
 ///
 /// Headers and side bars that stay in place while the page scrolls are part of every frame, but not of the strips. When
 /// a frame slides, what it shows of them is cut out, and they are drawn where they stay.
@@ -46,10 +47,6 @@ pub fn blit(mut out: Vec<u8>, w: u64, h: u64, pic: image.Image, top: i64, most: 
     for r in 0..rows { out.copy_from_slice((at + r) * w * 4, pic.pixels.view_of(), (skip + r) * pw * 4, row) }
 }
 
-/// A part of a picture, in pixels.
-@derive(Copy)
-struct Part { x: i64, y: i64, w: i64, h: i64 }
-
 /// Fill the part `p` of `out` from the small picture. Row 0 of `out` is row `top` of the `length` rows it was made of.
 pub fn enlarge(mut out: Vec<u8>, w: u64, h: u64, p: Part, pic: image.Image, top: i64, length: u64) {
     let (pw, ph) = (pic.w.to_u64(), pic.h.to_u64())
@@ -79,11 +76,6 @@ pub fn enlarge(mut out: Vec<u8>, w: u64, h: u64, p: Part, pic: image.Image, top:
     }
 }
 
-fn App.pixels_of(a: App, s: Still, y: f32) -> Part {
-    let (x0, y0) = ((s.x * a.scale).floor().to_i64(), (y * a.scale).floor().to_i64())
-    Part { x: x0, y: y0, w: ((s.x + s.w) * a.scale).ceil().to_i64() - x0, h: ((y + s.h) * a.scale).ceil().to_i64() - y0 }
-}
-
 /// Copy the part `p` of a picture of `from_w` by `from_h` pixels to (`x`, `y`) of one of `w` by `h`.
 fn copy_part(mut out: Vec<u8>, w: i64, h: i64, x: i64, y: i64, pixels: [u8], from_w: i64, from_h: i64, p: Part) {
     let left = std.num.max(0, std.num.max(-x, -p.x))
@@ -100,8 +92,8 @@ fn copy_part(mut out: Vec<u8>, w: i64, h: i64, x: i64, y: i64, pixels: [u8], fro
 /// The part of the page on screen.
 pub fn App.compose(mut a: App, w: u64, h: u64) {
     let bare = !a.covers(a.p.scroll.shown)
-    let slid = a.has_still() && a.offset(a.p.scroll.pieces.len() - 1) != 0
-    if a.canvas.len() != w * h * 4 { a.canvas = Vec.filled(w * h * 4, 255u8) } else if bare { a.fill_paper() }
+    let slid = a.has_still() && a.row_of(a.p.scroll.pieces[a.p.scroll.pieces.len() - 1].y) != 0
+    if a.canvas.len() != w * h * 4 { a.canvas = Vec.filled(w * h * 4, 255u8) } else if bare || slid { a.fill_paper() }
     if !a.p.scroll.small.is_empty() {
         if bare { a.draw_small(w, h, Part { x: 0, y: 0, w: w.to_i64(), h: h.to_i64() }) } else if slid { a.draw_small_under(w, h) }
     }
@@ -115,44 +107,34 @@ fn App.fill_paper(mut a: App) {
     for i in 0..a.canvas.len() { a.canvas[i] = c[i % 4] }
 }
 
-/// Fill `p` with what the small picture has there. The page may have changed since it was made: then what was below the
-/// change is shown as far down as the page has grown.
+/// Fill `p` with what the small picture has there, as far as it fits the page.
 fn App.draw_small(mut a: App, w: u64, h: u64, p: Part) {
-    let s: view Scroll = a.p.scroll
-    let top = (s.shown * a.scale).round().to_i64()
-    let was = if s.small_rows.length > 0.0 { s.small_rows.length } else { s.length }
-    let rows = (was * a.scale).round().to_u64()
-    let change = (std.f32.min(fits_to(s.small_rows, s.rows), 1.0e7) * a.scale).round().to_i64() - top
-    let grown = ((s.length - was) * a.scale).round().to_i64()
-    let above = Part { h: std.num.min(p.h, change - p.y), ..p }
-    if above.h > 0 { enlarge(mut a.canvas, w, h, above, a.p.scroll.small[0], top, rows) }
-    let from = std.num.max(p.y, change + std.num.max(grown, 0))
-    if from < p.y + p.h { enlarge(mut a.canvas, w, h, Part { y: from, h: p.y + p.h - from, ..p }, a.p.scroll.small[0], top - grown, rows) }
+    let top = px(a.p.scroll.shown, a.scale)
+    let (rows, seen) = a.rough()
+    let fits = Part { h: std.num.min(p.h, seen - top - p.y), ..p }
+    if fits.h > 0 { enlarge(mut a.canvas, w, h, fits, a.p.scroll.small[0], top, rows.to_u64()) }
 }
 
 /// The same where frames that slid leave something out.
 fn App.draw_small_under(mut a: App, w: u64, h: u64) {
     for i in 0..a.p.scroll.pieces.len() {
-        let at = a.offset(i)
+        let at = a.row_of(a.p.scroll.pieces[i].y)
         if at == 0 { continue }
         for k in 0..a.p.scroll.pieces[i].still.len() {
-            let p = a.pixels_of(a.p.scroll.pieces[i].still[k], a.p.scroll.pieces[i].still[k].y)
+            let p = a.p.scroll.pieces[i].still[k].part(a.scale, w.to_i64(), h.to_i64())
             p.y += at
             a.draw_small(w, h, p)
         }
     }
 }
 
-/// How many rows below the top of the screen piece `i` begins.
-fn App.offset(a: App, i: u64) -> i64 { (a.p.scroll.pieces[i].y * a.scale).round().to_i64() - (a.p.scroll.shown * a.scale).round().to_i64() }
-
 /// Draw piece `i`. If it slid, what lies under its still parts stays, as far as there is anything to see there.
 fn App.draw_piece(mut a: App, i: u64, w: u64, h: u64) {
-    let at = a.offset(i)
+    let at = a.row_of(a.p.scroll.pieces[i].y)
     let under: Vec<(Part, Vec<u8>)> = []
     if at != 0 {
         for s in a.p.scroll.pieces[i].still {
-            let p = a.pixels_of(s, s.y)
+            let p = s.part(a.scale, w.to_i64(), h.to_i64())
             p.y += at
             if p.w <= 0 || p.h <= 0 || p.y >= h.to_i64() || p.y + p.h <= 0 { continue }
             let was = Vec.filled((p.w * p.h * 4).to_u64(), 255u8)
@@ -160,7 +142,7 @@ fn App.draw_piece(mut a: App, i: u64, w: u64, h: u64) {
             under.push((p, move was))
         }
     }
-    blit(mut a.canvas, w, h, a.p.scroll.pieces[i].pic, at, (a.p.scroll.pieces[i].h * a.scale).round().to_u64())
+    blit(mut a.canvas, w, h, a.p.scroll.pieces[i].pic, at, px(a.p.scroll.pieces[i].h, a.scale).to_u64())
     for (p, was) in under { copy_part(mut a.canvas, w.to_i64(), h.to_i64(), p.x, p.y, was.view_of(), p.w, p.h, Part { x: 0, y: 0, w: p.w, h: p.h }) }
 }
 
@@ -168,9 +150,8 @@ fn App.draw_piece(mut a: App, i: u64, w: u64, h: u64) {
 fn App.draw_still(mut a: App, w: i64, h: i64) {
     let last = a.p.scroll.pieces.len() - 1
     for s in a.p.scroll.pieces[last].still {
-        let from = a.pixels_of(s, s.y)
-        let to = a.pixels_of(s, s.y_at(a.p.scroll.shown))
         let pic: view image.Image = a.p.scroll.pieces[last].pic
-        copy_part(mut a.canvas, w, h, to.x, to.y, pic.pixels.view_of(), pic.w.to_i64(), pic.h.to_i64(), from)
+        let from = s.part(a.scale, pic.w.to_i64(), pic.h.to_i64())
+        copy_part(mut a.canvas, w, h, from.x, from.y + a.strays(s), pic.pixels.view_of(), pic.w.to_i64(), pic.h.to_i64(), from)
     }
 }
