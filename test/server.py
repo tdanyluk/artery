@@ -27,6 +27,9 @@ ANIM = f"""<!doctype html><title>Animation</title>{REPORT}<body style="margin:0"
 <script>let n=0,t0=performance.now();function f(){{n++;b.style.background=`rgb(${{(n*40)%256}},${{(n*8)%256}},90)`;
 if(n%60==0){{say('raf:'+Math.round(60000/(performance.now()-t0)));t0=performance.now()}}requestAnimationFrame(f)}}f()</script>"""
 
+# Signs in some time after it has loaded, as a page does that talks to its server.
+LATE = "<!doctype html><title>Not yet</title><p>Signing in<script>setTimeout(() => { document.cookie = 'late=1; max-age=86400; path=/'; localStorage.late = '1'; document.title = 'Signed in late' }, 1500)</script>"
+
 # Coloured pages, so that an empty picture can be told from a page. Each has a slow stylesheet, and every third is slow itself.
 def quick(n):
     color = ("#ffd9a0", "#a0d9ff", "#c0f0b0", "#f0b0e0")[n % 4]
@@ -106,6 +109,7 @@ class H(BaseHTTPRequestHandler):
         elif self.path == "/boxes": body = BOXES
         elif self.path == "/find": body = FIND
         elif self.path == "/keeps": body = KEEPS
+        elif self.path == "/late": body = LATE
         elif self.path == "/hard": body = hard()
         elif self.path == "/empty": body = "<!doctype html><title>Nothing</title><script>onclick = () => document.title = 'Heard it'</script>"
         elif self.path == "/asks": body = ASKS

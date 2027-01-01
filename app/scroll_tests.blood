@@ -81,10 +81,12 @@ fn nines(n: u64) -> Vec<image.Image> {
     out
 }
 
-test "strips of an earlier page are dropped" {
+test "strips of an earlier page or another tab are dropped" {
     let a = long_page()
     a.keep(piece(0.0, -1))
     let turn = a.p.scroll.turn
+    assert !a.take_strips(Cut { session: "S2", shot: lent(), there: true, turn, strip: 3, at_ms: 5_000, pics: nines(2) })
+    assert !a.covers(300.0)
     assert a.take_strips(Cut { session: "S1", shot: lent(), there: true, turn, strip: 3, at_ms: 5_000, pics: nines(2) })
     assert a.covers(300.0) && a.covers(400.0) && !a.covers(450.0)
     a.new_page()

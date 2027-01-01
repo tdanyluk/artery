@@ -39,27 +39,17 @@ fn App.bring_back(mut a: App, text: str, load: bool) -> bool {
     true
 }
 
-fn tabs_path() -> str needs { std.sys.Env, std.sys.Process } {
-    let s = settings_path()
-    if s.ends_with("settings.json") { "${s[..s.len() - 13]}tabs.json" } else { "$s.tabs" }
-}
-
 /// Keep what is open now, or forget it when the user doesn't want it any more.
-fn tend_last_tabs(mut a: App, at_once: bool) needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+fn App.keep_last_tabs(mut a: App, at_once: bool) {
     if a.private || !at_once && a.now_ms < a.kept_ms + KEEP_EVERY_MS { return }
     a.kept_ms = a.now_ms
     let text = if a.settings.keep_tabs { a.tabs_text() } else { "" }
     if text == a.kept { return }
-    let path = tabs_path()
-    if text.is_empty() { std.sys.Fs.remove(path) catch { _ => {} } } else {
-        let bytes = std.bytes.Bytes.new()
-        bytes.push_str(text)
-        std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move bytes)) catch { _ => {} }
-    }
-    a.kept = text
+    a.kept = text.clone()
+    a.jobs.push(.Keep { path: tabs_path(a.profile), text, locked: false })
 }
 
-fn read_last_tabs() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { std.sys.Fs.read_text(tabs_path()) catch { _ => "" } }
+fn read_last_tabs(settings: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(tabs_path(settings)) catch { _ => "" } }
 
 test "tabs come back in their order, and sleep until they are looked at" {
     let a = App {}

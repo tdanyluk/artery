@@ -162,10 +162,19 @@ fn leads_to_page(msg: Msg) -> bool {
     msg is .Go | .Back | .Forward | .Reload | .Home | .NewTab | .NextTab | .PrevTab | .ShowTab { .. } | .CloseTab { .. } | .CloseThis | .OpenMark { .. }
 }
 
+/// Close whatever stands in place of the page or over it.
+pub fn App.show_page_area(mut a: App) {
+    a.close_find()
+    a.show_settings(false)
+    a.tasks.open = false
+    a.favorites = false
+    a.loads_open = false
+}
+
 pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     // Enter in the homepage field.
     if msg is .Go && a.panel && !a.editing { a.save_home(); return move cmds }
-    if leads_to_page(msg) { a.close_find(); a.show_settings(false); a.tasks.open = false; a.favorites = false; a.loads_open = false }
+    if leads_to_page(msg) { a.show_page_area() }
     match move msg {
         .Edit { change } => a.edit_address(change)
         .Go => {

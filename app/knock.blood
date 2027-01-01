@@ -1,0 +1,61 @@
+/// The other side of the door in single.blood: a second Artery finds the one that runs, tells it its address, and ends.
+namespace artery
+
+/// `Nobody`: it isn't listening yet, or no longer. `Silent`: it listens, but it is stuck.
+enum Knock { Heard, Nobody, Silent }
+
+/// The door of this profile, to keep until the window closes. `None` when another Artery has it, and this one is to end.
+fn come_in(settings: str, address: str) -> Option<Door> needs { Single, Files, std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Process } {
+    let path = lock_path(settings)
+    let give_up = std.sys.Clock.now() + LOCK_WAIT_MS * MS
+    loop {
+        match move take_lock(path) {
+            .Mine { fd } => return .Some(move open_door(path, move fd))
+            .Without => return .Some(move no_door())
+            .Taken => {}
+        }
+        match knock(path, address) { .Heard => return .None, .Silent => break, .Nobody => {} }
+        if std.sys.Clock.now() > give_up { break }
+        std.sys.Clock.sleep(std.time.millis(30))
+    }
+    Single.say("Artery is already running but doesn't answer. If it is asking for a file, answer that first. Otherwise end it in the task manager and try again.")
+    .None
+}
+
+fn knock(path: str, address: str) -> Knock needs { Single, std.sys.Fs, std.sys.Net, std.sys.Clock } {
+    let (port, token, pid) = sign_in(std.sys.Fs.read_text(path) catch { _ => "" }) ?? return .Nobody
+    // Only the program that was started last may bring a window to the front, so it has to pass that on.
+    Single.allow(pid)
+    let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .Some(std.os.Timespec { sec: 0, nsec: 300_000_000 })) catch { _ => return .Nobody }
+    defer std.sys.Net.close_quiet(move fd)
+    let all = std.bytes.of_str("$token$address")
+    let said = try { std.sys.Net.send(fd, all)?; std.sys.Net.shutdown_write(fd)?; std.sys.Net.set_nonblocking(fd, true)?; true } catch { _ => false }
+    if said { hear_answer(fd) } else { .Nobody }
+}
+
+fn hear_answer(fd: std.os.Fd) -> Knock needs { std.sys.Net, std.sys.Clock } {
+    let until = std.sys.Clock.now() + ANSWER_MS * MS
+    let answer = std.bytes.Bytes.new()
+    loop {
+        match try std.sys.Net.recv_upto(fd, mut answer, 16) {
+            .Ok(n) => if n == 0 { return .Nobody } else if answer.view_of() == std.bytes.of_str(HEARD).view_of() { return .Heard }
+            .Err(e) => if !(e.kind is .WouldBlock) { return .Nobody }
+        }
+        if std.sys.Clock.now() > until { return .Silent }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+}
+
+/// Artery was started once more: what was wanted opens here, in a tab of its own.
+pub fn App.open_for_guest(mut a: App, url: str) {
+    a.show_page_area()
+    a.new_tab()
+    let to = if url.is_empty() { a.settings.home.clone() } else { url.clone() }
+    if !to.is_empty() { a.navigate(to) }
+}
+
+fn tend_door(mut a: App, mut d: Door) needs { Single, std.sys.Net, std.sys.Clock } {
+    let url = d.tend(std.sys.Clock.now()) ?? return
+    a.open_for_guest(url)
+    Single.front()
+}

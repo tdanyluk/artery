@@ -33,6 +33,16 @@ test "when the engine ends, the tab on screen opens again and the others when th
     assert a.p.create_id != 0 && a.p.first_url == "https://b.com/"
 }
 
+test "a page that crashed is closed before another one takes its place" {
+    let a = ready()
+    a.p.url = "https://a.com/"
+    a.connected = true
+    a.page_crashed()
+    a.try_again()
+    assert a.outbox.len() == 2 && a.outbox[0].contains("\"method\":\"Target.closeTarget\",\"params\":{\"targetId\":\"T1\"}")
+    assert a.outbox[1].contains("Target.createTarget") && a.p.target.is_empty() && a.p.first_url == "https://a.com/"
+}
+
 test "an engine that keeps ending waits for a click" {
     let a = ready()
     for _ in 0..4 { a.start_engine = false; a.engine_ended() }

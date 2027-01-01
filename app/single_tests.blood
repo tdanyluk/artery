@@ -1,0 +1,85 @@
+/// Tests of the door between two Arterys, and of the files it guards.
+namespace artery
+
+const KEY: str = "00112233445566778899aabbccddeeff"
+
+test "what the lock file says is understood only when it's whole" {
+    assert sign_in(sign_text(50_123u16, KEY, 77u32)) == .Some((50_123u16, KEY.clone(), 77u32))
+    assert sign_in("50123 $KEY 77").is_none() && sign_in("").is_none() && sign_in("\n").is_none()
+    assert sign_in("0 $KEY 77\n").is_none() && sign_in("70000 $KEY 77\n").is_none() && sign_in("50123 short 77\n").is_none()
+}
+
+test "a guest gets what the command line gets, and nothing with a wrong token" {
+    let key = KEY
+    assert wish("${key}https://a.test/x?y", key) == .Some("https://a.test/x?y")
+    assert wish("${key}a.test", key) == .Some("https://a.test") && wish(key, key) == .Some("")
+    assert (wish("${key}file:///C:/secret.txt", key) ?? "").starts_with("https://duckduckgo.com/")
+    assert (wish("${key}javascript:alert(1)", key) ?? "").starts_with("https://duckduckgo.com/")
+    assert wish("00112233445566778899aabbccddeefehttps://a.test", key).is_none()
+    assert wish("GET / HTTP/1.1", key).is_none() && wish("", "").is_none() && wish("https://a.test", "").is_none()
+    let long = key.clone()
+    for _ in 0..MOST_SAID { long.push("a") }
+    assert wish(long, key).is_none()
+    assert wish([48u8, 255u8], key).is_none()
+}
+
+/// Say `text` to the door, as a guest that ends there or one that stays on the line.
+fn say_to(mut lines: Vec<std.os.Fd>, port: u16, text: str, ends: bool) needs { std.sys.Net } {
+    let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None) catch { _ => return }
+    let _ = try std.sys.Net.send(fd, std.bytes.of_str(text))
+    if ends { let _ = try std.sys.Net.shutdown_write(fd) }
+    lines.push_linear(move fd)
+}
+
+/// What the door answered to the guest that came last.
+fn answer_to(lines: Vec<std.os.Fd>) -> str needs { std.sys.Net } {
+    let answer = std.bytes.Bytes.new()
+    let all = lines.view_linear()
+    if all.len() > 0 { let _ = try std.sys.Net.recv_upto(all[all.len() - 1], mut answer, 16) }
+    answer.to_str() ?? ""
+}
+
+/// Tend the door until an address comes, for `ms` at most.
+fn wait_at(mut d: Door, ms: u64) -> Option<str> needs { std.sys.Net, std.sys.Clock } {
+    let until = std.sys.Clock.now() + ms * MS
+    while std.sys.Clock.now() < until {
+        if d.tend(std.sys.Clock.now()) is .Some(url) { return .Some(url) }
+        std.sys.Clock.sleep(std.time.millis(2))
+    }
+    .None
+}
+
+fn is_taken(path: str) -> bool needs { std.sys.Fs } {
+    match move take_lock(path) {
+        .Mine { fd } => { std.sys.Fs.close_quiet(move fd); false }
+        .Taken => true
+        .Without => false
+    }
+}
+
+test "the second one finds the door of the first, strangers don't get in, and the lock is free afterwards" {
+    provide { Files, std.sys.Host } {
+        let dir = fresh_folder("door")?
+        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+        let path = std.path.join(dir, "artery.lock")
+        let door = match move take_lock(path) { .Mine { fd } => move open_door(path, move fd), .Taken | .Without => move no_door() }
+        assert is_taken(path)
+        let (port, token, _) = sign_in(std.sys.Fs.read_text(path) ?? "") ?? (0u16, "", 0u32)
+        assert port != 0
+        let lines = Vec.new_linear<std.os.Fd>()
+        // One that says nothing, one that guesses, one that never stops, and then the right one.
+        say_to(mut lines, port, "", false)
+        say_to(mut lines, port, "${KEY}https://bad.test/", true)
+        say_to(mut lines, port, "GET / HTTP/1.1\r\n\r\n", false)
+        assert wait_at(mut door, 50).is_none()
+        say_to(mut lines, port, "${token}https://good.test/", true)
+        assert wait_at(mut door, 2_000) == .Some("https://good.test/") && answer_to(lines) == HEARD
+        // Nobody may stay longer than the time it has.
+        assert door.guests.len_linear() == 2 && wait_at(mut door, GUEST_MS + 200).is_none() && door.guests.is_empty_linear()
+        std.Vec.drain_with(move lines, { move fd => std.sys.Net.close_quiet(move fd) })
+        door.shut()
+        assert (std.sys.Fs.read_text(path) ?? "?") == "" && is_taken(path)
+        Door.leave(move door)
+        assert !is_taken(path)
+    }
+}

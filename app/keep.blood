@@ -1,0 +1,98 @@
+/// The files of the profile: the settings, and beside them the cookies, what pages store, the open tabs and the lock. Each
+/// is written beside the old one and then takes its place, so a crash or a power cut leaves the old file or the new one,
+/// never half of one.
+namespace artery
+
+/// Another program may hold a file for a moment, such as a virus scanner.
+const TRIES: u64 = 3
+const TRY_AGAIN_MS: i64 = 100
+
+/// Settings live next to the program, so the folder can be moved: `ARTERY_SETTINGS`, or `settings.json`.
+fn settings_path() -> str needs { std.sys.Env, std.sys.Process } {
+    if std.sys.Env.var("ARTERY_SETTINGS") is .Some(p) { return p }
+    let me = std.sys.Process.self_path() catch { _ => return "settings.json" }
+    let flavor = std.path.host_flavor()
+    std.path.join_in(flavor, std.path.parent_in(flavor, me) ?? ".", "settings.json")
+}
+
+/// The file `name` that belongs to the settings in `settings`. When those have a name of their own, it's theirs with `ending`.
+fn beside(settings: str, name: str, ending: str) -> str {
+    if settings.ends_with("settings.json") { "${settings[..settings.len() - 13]}$name" } else { "$settings$ending" }
+}
+
+fn jar_path(settings: str) -> str { beside(settings, "cookies.dat", ".cookies") }
+fn stores_path(settings: str) -> str { "${jar_path(settings)}.pages" }
+fn tabs_path(settings: str) -> str { beside(settings, "tabs.json", ".tabs") }
+fn lock_path(settings: str) -> str { beside(settings, "artery.lock", ".lock") }
+
+/// Something to do with a file. They are done in the order they came: file_thread.blood.
+pub enum Job {
+    Sweep { settings: str }
+    /// An empty text removes the file. `locked`: only this user can read it.
+    Keep { path: str, text: str, locked: bool }
+    Change { settings: str, changes: Vec<Change> }
+    Mark { path: str }
+    Pdf { folder: str, page: Printed }
+}
+
+/// What came of it, if somebody waits for that.
+pub enum News {
+    Settings { now: Settings }
+    Failed { why: str }
+    Pdf { load: Load }
+}
+
+fn Job.run(j: Job) -> Option<News> needs { Files, std.sys.Fs, std.sys.Random, std.sys.Clock } {
+    match j {
+        .Sweep { settings } => sweep(settings)
+        .Keep { path, text, locked } => keep_text(path, text, locked)
+        .Change { settings, changes } => return .Some(change_settings(settings, changes))
+        .Mark { path } => { let _ = Files.mark(path) }
+        .Pdf { folder, page } => return .Some(save_pdf(folder, page))
+    }
+    .None
+}
+
+/// Put `bytes` in the place of the file. Who may read the old one may read the new one.
+fn keep_file(path: str, bytes: Vec<u8>) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    for i in 0..TRIES {
+        if i > 0 { std.sys.Clock.sleep(std.time.millis(TRY_AGAIN_MS)) }
+        if (try std.sys.Fs.write(path, bytes)).is_ok() { return true }
+    }
+    false
+}
+
+fn keep_text(path: str, text: str, locked: bool) needs { Files, std.sys.Fs, std.sys.Random, std.sys.Clock } {
+    if text.is_empty() { std.sys.Fs.remove(path) catch { _ => {} }; return }
+    if !locked { let _ = keep_file(path, std.bytes.of_str(text)); return }
+    let sealed = lock_text(text)
+    if sealed.is_empty() || Files.own(path) == 0 { return }
+    let _ = keep_file(path, sealed)
+}
+
+/// What is in the settings file now. `.None` when it is damaged or can't be read, and then it must stay as it is.
+fn read_settings(path: str) -> Option<Settings> needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read(path) catch { e => if e.kind is .NotFound { return .Some(Settings {}) } else { return .None } }
+    settings_in(std.text.from_utf8(bytes) ?? return .None)
+}
+
+/// Read, change and replace: a private window may have changed the file meanwhile.
+fn change_settings(path: str, changes: Vec<Change>) -> News needs { std.sys.Fs, std.sys.Clock } {
+    let now = move read_settings(path) ?? return .Failed { why: "Not saved: settings.json is damaged. Repair or delete it." }
+    for c in changes { now.apply(c) }
+    if !keep_file(path, std.bytes.of_str(now.text())) { return .Failed { why: "Not saved: settings.json can't be written." } }
+    .Settings { now: move now }
+}
+
+/// Take away new files that a crash kept from their place.
+fn sweep(settings: str) needs { std.sys.Fs } {
+    let flavor = std.path.host_flavor()
+    let folder = std.path.parent_in(flavor, settings) ?? "."
+    let starts: Vec<str> = []
+    for path in [settings.clone(), jar_path(settings), stores_path(settings), tabs_path(settings)] {
+        if std.path.file_name_view_in(flavor, path) is .Some(leaf) { starts.push(".$leaf.blood-tmp-") }
+    }
+    for e in std.sys.Fs.list(folder) catch { _ => return } {
+        if starts.any({ s => e.name.starts_with(s) }) { std.sys.Fs.remove(std.path.join_in(flavor, folder, e.name)) catch { _ => {} } }
+    }
+}

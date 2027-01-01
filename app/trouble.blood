@@ -47,9 +47,15 @@ pub fn App.try_again(mut a: App) {
     a.p.trouble = .None
     if blind { a.misses = 0; a.start_pictures(); return }
     if a.stopped { a.stopped = false; a.start_engine = true; a.ends_ms.clear(); a.p.status = "Starting the engine..."; return }
-    if a.p.gone { a.renew(); a.want_page(); return }
+    if a.p.gone { a.leave_dead_page(); a.want_page(); return }
     let url = a.p.url.clone()
     if !url.is_empty() { a.navigate(url) }
+}
+
+/// The page's process is gone, but the engine still keeps its place.
+pub fn App.leave_dead_page(mut a: App) {
+    if !a.p.target.is_empty() { a.close_page(a.p.target.clone()) }
+    a.renew()
 }
 
 /// The current tab's page is gone: forget it, but not its address.

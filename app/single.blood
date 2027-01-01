@@ -1,0 +1,133 @@
+/// One Artery per profile, like Chrome: two of them would write over each other's cookies. The first one holds a lock on a
+/// file beside the settings, in which it says how to reach it. The next one hands its address over and ends. The system
+/// lets go of the lock when a program ends, however that happens. Private windows write no such files and need no lock.
+namespace artery
+
+extern service Single {
+    fn allow(pid: u32) = "artery_single_allow";
+    fn front() = "artery_single_front";
+    fn say(text: [u8]) = "artery_single_say";
+}
+
+/// The letters of the token, and the most that a guest may say: a little more than Windows lets a command have.
+const TOKEN_LEN: u64 = 32
+const MOST_SAID: u64 = 33_000
+const MOST_GUESTS: u64 = 8
+const GUEST_MS: u64 = 1_000
+/// How long a guest waits for an answer, and for a window that is just opening or closing.
+const ANSWER_MS: u64 = 2_000
+const LOCK_WAIT_MS: u64 = 10_000
+const HEARD: str = "ok"
+
+/// Another program on this computer that has connected. Until its token is right it may be anybody.
+pub linear struct Guest { fd: std.os.Fd, said: std.bytes.Bytes, until: u64 }
+
+/// `lock`: the file, held as long as the window is there. `ear`: where guests connect.
+pub linear struct Door { lock: Option<std.os.Fd> = .None, ear: Option<std.os.Fd> = .None, token: str = "", guests: Vec<Guest> }
+
+/// What came of an attempt to take the lock. `Without`: this folder can't be written to, so there is nothing to guard.
+linear enum Lock { Mine { fd: std.os.Fd }, Taken, Without }
+
+fn take_lock(path: str) -> Lock needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open(path, .ReadWriteCreateNoFollow) catch { _ => return .Without }
+    let why = match try std.sys.Fs.lock(fd, .ExclusiveNonBlocking) { .Ok(_) => return .Mine { fd: move fd }, .Err(e) => e.kind }
+    std.sys.Fs.close_quiet(move fd)
+    if why is .WouldBlock { .Taken } else { .Without }
+}
+
+/// What the file says: port, token and process.
+fn sign_text(port: u16, token: str, pid: u32) -> str { "$port $token $pid\n" }
+
+fn sign_in(text: str) -> Option<(u16, str, u32)> {
+    if !text.ends_with("\n") { return .None }
+    let parts = text.trim().split(" ")
+    if parts.len() != 3 || parts[1].len() != TOKEN_LEN { return .None }
+    let port = parts[0].parse_u64() ?? 0
+    let pid = parts[2].parse_u64() ?? 0
+    if port == 0 || port > 65_535 || pid > 0xFFFF_FFFF { return .None }
+    .Some((port.to_u16(), parts[1].clone(), pid.to_u32()))
+}
+
+/// Listen on this computer only, and write into the locked file where.
+fn open_door(path: str, move lock: std.os.Fd) -> Door needs { Files, std.sys.Fs, std.sys.Net, std.sys.Random, std.sys.Process } {
+    let token = random_token() catch { _ => "" }
+    // A file that others could read must not hold the token.
+    let ear: Option<std.os.Fd> = if !token.is_empty() && Files.own(path) != 0 { move listen_here() } else { .None }
+    let port: u16 = if ear is .Some(fd) { std.sys.Net.local_port(fd) ?? 0u16 } else { 0u16 }
+    write_sign(lock, if port == 0 { "" } else { sign_text(port, token, std.sys.Process.pid()) })
+    Door { lock: .Some(move lock), ear: move ear, token, guests: Vec.new_linear<Guest>() }
+}
+
+fn listen_here() -> Option<std.os.Fd> needs { std.sys.Net } {
+    let fd = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions { backlog: 8 }) catch { _ => return .None }
+    if (try std.sys.Net.set_nonblocking(fd, true)).is_ok() { return .Some(move fd) }
+    std.sys.Net.close_quiet(move fd)
+    .None
+}
+
+fn write_sign(lock: std.os.Fd, text: str) needs { std.sys.Fs } {
+    std.sys.Fs.truncate(lock, 0) catch { _ => return }
+    let _ = std.sys.Fs.write_at(lock, 0, std.bytes.of_str(text)) catch { _ => 0 }
+}
+
+/// What a guest wants: an address, empty for none. `None` when it isn't one of ours. It may ask for nothing that
+/// whoever starts Artery can't ask for.
+fn wish(said: [u8], token: str) -> Option<str> {
+    if token.len() != TOKEN_LEN || said.len() < TOKEN_LEN || said.len() > MOST_SAID { return .None }
+    if !std.crypto.ct_eq(said[..TOKEN_LEN], std.bytes.of_str(token)) { return .None }
+    .Some(to_url(std.text.from_utf8_slice(said[TOKEN_LEN..]) ?? return .None))
+}
+
+/// What a guest has said so far. `.Some(true)`: that was all. `.Some(false)`: there is more to come. `None`: send it away.
+fn Guest.hear(mut g: Guest, now: u64) -> Option<bool> needs { std.sys.Net } {
+    match try std.sys.Net.recv_upto(g.fd, mut g.said, MOST_SAID + 1 - g.said.len()) {
+        .Ok(n) => if n == 0 { .Some(true) } else if g.said.len() > MOST_SAID { .None } else { .Some(false) }
+        .Err(e) => if e.kind is .WouldBlock && now < g.until { .Some(false) } else { .None }
+    }
+}
+
+fn Guest.leave(move g: Guest) needs { std.sys.Net } { let Guest { fd, .. } = move g; std.sys.Net.close_quiet(move fd) }
+
+/// A door nobody can come through, and that holds no lock.
+fn no_door() -> Door { Door { guests: Vec.new_linear<Guest>() } }
+
+/// Look whether somebody knocked, without waiting. The address that is to be opened, if one came.
+pub fn Door.tend(mut d: Door, now: u64) -> Option<str> needs { std.sys.Net } {
+    if d.ear is .Some(ear) { if d.guests.len() < MOST_GUESTS {
+        match move try std.sys.Net.accept_nonblocking(ear) {
+            .Ok(fd) => d.guests.push_linear(Guest { fd: move fd, said: std.bytes.Bytes.new(), until: now + GUEST_MS * MS })
+            .Err(_) => {}
+        }
+    } }
+    let wanted: Option<str> = .None
+    let guests = move std.mem.replace(mut d.guests, Vec.new_linear<Guest>())
+    while !guests.is_empty_linear() {
+        let guest = guests.pop_linear() catch { _ => break }
+        let heard = guest.hear(now)
+        if heard is .Some(false) { d.guests.push_linear(move guest); continue }
+        let Guest { fd, said, .. } = move guest
+        if heard.is_some() && wanted.is_none() {
+            wanted = wish(said, d.token)
+            if wanted.is_some() { let _ = try std.sys.Net.send(fd, std.bytes.of_str(HEARD)) }
+        }
+        std.sys.Net.close_quiet(move fd)
+    }
+    std.Vec.drain_with(move guests, { move g => Guest.leave(move g) })
+    wanted
+}
+
+/// Nobody is let in any more. Whoever comes now waits until the lock is free.
+pub fn Door.shut(mut d: Door) needs { std.sys.Net, std.sys.Fs } {
+    if d.lock is .Some(fd) { write_sign(fd, "") }
+    if move std.mem.replace(mut d.ear, .None) is .Some(ear) { std.sys.Net.close_quiet(move ear) }
+    std.Vec.drain_with(move std.mem.replace(mut d.guests, Vec.new_linear<Guest>()), { move g => Guest.leave(move g) })
+}
+
+/// Free the lock.
+pub fn Door.leave(move d: Door) needs { std.sys.Net, std.sys.Fs } {
+    d.shut()
+    let Door { lock, ear, guests, .. } = move d
+    if move lock is .Some(fd) { std.sys.Fs.close_quiet(move fd) }
+    if move ear is .Some(fd) { std.sys.Net.close_quiet(move fd) }
+    std.Vec.drain_with(move guests, { move g => Guest.leave(move g) })
+}

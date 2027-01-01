@@ -1,0 +1,61 @@
+/// The window closes: what a site has just stored, such as a sign-in, is asked for once more and written down.
+namespace artery
+
+pub const ID_LAST_JAR: u64 = 15
+pub const ID_LAST_STORES: u64 = 16
+/// An engine that says nothing for so long keeps its last words.
+const LAST_WORDS_MS: u64 = 1_000
+
+fn App.ask_last_words(mut a: App) {
+    if a.private || !a.connected { return }
+    a.jar.cleared = false
+    a.stores.cleared = false
+    a.command(ID_LAST_JAR, "", "Storage.getCookies", "{}")
+    a.command(ID_LAST_STORES, "", "Blood.getStorage", "{\"since\":${a.stores.mark}}")
+    a.last_asks = 2
+}
+
+fn App.last_words_came(mut a: App, id: u64) { if id == ID_LAST_JAR || id == ID_LAST_STORES { a.last_asks -= 1 } }
+
+/// Wait for the answers, but not for long.
+fn hear_last_words(mut a: App, mut conn: http.WsConn) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } {
+    a.ask_last_words()
+    let until = std.sys.Clock.now() + LAST_WORDS_MS * MS
+    while a.last_asks > 0 && std.sys.Clock.now() < until {
+        if !exchange(mut a, mut conn, 5 * MS) { return }
+    }
+}
+
+/// Nobody is to see or hear the window while it does this. The lock goes last: until then another Artery waits.
+fn wind_down(mut a: App, mut sh: ui.Window, move work: Option<std.sys.Thread<Cut>>, move conn: Option<http.WsConn>, move files: FileThread, move door: Door)
+    needs { Files, Media, ui.WindowHost, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, http.HostLookup, tls.Tls } {
+    door.shut()
+    sh.set_visible(false)
+    end_media()
+    if move conn is .Some(c) {
+        let live = move c
+        hear_last_words(mut a, mut live)
+        http.WsConn.abort(move live)
+    }
+    a.keep_changes()
+    // Whoever closes the last tab wants none back, but the one before is still known.
+    if !a.quit { a.keep_last_tabs(true) }
+    let _ = files.tend(mut a)
+    FileThread.end(move files)
+    if move work is .Some(t) { let _ = std.sys.Thread.join(move t) }
+    Door.leave(move door)
+}
+
+test "a window that closes waits for two answers, and a private one for none" {
+    let a = App { connected: true }
+    a.ask_last_words()
+    assert a.outbox.len() == 2 && a.last_asks == 2
+    a.receive("{\"id\":15,\"result\":{\"cookies\":[{\"name\":\"id\",\"value\":\"1\",\"domain\":\"a.test\",\"path\":\"/\",\"expires\":1893456000}]}}")
+    a.receive("{\"id\":16,\"result\":{\"mark\":3}}")
+    assert a.last_asks == 0 && a.jar.text.contains("a.test")
+    a.keep_changes()
+    assert a.jobs.len() == 1
+    let hidden = App { connected: true, private: true }
+    hidden.ask_last_words()
+    assert hidden.outbox.is_empty() && hidden.last_asks == 0
+}

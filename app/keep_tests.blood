@@ -1,0 +1,76 @@
+/// Tests of the profile's files and the thread that writes them.
+namespace artery
+
+/// An empty folder for one test.
+fn fresh_folder(name: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let path = std.path.join(std.sys.Env.var("TEMP") ?? "/tmp", "artery-test-$name-${std.sys.Process.pid()}")
+    std.sys.Fs.make_dir_all(path)?
+    path
+}
+
+test "the files of a profile lie beside its settings" {
+    assert jar_path("C:\\x\\settings.json") == "C:\\x\\cookies.dat" && stores_path("C:\\x\\settings.json") == "C:\\x\\cookies.dat.pages"
+    assert lock_path("/x/settings.json") == "/x/artery.lock" && tabs_path("/x/mine.json") == "/x/mine.json.tabs"
+    assert lock_path("/x/mine.json") == "/x/mine.json.lock"
+}
+
+test "settings are read, changed and replaced, and damaged ones stay as they are" {
+    provide { Files, std.sys.Host } {
+        let dir = fresh_folder("keep")?
+        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+        let path = std.path.join(dir, "settings.json")
+        assert change_settings(path, [.Home { url: "https://one.test/" }]) is .Settings { .. }
+        // Somebody else has changed it meanwhile.
+        assert change_settings(path, [.Add { url: "https://two.test/", title: "Two" }]) is .Settings { .. }
+        let s = read_settings(path) ?? Settings {}
+        assert s.home == "https://one.test/" && s.has("https://two.test/")
+        std.sys.write_text(path, "{\"home\": ")?
+        assert change_settings(path, [.KeepTabs { on: true }]) is .Failed { .. }
+        assert std.sys.Fs.read_text(path)? == "{\"home\": "
+    }
+}
+
+test "what a crash left half done is taken away, and nothing else" {
+    provide { std.sys.Host } {
+        let dir = fresh_folder("sweep")?
+        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+        let at = dir
+        for name in [".cookies.dat.blood-tmp-7-1", ".other.txt.blood-tmp-7-1", "cookies.dat", "settings.json"] { std.sys.write_text(std.path.join(at, name), "x")? }
+        sweep(std.path.join(at, "settings.json"))
+        assert std.sys.Fs.list(at)?.len() == 3 && !std.sys.Fs.exists(std.path.join(at, ".cookies.dat.blood-tmp-7-1"))?
+    }
+}
+
+test "the file thread does everything in its order, and the window waits for it only at the end" {
+    provide { Files, std.sys.Host, std.sys.Threads.Live } {
+        let dir = fresh_folder("files")?
+        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+        let a = App { profile: std.path.join(dir, "settings.json") }
+        let files = move FileThread.start(100)
+        let began = std.sys.Clock.now()
+        for i in 0..4 { a.jobs.push(.Keep { path: tabs_path(a.profile), text: "$i", locked: false }) }
+        a.changes.push(.KeepTabs { on: true })
+        a.keep_changes()
+        assert !files.tend(mut a) && a.jobs.is_empty()
+        // Half a second of work for the disk, and next to none for the window.
+        assert std.sys.Clock.now() - began < 50 * MS
+        FileThread.end(move files)
+        assert std.sys.Clock.now() - began >= 500 * MS
+        assert read_last_tabs(a.profile) == "3" && (read_settings(a.profile) ?? Settings {}).keep_tabs
+    }
+}
+
+test "the settings in use follow the file" {
+    provide { Files, std.sys.Host, std.sys.Threads.Live } {
+        let dir = fresh_folder("news")?
+        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+        let a = App { profile: std.path.join(dir, "settings.json") }
+        let files = move FileThread.start(0)
+        a.changes.push(.Home { url: "https://one.test/" })
+        a.keep_changes()
+        let until = std.sys.Clock.now() + 2_000 * MS
+        while !files.tend(mut a) && std.sys.Clock.now() < until { std.sys.Clock.sleep(std.time.millis(2)) }
+        assert a.settings.home == "https://one.test/"
+        FileThread.end(move files)
+    }
+}

@@ -48,16 +48,14 @@ fn free_path(folder: str, name: str) -> str needs { std.sys.Fs } {
     ""
 }
 
-/// Write the PDF and list it with the downloads.
-fn App.save_pdf(mut a: App, x: Printed) needs { std.sys.Fs } {
+/// Write the PDF, which then stands among the downloads.
+fn save_pdf(folder: str, x: Printed) -> News needs { std.sys.Fs } {
     let bytes: Vec<u8> = []
-    let _ = std.enc.base64_decode(x.data, .Standard, mut bytes.items) catch { _ => { a.p.status = "The page couldn't be made into a PDF"; return } }
-    let path = free_path(a.files.folder, x.name)
+    let _ = std.enc.base64_decode(x.data, .Standard, mut bytes.items) catch { _ => return .Failed { why: "The page couldn't be made into a PDF" } }
+    let path = free_path(folder, x.name)
     let size = bytes.len().to_f64()
-    std.sys.Fs.write(path, bytes) catch { _ => { a.p.status = "The PDF couldn't be saved"; return } }
-    a.loads.push(Load { guid: "", name: path[a.files.folder.len() + 1..].clone(), total: size, got: size, state: "completed", path })
-    a.loads_open = true
-    a.turned += 1
+    std.sys.Fs.write(path, bytes) catch { _ => return .Failed { why: "The PDF couldn't be saved" } }
+    .Pdf { load: Load { guid: "", name: path[folder.len() + 1..].clone(), total: size, got: size, state: "completed", path } }
 }
 
 test "a title becomes a name that Windows takes" {

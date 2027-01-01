@@ -1,0 +1,89 @@
+/// Files are written by a thread of their own, one after the other, so that the window never waits for the disk.
+namespace artery
+
+/// The thread's end of the two queues. `pause_ms`: how much slower than it is the disk shall seem.
+linear struct Desk { jobs: std.sync.Receiver<Job>, news: std.sync.Sink<News>, pause_ms: u64 }
+
+/// The window's end.
+pub linear struct FileThread { jobs: std.sync.Channel<Job>, news: std.sync.Channel<News>, thread: Option<std.sys.Thread<()>> }
+
+fn work_on_files(move d: Desk) needs { Files, std.sys.Fs, std.sys.Random, std.sys.Clock } {
+    let Desk { jobs, news, pause_ms } = move d
+    loop {
+        let job = try { jobs.recv()? } catch { _ => break }
+        if pause_ms > 0 { std.sys.Clock.sleep(std.time.millis(pause_ms.to_i64())) }
+        if job.run() is .Some(n) { let _ = news.send(n) }
+    }
+    std.sync.Receiver.release(move jobs)
+    std.sync.Sink.release(move news)
+}
+
+/// `ARTERY_SLOW_FILES` is for the tests: so many ms more for each file.
+fn file_pause() -> u64 needs { std.sys.Env } { (std.sys.Env.var("ARTERY_SLOW_FILES") ?? "").parse_u64() ?? 0 }
+
+pub fn FileThread.start(pause_ms: u64) -> FileThread needs { std.sys.Threads, Files, std.sys.Fs, std.sys.Random, std.sys.Clock } {
+    let jobs = std.sync.Channel.unbounded<Job>()
+    let news = std.sync.Channel.unbounded<News>()
+    let desk = Desk { jobs: std.sync.Channel.with_receiver(jobs, { r => r.share() }), news: news.sink(), pause_ms }
+    let thread: Option<std.sys.Thread<()>> = match move std.sys.Thread.spawn(move desk, std.sys.Thread.Options {}, work_on_files) {
+        .Ok(t) => .Some(move t)
+        .Err(e) => {
+            let std.sys.Thread.SpawnError { arg, .. } = move e
+            let Desk { jobs, news, .. } = move arg
+            std.sync.Receiver.release(move jobs)
+            std.sync.Sink.release(move news)
+            .None
+        }
+    }
+    FileThread { jobs: move jobs, news: move news, thread: move thread }
+}
+
+/// Hand over what there is to do, and take in what came of the rest. True when the settings are others now.
+pub fn FileThread.tend(f: FileThread, mut a: App) -> bool needs { Files, std.sys.Fs, std.sys.Random, std.sys.Clock } {
+    while !a.jobs.is_empty() {
+        let job = a.jobs.remove(0) catch { _ => break }
+        // Without a thread the window does it itself.
+        if f.thread.is_some() { let _ = f.jobs.send(move job) } else if job.run() is .Some(n) { let _ = f.news.send(n) }
+    }
+    let changed = false
+    loop {
+        match f.news.try_recv() {
+            .Ok(n) => { if a.news_came(n) { changed = true } }
+            .Err(_) => return changed
+        }
+    }
+}
+
+/// Returns when everything is written.
+pub fn FileThread.end(move f: FileThread) {
+    let FileThread { jobs, news, thread } = move f
+    std.sync.Channel.close(jobs)
+    if move thread is .Some(t) { std.sys.Thread.join(move t) }
+    std.sync.Channel.release(move jobs)
+    std.sync.Channel.release(move news)
+}
+
+/// True when it was about the settings.
+fn App.news_came(mut a: App, n: News) -> bool {
+    match n {
+        .Settings { now } => {
+            let old = std.mem.replace(mut a.settings, now.clone())
+            if old.photos != a.settings.photos || old.scripts != a.settings.scripts { a.limit_all() }
+            if old.who.text() != a.settings.who.text() { a.identify_all() }
+            return true
+        }
+        .Failed { why } => a.p.status = why.clone()
+        .Pdf { load } => { a.loads.push(load.clone()); a.loads_open = true; a.turned += 1 }
+    }
+    false
+}
+
+/// Queue what has changed since it was last written down.
+fn App.keep_changes(mut a: App) {
+    if !a.changes.is_empty() {
+        let changes = std.mem.replace(mut a.changes, [])
+        a.jobs.push(.Change { settings: a.profile.clone(), changes })
+    }
+    a.keep_jar()
+    a.keep_stores()
+}

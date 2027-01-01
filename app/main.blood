@@ -42,32 +42,6 @@ fn show_page(mut a: App, mut sh: ui.Window) needs { ui.WindowHost, Media } {
     if !id.is_none() { a.image = id }
 }
 
-/// Settings live next to the program, so the folder can be moved: `ARTERY_SETTINGS`, or `settings.json`.
-fn settings_path() -> str needs { std.sys.Env, std.sys.Process } {
-    if std.sys.Env.var("ARTERY_SETTINGS") is .Some(p) { return p }
-    let me = std.sys.Process.self_path() catch { _ => return "settings.json" }
-    let flavor = std.path.host_flavor()
-    std.path.join_in(flavor, std.path.parent_in(flavor, me) ?? ".", "settings.json")
-}
-
-/// `None` when the file is damaged.
-fn read_settings() -> Option<Settings> needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    settings_in(std.sys.Fs.read_text(settings_path()) catch { _ => "" })
-}
-
-/// Bring the file up to date and take over what it says then.
-fn save_changes(mut a: App) needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    let changes = std.mem.replace(mut a.changes, [])
-    let s = read_settings() ?? { a.p.status = "Not saved: settings.json is damaged. Repair or delete it."; return }
-    for c in changes { s.apply(c) }
-    let bytes = std.bytes.Bytes.new()
-    bytes.push_str(s.text())
-    std.sys.Fs.write(settings_path(), std.bytes.Bytes.into_vec(move bytes)) catch { _ => { a.p.status = "Not saved: settings.json can't be written."; return } }
-    let old = std.mem.replace(mut a.settings, move s)
-    if old.photos != a.settings.photos || old.scripts != a.settings.scripts { a.limit_all() }
-    if old.who.text() != a.settings.who.text() { a.identify_all() }
-}
-
 /// Entries chosen in the menu of the title bar.
 fn tend_title_menu(mut a: App) needs { Caption } {
     let s = a.settings.clone()
@@ -159,16 +133,17 @@ fn tend(mut a: App, mut link: Link, move conn: Option<http.WsConn>) -> Option<ht
 }
 
 /// The state at the start: the settings are read, and the first page is asked for.
-fn begin(first: str, private: bool) -> App needs { Files, std.sys.Host } {
-    let a = App { private }
-    a.settings = read_settings() ?? Settings {}
+fn begin(profile: str, first: str, private: bool) -> App needs { Files, std.sys.Host } {
+    let a = App { private, profile: profile.clone() }
+    a.settings = read_settings(a.profile) ?? Settings {}
+    if !private { a.jobs.push(.Sweep { settings: a.profile.clone() }) }
     a.chrome = chrome_version()
     a.files.folder = downloads_folder()
     start_jar(mut a)
     start_stores(mut a)
     // Pages must not guess the name their players listen to. Without one there is no sound or video.
     a.media_name = random_token() catch { _ => "" }
-    let back = a.settings.keep_tabs && !private && a.bring_back(read_last_tabs(), first.is_empty())
+    let back = a.settings.keep_tabs && !private && a.bring_back(read_last_tabs(a.profile), first.is_empty())
     let start = if !first.is_empty() { to_url(first) } else if back || private { "" } else { a.settings.home.clone() }
     if back && !start.is_empty() { a.new_tab() }
     if !start.is_empty() { a.navigate(start) }
@@ -225,24 +200,23 @@ fn refresh(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut work: Option
     seen.at = tick
     let again = std.mem.replace(mut a.redraw, false)
     if came || slid || again || played { show_page(mut a, mut sh) }
-    if !a.changes.is_empty() { save_changes(mut a); tick_title_menu(a.settings) }
     let moved = came || slid || again || played
     if moved || line != seen.status { seen.status = line; w.invalidate() }
     if a.p.title != seen.title { seen.title = a.p.title.clone(); show_title(a, sh) }
 }
 
 /// What else is due now and then.
-fn tend_rest(mut a: App) needs { Files, Pictures, Caption, Processes, std.sys.Host } {
+fn tend_rest(mut a: App, files: FileThread) needs { Files, Pictures, Caption, Processes, std.sys.Host } {
     a.tend_bar()
     a.tidy()
     a.tend_rest_memory()
     tend_title_menu(mut a)
     tend_files(mut a)
-    tend_last_tabs(mut a, false)
     a.ask_jar()
-    tend_jar(mut a)
     a.ask_stores()
-    tend_stores(mut a)
+    a.keep_changes()
+    a.keep_last_tabs(false)
+    if files.tend(mut a) { tick_title_menu(a.settings) }
     tend_private(mut a)
     a.tend_tasks()
     Pictures.tidy()
@@ -255,26 +229,21 @@ fn show(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) needs { ui.WindowHo
     if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut w, kind, w.wants_frame()) }
 }
 
-fn wind_down(mut a: App, move work: Option<std.sys.Thread<Cut>>, move conn: Option<http.WsConn>) needs { std.sys.Threads, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Fs, http.HostLookup, tls.Tls } {
-    // Whoever closes the last tab wants none back, but the one before is still known.
-    if !a.quit { tend_last_tabs(mut a, true) }
-    if move work is .Some(t) { let _ = std.sys.Thread.join(move t) }
-    if move conn is .Some(c) { http.WsConn.abort(move c) }
-}
-
-fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Pictures, Files, Caption, Processes, Media, Feeds, ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
-    let sh = ui.Window.open(1200.0, 800.0, "Artery", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
-    if !sh.is_open() { std.sys.Stdio.eprintln("artery: could not open a window"); return 2 }
-    defer sh.close()
+fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Pictures, Files, Caption, Processes, Media, Feeds, Single, ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
     let (private, first) = started_with(one, two)
-    let a = begin(first, private)
+    let profile = settings_path()
+    let door = if private { move no_door() } else { move come_in(profile, first) ?? return 0 }
+    let sh = ui.Window.open(1200.0, 800.0, "Artery", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
+    if !sh.is_open() { std.sys.Stdio.eprintln("artery: could not open a window"); Door.leave(move door); return 2 }
+    defer sh.close()
+    let a = begin(profile, first, private)
     tint_title_bar(a.strip_colour())
     show_title(a, sh)
     tick_title_menu(a.settings)
-    defer end_media()
     let (link, child) = move launch(mut a)
     defer { if move child is .Some(c) { std.sys.IoChild.abort(move c) } }
     let conn: Option<http.WsConn> = .None
+    let files = move FileThread.start(file_pause())
 
     let w = ui.Scene.open<Msg>(64, 1200.0, 800.0)
     let ev = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
@@ -295,16 +264,17 @@ fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Pictures, Files, Capti
         if std.mem.replace(mut a.start_engine, false) { launch_again(mut a, mut link, mut child) }
         conn = tend(mut a, mut link, move conn)
         let played = a.tend_media()
-        tend_rest(mut a)
+        tend_door(mut a, mut door)
+        tend_rest(mut a, files)
         tend_clipboard(mut a, mut sh)
         refresh(mut a, mut sh, mut w, mut work, mut seen, played)
 
         show(mut a, mut sh, mut w)
     }
-    wind_down(mut a, move work, move conn)
+    wind_down(mut a, mut sh, move work, move conn, move files, move door)
     0
 }
 
 pub fn main() -> u8 {
-    provide { Files, Pictures, Caption, Processes, Media, Feeds, std.sys.Host, std.sys.Threads.Live, ui.WindowHost, http.DnsLookup, tls.Disabled } { run(std.sys.Env.arg(0) ?? "", std.sys.Env.arg(1) ?? "") }
+    provide { Files, Pictures, Caption, Processes, Media, Feeds, Single, std.sys.Host, std.sys.Threads.Live, ui.WindowHost, http.DnsLookup, tls.Disabled } { run(std.sys.Env.arg(0) ?? "", std.sys.Env.arg(1) ?? "") }
 }

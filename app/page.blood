@@ -54,12 +54,17 @@ pub struct App {
     loads: Vec<Load> = []
     loads_open: bool = false
     files: FileWork = FileWork {}
+    /// Where the settings are: keep.blood. And what is to be done with files: file_thread.blood.
+    profile: str = ""
+    jobs: Vec<Job> = []
     settings: Settings = Settings {}
     changes: Vec<Change> = []
     /// The open tabs as they were last written down, and when: last_tabs.blood.
     kept: str = ""
     kept_ms: u64 = 0
     jar: Jar = Jar {}
+    /// Questions at the end that the engine hasn't answered: last_words.blood.
+    last_asks: u32 = 0
     /// What pages store: stores.blood.
     stores: Stores = Stores {}
     /// This is a private window, and one is to be opened: private.blood.
@@ -141,7 +146,7 @@ pub fn App.navigate(mut a: App, url: str) {
     a.load_begins()
     a.p.loading = true
     a.p.status = "Loading $url"
-    if a.p.gone { a.renew() }
+    if a.p.gone { a.leave_dead_page() }
     if a.p.session.is_empty() { a.p.first_url = url.clone(); if a.at < a.tabs.len() { a.want_page() }; return }
     let session = a.p.session.clone()
     a.command(ID_NAVIGATE, session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")

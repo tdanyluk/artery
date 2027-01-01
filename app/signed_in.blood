@@ -6,9 +6,9 @@ namespace artery
 pub const ID_JAR: u64 = 13
 const JAR_EVERY_MS: u64 = 10_000
 
-/// `text` is what the engine told last, `kept` what the file holds; both as a JSON list.
-/// `there`: the file was seen. `cleared`: answers that are still on their way tell of cookies that are gone.
-pub struct Jar { text: str = "", kept: str = "", asked_ms: u64 = 0, there: bool = false, cleared: bool = false }
+/// `text` is what the engine told last, `kept` what was written down last; both as a JSON list.
+/// `cleared`: answers that are still on their way tell of cookies that are gone.
+pub struct Jar { text: str = "", kept: str = "", asked_ms: u64 = 0, cleared: bool = false }
 
 /// Give a new engine the cookies of last time, before its first page opens.
 fn App.fill_jar(mut a: App) {
@@ -29,7 +29,7 @@ fn App.jar_came(mut a: App, r: std.json.Value) {
     if r.get_view("cookies") is .Some(list) { a.jar.text = lasting(list) }
 }
 
-/// Sign out everywhere, also in the other windows: they do the same when they find the file gone.
+/// Sign out everywhere.
 fn App.clear_cookies(mut a: App) {
     a.command(ID_REST, "", "Storage.clearCookies", "{}")
     a.clear_stores()
@@ -61,37 +61,19 @@ fn cookie_text(c: std.json.Value) -> str {
     "{${std.text.join(out, ",")},\"expires\":${field_num(c, "expires").to_i64()}}"
 }
 
-fn jar_path() -> str needs { std.sys.Env, std.sys.Process } {
-    let s = settings_path()
-    if s.ends_with("settings.json") { "${s[..s.len() - 13]}cookies.dat" } else { "$s.cookies" }
-}
-
-/// What was kept last time. Empty when there is nothing, or when it was made by another user.
-fn open_jar() -> str needs { Files, std.sys.Env, std.sys.Process, std.sys.Fs } {
-    let sealed = std.sys.Fs.read(jar_path()) catch { _ => return "" }
-    unlock_text(sealed)
-}
-
-/// At the start: what was kept.
-fn start_jar(mut a: App) needs { Files, std.sys.Env, std.sys.Process, std.sys.Fs } {
+/// At the start: what was kept last time. Nothing when there is none, or when it was made by another user.
+fn start_jar(mut a: App) needs { Files, std.sys.Fs } {
     if a.private { return }
-    a.jar.text = open_jar()
+    let sealed = std.sys.Fs.read(jar_path(a.profile)) catch { _ => return }
+    a.jar.text = unlock_text(sealed)
     a.jar.kept = a.jar.text.clone()
-    a.jar.there = !a.jar.kept.is_empty()
 }
 
-/// Keep what is new. When another window has cleared the cookies, do so here too.
-fn tend_jar(mut a: App) needs { Files, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Fs } {
-    if a.private { return }
-    if a.jar.there && a.jar.asked_ms == a.now_ms && !(std.sys.Fs.exists(jar_path()) catch { _ => true }) { a.clear_cookies() }
-    if a.jar.text == a.jar.kept { return }
+/// Keep what is new.
+fn App.keep_jar(mut a: App) {
+    if a.private || a.jar.text == a.jar.kept { return }
     a.jar.kept = a.jar.text.clone()
-    a.jar.there = false
-    if a.jar.text.is_empty() { std.sys.Fs.remove(jar_path()) catch { _ => {} }; return }
-    let sealed = lock_text(a.jar.text)
-    if sealed.is_empty() || Files.own(jar_path()) == 0 { return }
-    std.sys.Fs.write(jar_path(), sealed) catch { _ => return }
-    a.jar.there = true
+    a.jobs.push(.Keep { path: jar_path(a.profile), text: a.jar.text.clone(), locked: true })
 }
 
 test "cookies with an end date are kept until they are cleared" {
@@ -104,9 +86,14 @@ test "cookies with an end date are kept until they are cleared" {
     a.ask_jar()
     a.ask_jar()
     assert a.outbox.len() == 2
+    a.keep_jar()
+    a.keep_jar()
+    assert a.jobs.len() == 1 && a.jobs[0] is .Keep { locked: true, .. }
     a.clear_cookies()
     a.jar_came(v)
     assert a.jar.text.is_empty() && a.outbox[2].contains("clearCookies")
+    a.keep_jar()
+    assert a.jobs.len() == 2
     a.now_ms += JAR_EVERY_MS
     a.ask_jar()
     a.jar_came(v)

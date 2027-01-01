@@ -29,11 +29,11 @@ pub fn cut_strips(move u: Uncut) -> Cut needs { Pictures } {
     }
 }
 
-/// Take in what the picture thread made, unless the page changed meanwhile.
+/// Take in what the picture thread made, unless another tab is on screen now or the page changed meanwhile.
 pub fn App.take_strips(mut a: App, move d: Cut) -> bool {
     a.give_back(d.session, d.shot)
     a.picture_read(d.there)
-    if d.turn != a.p.scroll.turn || a.p.scroll.fresh || a.p.scroll.pieces.is_empty() { return false }
+    if d.session != a.p.session || d.turn != a.p.scroll.turn || a.p.scroll.fresh || a.p.scroll.pieces.is_empty() { return false }
     let bare = !a.covers(a.p.scroll.shown)
     if d.strip == SMALL {
         a.p.scroll.small = std.mem.replace(mut d.pics, [])

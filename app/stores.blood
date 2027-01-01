@@ -49,23 +49,17 @@ fn App.clear_stores(mut a: App) {
     a.stores = Stores { mark: -1, asked_ms: a.now_ms, fresh: true, cleared: true }
 }
 
-fn stores_path() -> str needs { std.sys.Env, std.sys.Process } { "${jar_path()}.pages" }
-
 /// At the start: what was kept.
-fn start_stores(mut a: App) needs { Files, std.sys.Env, std.sys.Process, std.sys.Fs } {
+fn start_stores(mut a: App) needs { Files, std.sys.Fs } {
     if a.private { return }
-    let sealed = std.sys.Fs.read(stores_path()) catch { _ => return }
+    let sealed = std.sys.Fs.read(stores_path(a.profile)) catch { _ => return }
     a.stores.text = unlock_text(sealed)
 }
 
 /// Keep what is new.
-fn tend_stores(mut a: App) needs { Files, std.sys.Random, std.sys.Env, std.sys.Process, std.sys.Fs } {
+fn App.keep_stores(mut a: App) {
     if a.private || !std.mem.replace(mut a.stores.fresh, false) { return }
-    let path = stores_path()
-    if a.stores.text.is_empty() { std.sys.Fs.remove(path) catch { _ => {} }; return }
-    let sealed = lock_text(a.stores.text)
-    if sealed.is_empty() || Files.own(path) == 0 { return }
-    std.sys.Fs.write(path, sealed) catch { _ => {} }
+    a.jobs.push(.Keep { path: stores_path(a.profile), text: a.stores.text.clone(), locked: true })
 }
 
 test "what pages store is kept when it changes, until it's cleared" {
@@ -74,6 +68,9 @@ test "what pages store is kept when it changes, until it's cleared" {
     a.ask_stores()
     a.stores_came(v)
     assert a.stores.fresh && a.stores.text == "[[\"https://a.test\",{\"seen\":\"1\"}]]"
+    a.keep_stores()
+    a.keep_stores()
+    assert a.jobs.len() == 1
     a.now_ms += STORES_EVERY_MS
     a.ask_stores()
     assert a.outbox[1].contains("\"since\":4")

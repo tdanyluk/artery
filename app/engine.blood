@@ -66,6 +66,7 @@ fn App.page_made(mut a: App, id: u64, v: std.json.Value) {
 }
 
 fn App.reply(mut a: App, id: u64, v: std.json.Value) {
+    a.last_words_came(id)
     a.cookies_came(id, v)
     if id == ID_STRIP { a.strip_came() }
     if id == a.p.waiting && id != ID_SCROLL { a.p.waiting = 0 }
@@ -95,8 +96,8 @@ fn App.answer(mut a: App, id: u64, r: std.json.Value) {
         ID_MENU => a.menu_came(r)
         ID_FIND => a.found(r)
         ID_PRINT => a.printed(r)
-        ID_JAR => a.jar_came(r)
-        ID_STORES => a.stores_came(r)
+        ID_JAR | ID_LAST_JAR => a.jar_came(r)
+        ID_STORES | ID_LAST_STORES => a.stores_came(r)
         ID_USE => a.use_came(r)
         ID_PAGES => a.pages_came(r)
         ID_SCROLL => a.scroll_came(r)
