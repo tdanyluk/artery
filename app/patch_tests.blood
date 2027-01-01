@@ -18,18 +18,26 @@ fn meta_of(text: str) -> Patch {
 test "parts go to their places on the moved picture" {
     let p = meta_of("{\"parts\":[[0,0,40,16],[16,32,8,4]],\"moved\":[0,-10],\"on\":3}")
     assert p.on == 3 && p.parts.len() == 2 && p.dy == -10
-    let out = put_on(rows(40, 60, 0), rows(40, 32, 100), p) ?? { assert false; return }
+    let out = put_on(rows(40, 60, 0), rows(40, 32, 100), p)
     assert tone(out, 5, 3) == 103 && tone(out, 5, 16) == 26 && tone(out, 5, 45) == 55
     assert tone(out, 16, 32) == 116 && tone(out, 23, 35) == 119 && tone(out, 24, 35) == 45
+}
+
+test "a picture moves in its own memory, either way, and what stays is put back" {
+    let down = put_on(rows(40, 60, 0), rows(40, 16, 100), meta_of("{\"parts\":[],\"moved\":[0,7],\"stay\":[[0,50,8,5]],\"on\":1}"))
+    assert tone(down, 0, 7) == 0 && tone(down, 39, 59) == 52 && tone(down, 9, 52) == 45 && tone(down, 7, 52) == 52
+    let wide = image.Image { w: 4, h: 1, pixels: [0u8, 0u8, 0u8, 1u8, 1u8, 1u8, 1u8, 1u8, 2u8, 2u8, 2u8, 1u8, 3u8, 3u8, 3u8, 1u8] }
+    let right = put_on(move wide, rows(4, 1, 0), meta_of("{\"parts\":[],\"moved\":[1,0],\"on\":1}"))
+    assert tone(right, 1, 0) == 0 && tone(right, 3, 0) == 2
 }
 
 test "a whole frame says nothing about parts, and parts that don't fit are refused" {
     let v = std.json.Value.parse("{\"scrollOffsetY\":4}") catch { _ => return }
     assert patch_in(v).is_none()
     let far = meta_of("{\"parts\":[[0,50,40,16]],\"moved\":[0,0],\"on\":1}")
-    assert put_on(rows(40, 60, 0), rows(40, 16, 9), far).is_none()
+    assert !far.fits(rows(40, 60, 0), rows(40, 16, 9))
     let more = meta_of("{\"parts\":[[0,0,40,30]],\"moved\":[0,0],\"on\":1}")
-    assert put_on(rows(40, 60, 0), rows(40, 16, 9), more).is_none()
+    assert !more.fits(rows(40, 60, 0), rows(40, 16, 9))
 }
 
 fn starts(a: App) -> u64 {
@@ -46,4 +54,15 @@ test "a frame whose base is missing asks for a whole one, once" {
     a.p.patch = .Some(meta_of("{\"parts\":[],\"moved\":[0,0],\"on\":6}"))
     assert a.whole_frame(rows(4, 4, 0)).is_none() && starts(a) == 1
     assert a.whole_frame(rows(4, 4, 0)).is_some() && !a.p.frame_lost
+}
+
+test "a frame is changed in its own memory, and its piece is shown from the graphics card" {
+    let a = ready()
+    a.keep(Piece { y: 0.0, h: 60.0, strip: -1, at_ms: 1, pic: rows(40, 60, 0), id: ui.ImageId { raw: 3u32 } })
+    a.p.frame_no = 4
+    a.p.patch = .Some(meta_of("{\"parts\":[[0,0,40,16]],\"moved\":[0,0],\"on\":4}"))
+    let out = a.whole_frame(rows(40, 16, 100)) ?? { assert false; return }
+    assert tone(out, 0, 0) == 100 && tone(out, 0, 16) == 16
+    let left: view Piece = a.p.scroll.pieces[0]
+    assert left.pic.pixels.is_empty() && left.pic.h == 60 && left.id.raw == 3u32
 }

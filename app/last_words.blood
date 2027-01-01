@@ -18,16 +18,17 @@ fn App.ask_last_words(mut a: App) {
 fn App.last_words_came(mut a: App, id: u64) { if id == ID_LAST_JAR || id == ID_LAST_STORES { a.last_asks -= 1 } }
 
 /// Wait for the answers, but not for long.
-fn hear_last_words(mut a: App, mut conn: http.WsConn) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } {
+fn hear_last_words(mut a: App, mut conn: Wire) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } {
     a.ask_last_words()
     let until = std.sys.Clock.now() + LAST_WORDS_MS * MS
     while a.last_asks > 0 && std.sys.Clock.now() < until {
-        if !exchange(mut a, mut conn, 5 * MS) { return }
+        if !a.exchange(mut conn) { return }
+        std.sys.Clock.sleep(std.time.millis(5))
     }
 }
 
 /// Nobody is to see or hear the window while it does this. The lock goes last: until then another Artery waits.
-fn wind_down(mut a: App, mut sh: ui.Window, move work: Option<std.sys.Thread<Cut>>, move conn: Option<http.WsConn>, move files: FileThread, move door: Door)
+fn wind_down(mut a: App, mut sh: ui.Window, move work: Option<std.sys.Thread<Cut>>, move conn: Option<Wire>, move files: FileThread, move door: Door)
     needs { Files, Media, ui.WindowHost, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, http.HostLookup, tls.Tls } {
     door.shut()
     sh.set_visible(false)
@@ -35,7 +36,7 @@ fn wind_down(mut a: App, mut sh: ui.Window, move work: Option<std.sys.Thread<Cut
     if move conn is .Some(c) {
         let live = move c
         hear_last_words(mut a, mut live)
-        http.WsConn.abort(move live)
+        Wire.close(move live)
     }
     a.keep_changes()
     // Whoever closes the last tab wants none back, but the one before is still known.

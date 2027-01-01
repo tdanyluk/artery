@@ -1,0 +1,75 @@
+/// Where things of the page lie in the window, in whole pixels. Everything that turns points into pixels does it here:
+/// if two did it their own way, one would lie a pixel beside the other.
+namespace artery
+
+/// How many pixels the screen has for a point, and the window it was asked for: its size in pixels and in points.
+pub struct Sharpness { scale: f32 = 0.0, now: [f32; 4] = [0.0f32; 4] }
+
+/// The scale of the screen the window is on. Asking Windows takes half a ms, so it's only done when the window changed:
+/// another scale makes it larger in pixels or smaller in points.
+pub fn App.follow(mut a: App, mut s: Sharpness, sh: ui.Window, vp: ui.Size) -> f32 needs { ui.WindowHost } {
+    let size = sh.pixel_size()
+    let now = [size.w.to_f32(), size.h.to_f32(), vp.w, vp.h]
+    if s.scale > 0.0 && now == s.now { return s.scale }
+    s.now = now
+    s.scale = (sh.window_display() ?? ui.DisplayMetrics.zero()).scale * sh.ui_scale()
+    if s.scale <= 0.0 { return 1.0 }
+    let real = size.w > 0 && size.h > 0 && vp.w >= 1.0 && vp.h >= 1.0
+    a.dots_x = if real { size.w.to_f32() / vp.w } else { s.scale }
+    a.dots_y = if real { size.h.to_f32() / vp.h } else { s.scale }
+    s.scale
+}
+
+/// The pixel at which the page's point `v` begins.
+pub fn px(v: f32, scale: f32) -> i64 { (v * scale).round().to_i64() }
+
+/// How many rows below the top of the screen the page's point `y` is now.
+pub fn App.row_of(a: App, y: f32) -> i64 { px(y, a.scale) - px(a.p.scroll.shown, a.scale) }
+
+/// A part of a picture, in pixels.
+@derive(Copy)
+pub struct Part { x: i64, y: i64, w: i64, h: i64 }
+
+/// The part of a frame of `w` by `h` pixels that `s` lies in, with every pixel it touches.
+pub fn Still.part(s: Still, scale: f32, w: i64, h: i64) -> Part {
+    let (x, y) = (std.num.max((s.x * scale).floor().to_i64(), 0), std.num.max((s.y * scale).floor().to_i64(), 0))
+    let (right, end) = (std.num.min(((s.x + s.w) * scale).ceil().to_i64(), w), std.num.min(((s.y + s.h) * scale).ceil().to_i64(), h))
+    Part { x, y, w: std.num.max(right - x, 0), h: std.num.max(end - y, 0) }
+}
+
+/// How many rows below its place in the frame `s` is now: it moves with the page beyond the part where it stays.
+pub fn App.strays(a: App, s: Still) -> i64 { std.num.max(a.row_of(s.from), 0) + std.num.min(a.row_of(s.to), 0) }
+
+/// The small picture over the page, in pixels: how high it is, and down to which row it still fits the page of today.
+/// What is below a change has moved, but how far can't be known: pictures may have come in several places.
+pub fn App.rough(a: App) -> (i64, i64) {
+    let s: view Scroll = a.p.scroll
+    let rows = px(if s.small_h > 0.0 { s.small_h } else if s.small_rows.length > 0.0 { s.small_rows.length } else { s.length }, a.scale)
+    (rows, std.num.min(rows, px(std.f32.min(fits_to(s.small_rows, s.rows), 1.0e7), a.scale)))
+}
+
+test "a small picture of a page that grew meanwhile keeps its size, and is seen down to where the page changed" {
+    let a = App { scale: 1.5 }
+    a.p.scroll.length = 48_000.0
+    a.p.scroll.small_rows = Rows { length: 48_000.0 }
+    assert a.rough().0 == 72_000
+    a.p.scroll.small_h = 28_935.0
+    assert a.rough().0 == 43_403 && a.rough().1 == 43_403
+    a.p.scroll.small_rows.codes = [1u32, 2u32, 3u32, 4u32, 5u32, 6u32, 7u32, 8u32]
+    a.p.scroll.rows.codes = [1u32, 2u32, 9u32, 9u32, 9u32, 9u32, 9u32, 9u32, 9u32]
+    assert a.rough().1 == 192
+}
+
+test "a part that stays in place moves with the page beyond" {
+    let a = App { scale: 1.5 }
+    let s = Still { x: 0.0, y: 10.5, w: 20.0, h: 10.0, from: 100.0, to: 300.3 }
+    let p = s.part(1.5, 25, 1000)
+    assert p.y == 15 && p.h == 16 && p.w == 25
+    a.p.scroll.shown = 200.2
+    assert a.strays(s) == 0
+    a.p.scroll.shown = 340.4
+    // As far as the page's own rows there.
+    assert a.strays(s) == a.row_of(300.3) && a.strays(s) == -61
+    a.p.scroll.shown = 60.0
+    assert a.strays(s) == 60
+}

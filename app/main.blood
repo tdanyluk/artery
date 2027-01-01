@@ -1,19 +1,18 @@
 /// The program: opens the window, starts the engine, and carries messages between them.
 namespace artery
 
-const MS: u64 = 1_000_000
-
-/// Take in the pictures that came. False if there were none. Strips are cut by a thread of their own,
-/// so that sliding never waits for them.
-fn take_pictures(mut a: App, mut work: Option<std.sys.Thread<Cut>>) -> bool needs { std.sys.Threads, Pictures } {
-    let any = if a.p.frames.is_empty() { a.take_blank() } else { a.take_pictures() }
+/// Take in what came: frames, or else one strip. False if there was nothing. Strips are cut by a thread of their own, so
+/// that sliding never waits for them.
+fn take_pictures(mut a: App, mut work: Option<std.sys.Thread<Cut>>, window: u64) -> bool needs { std.sys.Threads, Pictures, Waking } {
+    if !a.p.frames.is_empty() { return a.take_pictures() }
+    let any = a.take_blank() || a.take_cut()
     let ready = if work is .Some(t) { t.is_finished() } else { false }
     if ready { if move std.mem.replace(mut work, .None) is .Some(t) { if a.take_strips(std.sys.Thread.join(move t)) { any = true } } }
     if work.is_none() && a.p.scroll.data.is_some() {
         let shot = move std.mem.replace(mut a.p.scroll.data, .None) ?? return any
         let strip = a.p.scroll.data_strip
         let at_ms = if strip == SMALL { a.p.scroll.small_ms } else { a.p.scroll.strip_ms }
-        let todo = Uncut { session: a.p.session.clone(), shot: move shot, turn: a.p.scroll.turn, strip, at_ms, strip_px: a.page_h * a.scale, lead_px: lead_of(1, a.page_h) * a.scale, rows: a.p.scroll.data_rows.clone() }
+        let todo = Uncut { session: a.p.session.clone(), shot: move shot, turn: a.p.scroll.turn, strip, at_ms, strip_px: a.page_h * a.scale, lead_px: lead_of(1, a.page_h) * a.scale, rows: a.p.scroll.data_rows.clone(), h: a.p.scroll.data_h, window }
         match move std.sys.Thread.spawn(move todo, std.sys.Thread.Options {}, cut_strips) {
             .Ok(t) => { if move std.mem.replace(mut work, .Some(move t)) is .Some(old) { let _ = std.sys.Thread.join(move old) } }
             .Err(e) => { let std.sys.Thread.SpawnError { arg, .. } = move e; if a.take_strips(cut_strips(move arg)) { any = true } }
@@ -22,23 +21,19 @@ fn take_pictures(mut a: App, mut work: Option<std.sys.Thread<Cut>>) -> bool need
     any
 }
 
-/// Put the visible part of the page in the window's picture.
+/// Bring what is on the graphics card up to date. A page with a video is drawn into one picture, all others are layers.
 fn show_page(mut a: App, mut sh: ui.Window) needs { ui.WindowHost, Media } {
-    let n = a.p.scroll.pieces.len()
-    if n == 0 { return }
-    let w = (a.page_w * a.scale).round().to_u64()
-    let h = (a.page_h * a.scale).round().to_u64()
-    let id = a.image
-    // At rest the newest frame has it all.
-    let whole = a.p.scroll.pieces[n - 1].strip < 0 && (a.p.scroll.pieces[n - 1].y - a.p.scroll.shown).abs() < 0.5
-    if whole && !a.media_on_page() {
-        a.canvas = []
-        id = sh.replace_image(id, a.p.scroll.pieces[n - 1].pic.pixels.view_of(), a.p.scroll.pieces[n - 1].pic.w.to_u64(), a.p.scroll.pieces[n - 1].pic.h.to_u64())
-    } else {
-        a.compose(w, h)
-        a.draw_media(w, h)
-        id = sh.replace_image(id, a.canvas.view_of(), w, h)
+    if a.p.scroll.pieces.is_empty() || !a.media_on_page() {
+        if !a.image.is_none() { sh.release_image(a.image); a.image = ui.ImageId.none(); a.canvas = [] }
+        a.tend_layers(mut sh)
+        return
     }
+    a.only_with_pixels()
+    a.sweep_layers(mut sh)
+    let (w, h) = (px(a.page_w, a.scale).to_u64(), px(a.page_h, a.scale).to_u64())
+    a.compose(w, h)
+    a.draw_media(w, h)
+    let id = sh.replace_image(a.image, a.canvas.view_of(), w, h)
     if !id.is_none() { a.image = id }
 }
 
@@ -65,36 +60,6 @@ fn show_title(a: App, sh: ui.Window) needs { ui.WindowHost } {
     let _ = sh.set_title(if a.p.title.is_empty() { name.clone() } else { "${a.p.title} - $name" })
 }
 
-fn connect(port: u16, token: str) -> http.WsConn
-    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } fails { http.WsConnError } {
-    let config = http.WsDialConfig {
-        allow_insecure: true, allow_private_ips: true, connect_timeout_ms: 1_000
-        client: http.WsClientConfig { max_frame_bytes: 67_108_864, max_message_bytes: 67_108_864 }
-    }
-    http.WsConn.connect("ws://127.0.0.1:$port/?token=$token", [], .None, config)?
-}
-
-/// Send what is queued and take in what arrived. False when the engine is gone.
-fn exchange(mut a: App, mut conn: http.WsConn, wait_ns: u64) -> bool
-    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } {
-    for text in std.mem.replace(mut a.outbox, []) {
-        conn.send_text(text, std.sys.Clock.now() + 2_000 * MS) catch { _ => return false }
-    }
-    let until = std.sys.Clock.now() + wait_ns
-    loop {
-        let got = conn.next_event(until) catch {
-            http.WsConnError.Transport(http.FetchError.Timeout {}) => return true
-            _ => return false
-        }
-        match move got {
-            .Some(http.WsEvent.Message(http.WsMessage.Text(text))) => a.receive(text)
-            .Some(http.WsEvent.Closed(_)) | .None => return false
-            _ => {}
-        }
-        if std.sys.Clock.now() >= until { return true }
-    }
-}
-
 struct Link {
     /// Where the engine tells its port, and the port, 0 until then.
     folder: str
@@ -106,19 +71,20 @@ struct Link {
 }
 
 /// One turn of the engine connection: connect if there is none yet, otherwise exchange messages.
-fn tend(mut a: App, mut link: Link, move conn: Option<http.WsConn>) -> Option<http.WsConn>
-    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
+fn tend(mut a: App, mut link: Link, move conn: Option<Wire>, window: u64) -> Option<Wire>
+    needs { std.sys.Threads, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, tls.Tls, Waking } {
     if move conn is .Some(c) {
         let live = move c
-        if exchange(mut a, mut live, 4 * MS) { return .Some(move live) }
-        http.WsConn.abort(move live)
+        if a.exchange(mut live) { return .Some(move live) }
+        Wire.close(move live)
+        a.soon = false
         link.lost = true
         a.engine_ended()
         return .None
     }
     if link.lost { return .None }
     if link.port == 0 { link.port = told_port(link.folder) }
-    let fresh: Option<http.WsConn> = if link.port == 0 { .None } else { try { .Some(connect(link.port, link.token)?) } catch { _ => .None } }
+    let fresh: Option<Wire> = if link.port == 0 { .None } else { dial(link.port, link.token, window) }
     let .Some(fresh) = move fresh else {
         if std.sys.Clock.now() > link.give_up { link.lost = true; a.engine_missing("It was started but doesn't answer.") }
         return .None
@@ -151,13 +117,12 @@ fn begin(profile: str, first: str, private: bool) -> App needs { Files, std.sys.
 }
 
 /// Follow the size of the window and what has the keyboard.
-fn fit_window(mut a: App, w: ui.Scene<Msg>, sh: ui.Window) needs { ui.WindowHost } {
+fn fit_window(mut a: App, w: ui.Scene<Msg>, sh: ui.Window, mut seen: Seen) needs { ui.WindowHost } {
     let box = address_id()
     a.address_focus(w.focused() == box, w.pressed() == box)
 
     let vp = w.vp()
-    let scale = (sh.window_display() ?? ui.DisplayMetrics.zero()).scale * sh.ui_scale()
-    a.fit(vp.w, vp.h - a.top_h() - STATUS_H, if scale > 0.0 { scale } else { 1.0 })
+    a.fit(vp.w, vp.h - a.top_h() - STATUS_H, a.follow(mut seen.sharp, sh, vp))
 }
 
 fn tend_clipboard(mut a: App, mut sh: ui.Window) needs { ui.WindowHost } {
@@ -187,14 +152,14 @@ fn launch_again(mut a: App, mut link: Link, mut child: Option<std.sys.IoChild>) 
     if move std.mem.replace(mut child, move c) is .Some(old) { std.sys.IoChild.abort(move old) }
 }
 
-/// What the window showed last, and when.
-struct Seen { title: str = "", status: str = "", at: u64 }
+/// What the window showed last, and when. `moving`: the next picture was to come with the screen's next turn.
+struct Seen { title: str = "", status: str = "", at: u64, moving: bool = false, sharp: Sharpness = Sharpness {} }
 
 /// Take in what changed since the last turn, and show it.
 fn refresh(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut work: Option<std.sys.Thread<Cut>>, mut seen: Seen, played: bool)
-    needs { std.sys.Threads, Pictures, std.sys.Host, Caption, Media, ui.WindowHost } {
+    needs { std.sys.Threads, Pictures, std.sys.Host, Caption, Media, Waking, ui.WindowHost } {
     let line = a.looks()
-    let came = take_pictures(mut a, mut work)
+    let came = take_pictures(mut a, mut work, sh.host_handle())
     let tick = std.sys.Clock.now()
     let slid = a.slide(std.f32.min(50.0, (tick - seen.at).to_f32() / 1_000_000.0))
     seen.at = tick
@@ -222,14 +187,16 @@ fn tend_rest(mut a: App, files: FileThread) needs { Files, Pictures, Caption, Pr
     Pictures.tidy()
 }
 
-/// The next picture of the window, if it needs one.
-fn show(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) needs { ui.WindowHost } {
+/// The next picture of the window, if it needs one. While the page slides the screen sets the pace.
+fn show(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut seen: Seen) needs { ui.WindowHost } {
+    let was = std.mem.replace(mut seen.moving, a.moves())
+    if was && !seen.moving { w.invalidate() }
     let kind = w.step_host_with(a, mut sh, draw)
     if a.p.ask.is_some() && std.mem.replace(mut a.p.answer_new, false) { w.input_with(mut a, .Activate { id: question_text() }, draw, on) }
-    if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut w, kind, w.wants_frame()) }
+    if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut w, kind, seen.moving || w.wants_frame()) }
 }
 
-fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Pictures, Files, Caption, Processes, Media, Feeds, Single, ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
+fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Pictures, Files, Caption, Processes, Media, Feeds, Single, Waking, ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
     let (private, first) = started_with(one, two)
     let profile = settings_path()
     let door = if private { move no_door() } else { move come_in(profile, first) ?? return 0 }
@@ -242,7 +209,7 @@ fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Pictures, Files, Capti
     tick_title_menu(a.settings)
     let (link, child) = move launch(mut a)
     defer { if move child is .Some(c) { std.sys.IoChild.abort(move c) } }
-    let conn: Option<http.WsConn> = .None
+    let conn: Option<Wire> = .None
     let files = move FileThread.start(file_pause())
 
     let w = ui.Scene.open<Msg>(64, 1200.0, 800.0)
@@ -254,27 +221,27 @@ fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Pictures, Files, Capti
     while open {
         open = {
             let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 32u64)
-            sh.poll_inputs_with(4u64, mut into, mut w, mut a, text, draw, on)
+            sh.poll_inputs_with(a.patience(), mut into, mut w, mut a, text, draw, on)
         }
         if !open || a.quit { break }
 
-        fit_window(mut a, w, sh)
+        fit_window(mut a, w, sh, mut seen)
 
         a.pump(std.sys.Clock.now() / MS)
         if std.mem.replace(mut a.start_engine, false) { launch_again(mut a, mut link, mut child) }
-        conn = tend(mut a, mut link, move conn)
+        conn = tend(mut a, mut link, move conn, sh.host_handle())
         let played = a.tend_media()
         tend_door(mut a, mut door)
         tend_rest(mut a, files)
         tend_clipboard(mut a, mut sh)
         refresh(mut a, mut sh, mut w, mut work, mut seen, played)
 
-        show(mut a, mut sh, mut w)
+        show(mut a, mut sh, mut w, mut seen)
     }
     wind_down(mut a, mut sh, move work, move conn, move files, move door)
     0
 }
 
 pub fn main() -> u8 {
-    provide { Files, Pictures, Caption, Processes, Media, Feeds, Single, std.sys.Host, std.sys.Threads.Live, ui.WindowHost, http.DnsLookup, tls.Disabled } { run(std.sys.Env.arg(0) ?? "", std.sys.Env.arg(1) ?? "") }
+    provide { Files, Pictures, Caption, Processes, Media, Feeds, Single, Waking, std.sys.Host, std.sys.Threads.Live, ui.WindowHost, http.DnsLookup, tls.Disabled } { run(std.sys.Env.arg(0) ?? "", std.sys.Env.arg(1) ?? "") }
 }

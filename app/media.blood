@@ -285,13 +285,16 @@ fn App.hear_players(mut a: App) -> bool needs { Media, Feeds } {
     changed
 }
 
+/// Whether the page on screen has players, seen or not.
+pub fn App.has_players(a: App) -> bool { a.media.any({ m => m.session == a.p.session }) }
+
 /// Whether a player has a place on the page on screen.
 pub fn App.media_on_page(a: App) -> bool { for i in 0..a.media.len() { if a.media_shows(i) { return true } }; false }
 
-fn pixel(v: f32, scale: f32) -> i32 { (v * scale).round().to_i64().to_i32() }
+fn pixel(v: f32, scale: f32) -> i32 { px(v, scale).to_i32() }
 
 /// The rectangles in pixels of the window's picture of the page, which starts at `top` points of the page. Each edge is
-/// rounded on the page and then moved by whole pixels, as the engine and `App.offset` do it. Otherwise the video lies
+/// rounded on the page and then moved by whole pixels, as the engine and `App.row_of` do it. Otherwise the video lies
 /// a pixel beside the black area that was painted for it, and that shows as a line.
 pub fn media_rects(at: Vec<f32>, top: f32, scale: f32) -> Vec<i32> {
     let out: Vec<i32> = []

@@ -1,54 +1,69 @@
 /// Reads the pictures of strips and cuts them, on a thread of its own.
 namespace artery
 
-/// What the picture thread gets, and what it makes of it. `session`: the page whose picture it is.
-pub struct Uncut { session: str, shot: Shot, turn: u64, strip: i64, at_ms: u64, strip_px: f32, lead_px: f32, rows: Rows }
-pub struct Cut { session: str, shot: Shot, there: bool = false, turn: u64, strip: i64, at_ms: u64, pics: Vec<image.Image>, rows: Rows = Rows {} }
+/// What the picture thread gets, and what it makes of it. `session`: the page whose picture it is. `h`: how
+/// much of the page it shows. `window`: to be woken.
+pub struct Uncut { session: str, shot: Shot, turn: u64, strip: i64, at_ms: u64, strip_px: f32, lead_px: f32, rows: Rows, h: f32, window: u64 }
+pub struct Cut { session: str, shot: Shot, there: bool = false, turn: u64, strip: i64, at_ms: u64, pics: Vec<image.Image>, rows: Rows = Rows {}, h: f32 = 0.0 }
+
+/// What the thread does.
+pub fn cut_strips(move u: Uncut) -> Cut needs { Pictures, Waking } {
+    let window = u.window
+    let out = cut_up(move u)
+    wake(window)
+    out
+}
 
 /// Read a picture and cut it into strips. Each begins `lead_px` earlier than its place, so the rows there are in two
 /// of them; the first strip of a page has none before it.
-pub fn cut_strips(move u: Uncut) -> Cut needs { Pictures } {
-    let out = Cut { session: u.session.clone(), shot: u.shot.clone(), turn: u.turn, strip: u.strip, at_ms: u.at_ms, pics: [], rows: u.rows.clone() }
-    let pic = move u.shot.read() ?? return move out
-    out.there = true
-    if u.strip == SMALL { out.pics.push(move pic); return move out }
+fn cut_up(move u: Uncut) -> Cut needs { Pictures } {
+    let out = Cut { session: u.session.clone(), shot: u.shot.clone(), turn: u.turn, strip: u.strip, at_ms: u.at_ms, pics: [], rows: u.rows.clone(), h: u.h }
+    if u.strip == SMALL { if move u.shot.read() is .Some(pic) { out.there = true; out.pics.push(move pic) }; return move out }
     let first = if u.strip == 0 { 0.0f32 } else { u.lead_px }
-    let row = pic.w.to_u64() * 4
-    let h = pic.h.to_u64()
+    let h = u.shot.h.to_u64()
     let i = 0.0f32
+    out.there = true
     loop {
         let begin = first + u.strip_px * i
         let from = std.f32.max(0.0, begin - u.lead_px).round().to_u64()
         let to = std.num.min(h, (begin + u.strip_px).round().to_u64())
         // A leftover of a row or two is rounding, not a strip.
         if (begin.round().to_u64()) + 2 >= to { return move out }
-        let pixels = Vec.filled((to - from) * row, 255u8)
-        pixels.copy_from_slice(0, pic.pixels.view_of(), from * row, (to - from) * row)
-        out.pics.push(image.Image { w: pic.w, h: (to - from).to_u32(), pixels: move pixels })
+        out.pics.push(move u.shot.read_rows(from, to) ?? { out.there = false; out.pics.clear(); return move out })
         i += 1.0
     }
 }
 
-/// Take in what the picture thread made, unless another tab is on screen now or the page changed meanwhile.
+/// Take in what the picture thread made, unless another tab is on screen now or the page changed meanwhile. True when
+/// there is something to show; strips wait for `take_cut`.
 pub fn App.take_strips(mut a: App, move d: Cut) -> bool {
     a.give_back(d.session, d.shot)
     a.picture_read(d.there)
     if d.session != a.p.session || d.turn != a.p.scroll.turn || a.p.scroll.fresh || a.p.scroll.pieces.is_empty() { return false }
-    let bare = !a.covers(a.p.scroll.shown)
     if d.strip == SMALL {
         a.p.scroll.small = std.mem.replace(mut d.pics, [])
+        a.p.scroll.small_id = ui.ImageId.none()
         a.p.scroll.small_rows = d.rows.clone()
-        return bare
+        a.p.scroll.small_h = d.h
+        return true
     }
     let k = d.strip
     while !d.pics.is_empty() {
-        let pic = d.pics.remove(0) catch { _ => return bare }
+        let pic = d.pics.remove(0) catch { _ => return false }
         // Only a strip of today's width fits.
         if (pic.w.to_f32() - a.page_w * a.scale).abs() < 2.0 {
             let h = pic.h.to_f32() / a.scale
-            a.keep(Piece { y: k.to_f32() * a.page_h - lead_of(k, a.page_h), h, strip: k, at_ms: d.at_ms, pic: move pic, rows: d.rows.clone() })
+            a.p.scroll.cut.push(Piece { y: k.to_f32() * a.page_h - lead_of(k, a.page_h), h, strip: k, at_ms: d.at_ms, pic: move pic, rows: d.rows.clone() })
         }
         k += 1
     }
+    false
+}
+
+/// Keep one of the strips that came. One at a time: each has to go to the graphics card, and that takes a few ms.
+pub fn App.take_cut(mut a: App) -> bool {
+    if a.p.scroll.cut.is_empty() { return false }
+    let p = a.p.scroll.cut.remove(0) catch { _ => return false }
+    a.keep(move p)
     true
 }

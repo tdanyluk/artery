@@ -36,59 +36,90 @@ pub fn patch_in(meta: std.json.Value) -> Option<Patch> {
     .Some(move out)
 }
 
-/// The next picture: `old` moved, with the parts of `new` on it. `None` when they don't fit, which would be a fault.
-pub fn put_on(old: image.Image, new: image.Image, p: Patch) -> Option<image.Image> {
+/// Whether the parts of `new` have a place on `old`. Anything else would be a fault.
+pub fn Patch.fits(p: Patch, old: image.Image, new: image.Image) -> bool {
+    if old.pixels.len() != old.w.to_u64() * old.h.to_u64() * 4 { return false }
     let from: u32 = 0
     for a in p.parts {
-        if a.w > new.w || from + a.h > new.h || a.x + a.w > old.w || a.y + a.h > old.h { return .None }
+        if a.w > new.w || from + a.h > new.h || a.x + a.w > old.w || a.y + a.h > old.h { return false }
         from += (a.h + 15) / 16 * 16
     }
-    for a in p.stay { if a.x + a.w > old.w || a.y + a.h > old.h { return .None } }
-    let out = moved(old, p.dx, p.dy)
-    for a in p.stay {
-        for y in a.y..a.y + a.h { let s = (y.to_u64() * old.w.to_u64() + a.x.to_u64()) * 4; out.pixels.copy_from_slice(s, old.pixels.view_of(), s, a.w.to_u64() * 4) }
+    for a in p.stay { if a.x + a.w > old.w || a.y + a.h > old.h { return false } }
+    true
+}
+
+/// The next picture: `old` moved, with the parts of `new` on it, which must fit.
+pub fn put_on(move old: image.Image, new: image.Image, p: Patch) -> image.Image {
+    let out = move old
+    let row = out.w.to_u64() * 4
+    let stays: Vec<Vec<u8>> = []
+    for a in p.stay { stays.push(rows_of(out, a)) }
+    shift(mut out, p.dx, p.dy)
+    for i in 0..stays.len() {
+        let (a, n) = (p.stay[i], p.stay[i].w.to_u64() * 4)
+        for y in 0..a.h.to_u64() { out.pixels.copy_from_slice((a.y.to_u64() + y) * row + a.x.to_u64() * 4, stays[i].view_of(), y * n, n) }
     }
-    from = 0
+    let from: u32 = 0
     for a in p.parts {
         for i in 0..a.h {
             let s = (from + i).to_u64() * new.w.to_u64() * 4
-            let t = ((a.y + i).to_u64() * old.w.to_u64() + a.x.to_u64()) * 4
+            let t = (a.y + i).to_u64() * row + a.x.to_u64() * 4
             out.pixels.copy_from_slice(t, new.pixels.view_of(), s, a.w.to_u64() * 4)
         }
         from += (a.h + 15) / 16 * 16
     }
-    .Some(move out)
+    move out
 }
 
-/// What comes in at an edge is drawn over by a part.
-fn moved(old: image.Image, dx: i64, dy: i64) -> image.Image {
-    let out = image.Image { w: old.w, h: old.h, pixels: old.pixels.clone() }
-    let (w, h) = (old.w.to_i64(), old.h.to_i64())
-    if (dx == 0 && dy == 0) || dx.abs() >= w || dy.abs() >= h { return move out }
-    let n = ((w - dx.abs()) * 4).to_u64()
-    for y in std.num.max(0, dy)..std.num.min(h, h + dy) {
-        let s = (((y - dy) * w + std.num.max(0, 0 - dx)) * 4).to_u64()
-        let t = ((y * w + std.num.max(0, dx)) * 4).to_u64()
-        out.pixels.copy_from_slice(t, old.pixels.view_of(), s, n)
-    }
+/// The pixels of a part, row by row.
+fn rows_of(pic: image.Image, a: Spot) -> Vec<u8> {
+    let (row, n) = (pic.w.to_u64() * 4, a.w.to_u64() * 4)
+    let out = Vec.filled(n * a.h.to_u64(), 0u8)
+    for y in 0..a.h.to_u64() { out.copy_from_slice(y * n, pic.pixels.view_of(), (a.y.to_u64() + y) * row + a.x.to_u64() * 4, n) }
     move out
+}
+
+/// Move the picture in its own memory. What comes in at an edge is drawn over by a part.
+fn shift(mut pic: image.Image, dx: i64, dy: i64) {
+    let (w, h) = (pic.w.to_i64(), pic.h.to_i64())
+    if (dx == 0 && dy == 0) || dx.abs() >= w || dy.abs() >= h { return }
+    let (to, from) = (std.num.max(0, dx), std.num.max(0, -dx))
+    let n = ((w - dx.abs()) * 4).to_u64()
+    let rows = h - dy.abs()
+    for i in 0..rows {
+        // Rows that are still needed must not be written over, so it begins at the end it moves to.
+        let y = if dy > 0 { rows - 1 - i } else { i - dy }
+        pic.pixels.copy_within((((y + dy) * w + to) * 4).to_u64(), ((y * w + from) * 4).to_u64(), n)
+    }
 }
 
 /// Put the frame that came on the one before it.
 pub fn App.whole_frame(mut a: App, move pic: image.Image) -> Option<image.Image> {
     let p = move std.mem.replace(mut a.p.patch, .None)
     if move p is .Some(p) {
-        let n = a.p.scroll.pieces.len()
         let fits = p.on == a.p.frame_no && !a.p.frame_lost
-        let next: Option<image.Image> = if !fits { .None }
-            else if !a.p.blank.is_empty() { put_on(a.p.blank[0], pic, p) }
-            else if n > 0 && a.p.scroll.pieces[n - 1].strip < 0 { put_on(a.p.scroll.pieces[n - 1].pic, pic, p) }
-            else { .None }
-        if next.is_none() { a.begin_again() }
-        return move next
+        if fits { if move a.frame_before(pic, p) is .Some(old) { return .Some(put_on(move old, pic, p)) } }
+        a.begin_again()
+        return .None
     }
     a.p.frame_lost = false
     .Some(move pic)
+}
+
+/// The frame that `p` changes. It is taken from its piece, which shows it from the graphics card from now on. It's a
+/// copy when that piece isn't on the card yet, and when the window draws with it because of a video.
+fn App.frame_before(mut a: App, new: image.Image, p: Patch) -> Option<image.Image> {
+    if !a.p.blank.is_empty() { return if p.fits(a.p.blank[0], new) { .Some(hand_over(mut a.p.blank[0])) } else { .None } }
+    let n = a.p.scroll.pieces.len()
+    if n == 0 || a.p.scroll.pieces[n - 1].strip >= 0 || !p.fits(a.p.scroll.pieces[n - 1].pic, new) { return .None }
+    if a.has_players() || a.p.scroll.pieces[n - 1].id.is_none() { return .Some(a.p.scroll.pieces[n - 1].pic.clone()) }
+    .Some(hand_over(mut a.p.scroll.pieces[n - 1].pic))
+}
+
+/// The picture itself. What stays behind knows only its size.
+fn hand_over(mut pic: image.Image) -> image.Image {
+    let (w, h) = (pic.w, pic.h)
+    std.mem.replace(mut pic, image.Image { w, h, pixels: [] })
 }
 
 /// Ask for a whole picture, once.

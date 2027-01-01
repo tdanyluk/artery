@@ -1,0 +1,119 @@
+/// The connection to the engine, and the thread that wakes the window when something comes over it. So the window sleeps
+/// until the user or the engine does something, and then hears of it at once.
+namespace artery
+
+const MS: u64 = 1_000_000
+/// Take in messages for at most this long, then show a picture first.
+const LISTEN_MS: u64 = 4
+/// What the poller tells apart: something came, and the window wants to hear of the next.
+const CAME: u64 = 1
+const AGAIN: u64 = 2
+
+/// The `ui` package's own way to put an event into a window's queue, which any thread may use (`Window.post_event`).
+shareable extern service Waking { fn post(window: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event"; }
+
+/// End a window's wait for input with an event that means nothing.
+pub fn wake(window: u64) needs { Waking } { let _ = Waking.post(window, 0, 0, 0, 0) }
+
+/// The connection, a poller to ask whether something came, and the thread that waits for that when the window sleeps.
+pub struct Wire { conn: http.WsConn, poll: std.sys.Poller, ear: std.sys.Thread<bool>, again: std.sys.Waker }
+
+/// What the thread gets: the socket, the poller it waits with, the window to wake. `home` is closed when it has to end.
+struct Ear { fd: i32, poll: std.sys.Poller, window: u64, home: std.sys.Waker }
+
+/// Wait for the socket, wake the window, and wait until that has read what came.
+fn hark(move e: Ear) -> bool needs { std.sys.Poll, Waking } {
+    let Ear { fd, poll, window, home } = move e
+    let events: Vec<std.sys.PollEvent> = []
+    while !home.is_closed() {
+        std.sys.Poll.register(mut poll, fd, std.sys.Token { raw: CAME }, std.sys.Interest.of(.Readable)) catch { _ => break }
+        let _ = std.sys.Poll.wait(mut poll, mut events, .None) catch { _ => break }
+        std.sys.Poll.deregister(mut poll, fd) catch { _ => break }
+        if !events.any({ x => x.token.raw == CAME }) { continue }
+        wake(window)
+        // The window may have read it already.
+        while !events.any({ x => x.token.raw == AGAIN }) { let _ = std.sys.Poll.wait(mut poll, mut events, .None) catch { _ => break } }
+    }
+    std.sys.Poll.close(mut poll) catch { _ => {} }
+    home.release()
+    true
+}
+
+/// The handshake's random number.
+fn nonce() -> [u8; 16] needs { std.sys.Random } fails { std.os.Errno } {
+    let some = std.sys.Random.bytes(16)?
+    let out: [u8; 16] = [0u8; 16]
+    for i in 0..16 { out[i] = some[i] }
+    out
+}
+
+/// Connect to the engine at `port`. `None` while it doesn't answer yet.
+pub fn dial(port: u16, token: str, window: u64) -> Option<Wire>
+    needs { std.sys.Threads, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls, Waking } {
+    let limits = http.WsClientConfig { max_frame_bytes: 67_108_864, max_message_bytes: 67_108_864 }
+    let client = http.WsClient.connect("127.0.0.1:$port", "/?token=$token", nonce() catch { _ => return .None }, [], .None, limits) catch { _ => return .None }
+    let fd = std.sys.Net.connect(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.LOCALHOST, port), .Some(std.os.Timespec { sec: 1, nsec: 0 })) catch { _ => return .None }
+    let raw = fd.borrow().raw_fd()
+    let socket = http.Socket.from_fd(move fd) catch { _ => return .None }
+    let conn = http.WsConn.from_socket(move socket, move client, std.sys.Clock.now() + 1_000 * MS) catch { _ => return .None }
+    match move hear(raw, window) {
+        .Some((poll, ear, again)) => .Some(Wire { conn: move conn, poll: move poll, ear: move ear, again: move again })
+        .None => { http.WsConn.abort(move conn); .None }
+    }
+}
+
+/// Start the thread for the socket `fd`.
+fn hear(fd: i32, window: u64) -> Option<(std.sys.Poller, std.sys.Thread<bool>, std.sys.Waker)> needs { std.sys.Threads, std.sys.Poll, Waking } {
+    let poll = std.sys.Poll.open() catch { _ => return .None }
+    std.sys.Poll.register(mut poll, fd, std.sys.Token { raw: CAME }, std.sys.Interest.of(.Readable)) catch { _ => return .None }
+    let theirs = std.sys.Poll.open() catch { _ => return .None }
+    let again = theirs.waker(std.sys.Token { raw: AGAIN }) catch { _ => return .None }
+    let home = poll.waker(std.sys.Token { raw: AGAIN }) catch { _ => { again.release(); return .None } }
+    match move std.sys.Thread.spawn(Ear { fd, poll: move theirs, window, home: move home }, std.sys.Thread.Options {}, hark) {
+        .Ok(ear) => .Some((move poll, move ear, move again))
+        .Err(e) => { let std.sys.Thread.SpawnError { arg, .. } = move e; let Ear { home, .. } = move arg; home.release(); again.release(); .None }
+    }
+}
+
+/// Whether something came that isn't read yet.
+fn Wire.came(mut w: Wire, mut events: Vec<std.sys.PollEvent>) -> bool needs { std.sys.Poll } {
+    (std.sys.Poll.wait(mut w.poll, mut events, .Some(0)) catch { _ => return true }) > 0
+}
+
+/// Send what is queued and take in what arrived, without waiting for more. False when the engine is gone.
+pub fn App.exchange(mut a: App, mut w: Wire) -> bool
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, tls.Tls } {
+    for text in std.mem.replace(mut a.outbox, []) {
+        w.conn.send_text(text, std.sys.Clock.now() + 2_000 * MS) catch { _ => return false }
+    }
+    let until = std.sys.Clock.now() + LISTEN_MS * MS
+    let events: Vec<std.sys.PollEvent> = []
+    let left = std.mem.replace(mut a.soon, false)
+    if !w.came(mut events) && !left { return true }
+    defer w.again.wake()
+    loop {
+        // Messages that were read with the one before come at once; for more there has to be something in the socket.
+        let more = w.came(mut events)
+        let got = w.conn.next_event(if more { until + MS } else { 0 }) catch {
+            http.WsConnError.Transport(http.FetchError.Timeout {}) => return true
+            _ => return false
+        }
+        match move got {
+            .Some(http.WsEvent.Message(http.WsMessage.Text(text))) => a.receive(text)
+            .Some(http.WsEvent.Closed(_)) | .None => return false
+            _ => {}
+        }
+        // Some may be left, and what came may allow the next step.
+        a.soon = true
+        if std.sys.Clock.now() >= until { return true }
+    }
+}
+
+pub fn Wire.close(move w: Wire) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, tls.Tls } {
+    let Wire { conn, poll, ear, again } = move w
+    std.sys.Poll.close(mut poll) catch { _ => {} }
+    http.WsConn.abort(move conn)
+    again.wake()
+    let _ = std.sys.Thread.join(move ear)
+    again.release()
+}

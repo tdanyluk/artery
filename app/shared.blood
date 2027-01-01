@@ -4,7 +4,7 @@
 namespace artery
 
 shareable extern service Pictures {
-    fn read(name: [u8], size: u64, row: u64, w: u32, h: u32, mut out: [u8]) -> i32 = "artery_shared_read";
+    fn read(name: [u8], size: u64, row: u64, first: u32, w: u32, h: u32, mut out: [u8]) -> i32 = "artery_shared_read";
     fn tidy() = "artery_shared_tidy";
 }
 
@@ -27,10 +27,14 @@ pub fn shot_in(v: std.json.Value, key: str) -> Option<Shot> {
 }
 
 /// A copy of its pixels.
-pub fn Shot.read(s: Shot) -> Option<image.Image> needs { Pictures } {
-    let pixels: Vec<u8> = Vec.filled(s.w.to_u64() * s.h.to_u64() * 4, 0u8)
-    if Pictures.read(s.name, s.size, s.row, s.w, s.h, mut pixels) != 1 { return .None }
-    .Some(image.Image { w: s.w, h: s.h, pixels: move pixels })
+pub fn Shot.read(s: Shot) -> Option<image.Image> needs { Pictures } { s.read_rows(0, s.h.to_u64()) }
+
+/// A copy of the rows from `first` to before `end`, which are in the picture.
+pub fn Shot.read_rows(s: Shot, first: u64, end: u64) -> Option<image.Image> needs { Pictures } {
+    if first >= end || end > s.h.to_u64() { return .None }
+    let pixels: Vec<u8> = Vec.filled(s.w.to_u64() * (end - first) * 4, 0u8)
+    if Pictures.read(s.name, s.size, s.row, first.to_u32(), s.w, (end - first).to_u32(), mut pixels) != 1 { return .None }
+    .Some(image.Image { w: s.w, h: (end - first).to_u32(), pixels: move pixels })
 }
 
 /// The page may use the picture's memory again. `session`: the page it came from.

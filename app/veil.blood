@@ -22,7 +22,7 @@ pub fn Veil.read(v: Veil) -> Option<image.Image> needs { Pictures } {
 
 /// Where it lies on the screen now, as four numbers for `Media.draw`, while the picture shows the page from `shown` on.
 pub fn Veil.place(v: Veil, shown: f32, scale: f32) -> Vec<i32> {
-    let y = v.y + (v.scroll * scale).round().to_i64() - (shown * scale).round().to_i64()
+    let y = v.y + px(v.scroll, scale) - px(shown, scale)
     [v.x.to_i32(), y.to_i32(), v.w.to_i32(), v.h.to_i32()]
 }
 

@@ -81,6 +81,7 @@ pub fn lead_of(k: i64, page_h: f32) -> f32 { if k <= 0 { 0.0 } else { std.f32.mi
 fn App.capture(mut a: App, strip: i64, y: f32, h: f32, scale: f32) {
     let w = a.page_w
     a.p.scroll.strip = strip
+    a.p.scroll.asked_h = h
     a.wait_for(ID_STRIP)
     let session = a.p.session.clone()
     a.command(ID_STRIP, session, "Page.captureScreenshot", "{\"shared\":true,\"withoutStill\":true,\"clip\":{\"x\":0,\"y\":$y,\"width\":$w,\"height\":$h,\"scale\":$scale}}")
@@ -100,8 +101,12 @@ fn App.wants_small(a: App, missing: bool) -> bool {
     let s = a.p.scroll
     if s.fresh || s.stiff || s.length <= a.page_h + 1.0 || s.length > 200_000.0 { return false }
     if s.small_ms == 0 { return true }
+    let fits = std.f32.min(if s.small_h > 0.0 { s.small_h } else { s.length }, fits_to(s.small_rows, s.rows))
+    let old = fits + 1.0 < s.length && a.now_ms > s.small_ms + 1_500
+    // Nothing would fill in on this screen or the next: then it comes before the strips.
+    if old && fits < s.target + 2.0 * a.page_h { return true }
     if missing || a.now_ms < s.moved_ms + 300 { return false }
-    fits_to(s.small_rows, s.rows) < s.length && a.now_ms > s.small_ms + 1_500 || s.frames != s.small_frames && a.now_ms > s.small_ms + 30_000
+    old || s.frames != s.small_frames && a.now_ms > s.small_ms + 30_000
 }
 
 fn App.ask_small(mut a: App) {
@@ -115,6 +120,9 @@ fn App.ask_small(mut a: App) {
 
 pub fn App.wait_for(mut a: App, id: u64) { a.p.waiting = id; a.p.waiting_ms = a.now_ms }
 
+/// Whether strips have come that aren't on screen yet.
+fn App.strips_come(a: App) -> bool { a.p.scroll.data.is_some() || !a.p.scroll.cut.is_empty() }
+
 /// Whether the page is about to be scrolled to where there is no sharp picture.
 fn App.runs_out(a: App) -> bool {
     let to = a.p.scroll.target
@@ -125,7 +133,7 @@ fn App.runs_out(a: App) -> bool {
 /// While the wheel turns, it and the strips take turns. Otherwise there would be no new ones until it rests.
 fn App.strip_between(mut a: App) -> bool {
     let first = std.mem.replace(mut a.p.scroll.wheeled, false)
-    if !first || !a.slides() || a.p.scroll.data.is_some() || !a.runs_out() { return false }
+    if !first || !a.slides() || a.strips_come() || !a.runs_out() { return false }
     let (k, n) = a.next_strips()
     if n > 0 { a.ask_strips(k, n) }
     n > 0
@@ -150,7 +158,7 @@ pub fn App.pump(mut a: App, now_ms: u64) {
         return
     }
     if a.move_x.is_some() { a.flush_move(); return }
-    if a.p.scroll.fresh || a.p.scroll.data.is_some() { return }
+    if a.p.scroll.fresh || a.strips_come() { return }
     if a.p.scroll.length == 0.0 && now_ms > a.p.scroll.asked_ms + 200 || a.p.scroll.frames != a.p.scroll.frames_seen && now_ms > a.p.scroll.asked_ms + 1_000 { a.ask_scroll(); return }
     // Leave the engine free for the wheel while the page is moving, unless there is nothing to show.
     if now_ms < a.p.scroll.moved_ms + 120 && !a.runs_out() { return }

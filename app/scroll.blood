@@ -18,7 +18,11 @@ pub struct Piece {
     /// bars that stay in place while the page scrolls, so it is drawn over strips when it's the newest.
     strip: i64
     at_ms: u64
+    /// Its pixels go once they are on the graphics card, unless something still needs them: layers.blood.
     pic: image.Image
+    /// The picture there, or none, and what stays in place as pictures of their own.
+    id: ui.ImageId = ui.ImageId.none()
+    still_ids: Vec<ui.ImageId> = []
     /// What stays in place in this frame while the page scrolls: compose.blood.
     still: Vec<Still> = []
     /// What the page was like then: rows.blood. `h` may be less than the picture has, when the rest no longer fits.
@@ -27,6 +31,8 @@ pub struct Piece {
 
 pub struct Scroll {
     pieces: Vec<Piece> = []
+    /// Strips that came and aren't shown yet.
+    cut: Vec<Piece> = []
     /// Where the picture on screen is, and where it is sliding to.
     shown: f32 = 0.0
     target: f32 = 0.0
@@ -65,10 +71,16 @@ pub struct Scroll {
     strip_ms: u64 = 0
     data: Option<Shot> = .None
     data_strip: i64 = -1
+    /// How much of the page was asked for, and how much is in `data`. The page may be longer by the time it's drawn.
+    asked_h: f32 = 0.0
+    data_h: f32 = 0.0
     data_rows: Rows = Rows {}
     /// The whole page in little detail, or nothing.
     small: Vec<image.Image> = []
+    small_id: ui.ImageId = ui.ImageId.none()
     small_rows: Rows = Rows {}
+    /// How much of the page it shows, 0 for all of it.
+    small_h: f32 = 0.0
     small_ms: u64 = 0
     /// The colour of the page where there is no picture yet.
     paper: [u8; 4] = [255u8; 4]
@@ -174,6 +186,7 @@ pub fn App.new_page(mut a: App) {
     a.p.pointer = .None
     a.new_bar()
     a.drop_pictures()
+    a.p.scroll.cut.clear()
     a.p.blank.clear()
     a.p.scroll.length = 0.0
     a.p.scroll.dx = 0.0

@@ -144,7 +144,7 @@ const MOST_KEPT: u64 = 5
 pub fn App.put_away(mut a: App) {
     a.p.hidden_ms = a.now_ms
     let n = a.p.scroll.pieces.len()
-    if n == 0 || a.p.scroll.pieces[n - 1].strip >= 0 { return }
+    if n == 0 || a.p.scroll.pieces[n - 1].strip >= 0 || a.p.scroll.pieces[n - 1].pic.pixels.is_empty() { return }
     let Piece { y, pic, .. } = try { a.p.scroll.pieces.pop()? } catch { _ => return }
     a.p.last = [move pic]
     a.p.last_y = y
