@@ -26,7 +26,7 @@ engine() {
   fi
   guard=(nice -n 10)
   systemd-run --user --scope -q -p MemoryHigh=1G true 2> /dev/null && guard=(systemd-run --user --scope -q -p MemoryHigh=$((total - 2000))M nice -n 10)
-  echo '  This takes 20 to 50 minutes.'
+  echo '  This takes 20 to 60 minutes.'
   guard+=(env LD_PRELOAD=$root/.tools/linux/helper.so) # a higher limit for types: compiler/helper_linux.c
   part engine b21 engine app.main
   sources > $built

@@ -3,7 +3,7 @@ name: Linux
 on:
   workflow_dispatch:
   push:
-    paths: ['build.sh', 'run.sh', 'linux/**', 'compiler/helper_linux.c', '.github/workflows/linux.yml']
+    paths: ['build.sh', 'run.sh', 'linux/**', 'test/linux-start.sh', 'compiler/helper_linux.c', '.github/workflows/linux.yml']
 
 permissions:
   contents: read
@@ -30,20 +30,33 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang-20 gcc git curl python3 unzip xz-utils pkg-config libwayland-dev libxcb1-dev libxkbcommon-dev \
-            libfontconfig-dev libfreetype-dev libharfbuzz-dev libdbus-1-dev libvulkan1 mesa-vulkan-drivers xvfb > /dev/null
+            libfontconfig-dev libfreetype-dev libharfbuzz-dev libdbus-1-dev libvulkan1 mesa-vulkan-drivers xvfb xdotool imagemagick squashfs-tools > /dev/null
+      - name: The engine from an earlier run, if nothing in it has changed
+        uses: actions/cache@v6
+        with:
+          path: |
+            dist/linux/engine
+            .work/linux/engine-built-from.txt
+          key: engine-linux-${{ hashFiles('engine/pkg/**', 'compiler/helper_linux.c') }}
       - name: The window, which takes minutes
         run: ./build.sh window
       - name: The engine
         run: ./build.sh engine
       - name: The engine answers
         run: node test/serve.mjs dist/linux/engine/blood-browser
-      - name: The window starts
+      - name: Everything in one file
+        run: bash linux/runtime.sh && ARTERY_OUT=$PWD/dist/linux bash linux/appimage.sh $PWD/out/Artery-x86_64.AppImage
+      - name: Both start in another folder
+        # Where they were built they would also find what they need by its full path.
         run: |
-          timeout 20 xvfb-run -a ./run.sh about:blank; code=$?
-          [ $code = 124 ] && echo 'it ran until it was ended' || exit 1
-        shell: bash {0}
+          mkdir -p /tmp/elsewhere; mv dist/linux /tmp/elsewhere/Artery; cp out/*.AppImage /tmp/elsewhere/
+          start() { xvfb-run -a -s '-screen 0 1280x800x24' bash test/linux-start.sh "$@"; }
+          start /tmp/elsewhere/Artery/Artery $PWD/out/folder.png
+          APPIMAGE_EXTRACT_AND_RUN=1 start /tmp/elsewhere/Artery-x86_64.AppImage $PWD/out/appimage.png
+          ! grep -c "$PWD" /tmp/elsewhere/Artery/Artery
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: artery-linux
-          path: dist/linux
+          path: out
           retention-days: 7

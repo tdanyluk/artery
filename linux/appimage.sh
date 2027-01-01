@@ -1,8 +1,8 @@
 #!/bin/bash
-# In Ubuntu, after linux/link.sh for both programs: packs them into one file that runs without being installed.
+# On Linux, after linux/link.sh for both programs or after build.sh: packs them into one file that runs without being installed.
 # usage: appimage.sh [out]      Needs squashfs-tools (linux/setup.sh) and .work/linux/runtime-x86_64 (linux/runtime.sh).
 set -e
-root=$(cd "$(dirname "$0")/.." && pwd); app=~/artery; out=${1:-$root/dist/Artery-x86_64.AppImage}; dir=$(mktemp -d); trap 'rm -rf $dir' EXIT
+root=$(cd "$(dirname "$0")/.." && pwd); app=${ARTERY_OUT:-~/artery}; out=${1:-$root/dist/Artery-x86_64.AppImage}; dir=$(mktemp -d); trap 'rm -rf $dir' EXIT
 chmod 755 $dir; mkdir -p $dir/app/engine $dir/app/ffmpeg $dir/app/reader
 install -s $app/Artery $app/libwgpu_native.so $dir/app/
 install -s $app/engine/blood-browser $dir/app/engine/
@@ -20,7 +20,8 @@ install -m644 $root/engine/packaging/blood-notices.md $dir/app/licenses/engine-b
 install -m644 $root/engine/pkg/webcrypto/LICENSE $dir/app/licenses/engine-webcrypto.txt
 install -m644 $root/engine/pkg/avif/NOTICE $dir/app/licenses/engine-avif.txt
 install -m644 $root/engine/pkg/fonts/OFL.txt $dir/app/licenses/engine-font.txt
-install -m644 $root/.tools/b28/THIRD-PARTY-NOTICES.md $dir/app/licenses/window-blood.md
+blood=$root/.tools/linux/b28; [ -d $blood ] || blood=$root/.tools/b28
+install -m644 $blood/THIRD-PARTY-NOTICES.md $dir/app/licenses/window-blood.md
 install -m644 $root/icon/artery.png $dir/artery.png; ln -s artery.png $dir/.DirIcon
 # The file can't be written to, so settings and cookies go where Linux programs keep theirs.
 cat > $dir/AppRun <<'RUN'
