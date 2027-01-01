@@ -37,6 +37,8 @@ pub struct Canvas {
     notes: Notes = Notes {}
     /// Of the groups in progress: hole.blood.
     holes: Vec<Hole> = []
+    /// The same for drawing it later: tape.blood.
+    tape: Tape = Tape {}
 }
 
 @derive(Copy)
@@ -122,6 +124,7 @@ pub fn Canvas.backing(c: Canvas) -> view Bitmap {
 }
 /// Direct pixel writes (Canvas 2D putImageData) bypass the transform and clip.
 pub fn Canvas.edit_pixels(mut c: Canvas, f: (mut [u8]) -> ()) {
+    if c.tape.on { c.tape_miss_all(); return }
     c.touch(c.ox, c.oy, c.ox + c.bm.w.to_i32(), c.oy + c.bm.h.to_i32())
     f(mut c.bm.px)
 }
@@ -137,6 +140,7 @@ fn Canvas.touch(mut c: Canvas, x0: i32, y0: i32, x1: i32, y1: i32) {
 }
 
 pub fn Canvas.save(mut c: Canvas) {
+    if c.tape.on { c.tape_save() }
     c.states.push(State { m: c.m, clip: c.clip, masks: c.masks.len() })
 }
 
@@ -144,6 +148,7 @@ pub fn Canvas.save(mut c: Canvas) {
 pub fn Canvas.restore(mut c: Canvas) {
     let floor = if c.layers.len() > 0 { c.layers[c.layers.len() - 1].states } else { 0 }
     if c.states.len() <= floor { return }
+    if c.tape.on { c.tape_restore() }
     c.pop_state()
 }
 
@@ -156,9 +161,15 @@ fn Canvas.pop_state(mut c: Canvas) {
     c.masks.truncate(s.masks)
 }
 
-pub fn Canvas.concat(mut c: Canvas, m: base.Affine) { c.m = c.m.mul(m) }
+pub fn Canvas.concat(mut c: Canvas, m: base.Affine) {
+    if c.tape.on { c.tape_state(.Concat(m)) }
+    c.m = c.m.mul(m)
+}
 
-pub fn Canvas.set_transform(mut c: Canvas, m: base.Affine) { c.m = m }
+pub fn Canvas.set_transform(mut c: Canvas, m: base.Affine) {
+    if c.tape.on { c.tape_miss_all() }
+    c.m = m
+}
 
 pub fn Canvas.transform(c: Canvas) -> base.Affine { c.m }
 
@@ -183,6 +194,7 @@ fn upright(m: base.Affine, r: base.Rect) -> Option<Box> {
 
 pub fn Canvas.clip_rect(mut c: Canvas, r: base.Rect) {
     if upright(c.m, r) is .Some(b) {
+        if c.tape.on { c.tape_state(.ClipRect(r)) }
         c.clip.cut(b.x0, b.y0, b.x1, b.y1)
         return
     }
@@ -193,11 +205,13 @@ pub fn Canvas.clip_rect(mut c: Canvas, r: base.Rect) {
 
 pub fn Canvas.clip_path(mut c: Canvas, p: Path, rule: FillRule) {
     if path_box(p) is .Some(r) && upright(c.m, r) is .Some(b) {
+        if c.tape.on { c.tape_state(.ClipRect(r)) }
         c.clip.cut(b.x0, b.y0, b.x1, b.y1)
         return
     }
     if c.clip.is_empty() { return }
     if c.notes.on { c.note_clip(p, rule); return }
+    if c.tape.on { c.tape_clip(p, rule); return }
     if !c.window(p, c.m) {
         c.clip.x1 = c.clip.x0
         return
@@ -283,6 +297,7 @@ fn path_box(p: Path) -> Option<base.Rect> {
 pub fn Canvas.fill_rect(mut c: Canvas, r: base.Rect, color: base.Color) {
     if color.a == 0 { return }
     if c.notes.on { c.note_rect(r, color); return }
+    if c.tape.on { c.tape_rect(r, color); return }
     let px = premul(color)
     if upright(c.m, r) is .Some(b) {
         if c.half.is_empty() && c.clip.mask == NO_MASK && !c.clip.soft && is_whole(b.x0) && is_whole(b.y0) && is_whole(b.x1) && is_whole(b.y1) {
@@ -327,6 +342,7 @@ fn Canvas.afford(mut c: Canvas, w: u32, h: u32, each: u64) -> bool {
 
 pub fn Canvas.fill(mut c: Canvas, p: Path, rule: FillRule, s: Source, blend: Blend) {
     if c.notes.on { c.note_fill(p, rule, s, blend); return }
+    if c.tape.on { c.tape_fill(p, rule, s, blend); return }
     if blend is .Hole { c.cut(p, rule); return }
     let ink = Ink { sh: shader(s, c.m), tex: Texture {}, alpha: 255, blend }
     c.fill_ink(p, c.m, rule, ink, no_image())
@@ -479,6 +495,7 @@ fn Canvas.fill_texture(mut c: Canvas, p: Path, rule: FillRule, img: Bitmap, m: b
     let a = alpha_byte(alpha)
     if (a == 0 && blend is .SrcOver) || c.clip.is_empty() { return }
     if c.notes.on { c.note_texture(p, img, m, src, step_x, step_y, if clamp { 1 } else { 0 } + if q is .Nearest { 2 } else { 0 }, alpha, blend); return }
+    if c.tape.on { c.tape_texture(p, rule, img, m, src, step_x, step_y, clamp, q, alpha, blend); return }
     let whole = c.m.mul(m)
     let lod = if q is .Smooth | .Cubic { mip_level(whole, src.w.ceil().to_u32(), src.h.ceil().to_u32()) } else { 0.0 }
     let level = lod.to_u32()
@@ -530,6 +547,7 @@ fn Canvas.fill_texture(mut c: Canvas, p: Path, rule: FillRule, img: Bitmap, m: b
 fn Canvas.cover(mut c: Canvas, m: Mask, x: i32, y: i32, px: u32, table: u64) {
     if c.clip.is_empty() || m.a.len() < m.w.to_u64() * m.h.to_u64() { return }
     if c.notes.on { c.note_mask(m, x, y, px); return }
+    if c.tape.on { c.tape_mask(m, x, y, px, table); return }
     let l = x.wrapping_add(m.x)
     let t = y.wrapping_add(m.y)
     let x0 = imax(c.clip.x0, l)
@@ -576,6 +594,7 @@ fn Canvas.cover(mut c: Canvas, m: Mask, x: i32, y: i32, px: u32, table: u64) {
 /// A discarded layer still scopes state but has no pixels to draw on or composite.
 pub fn Canvas.push_layer(mut c: Canvas, alpha: f32, blend: Blend, move filters: Vec<Filter>, discard: bool = false) {
     if c.notes.on { c.note_layer(alpha, blend, filters, filter_reach(filters), discard); return }
+    if c.tape.on { c.tape_layer(alpha, blend, move filters, discard); return }
     c.save()
     let r = c.clip
     if discard { r.x1 = r.x0 }
@@ -629,6 +648,7 @@ pub fn Canvas.pop_layer(mut c: Canvas) { c.pop_tinted_layer(.None) }
 /// only when applying the operator across the destination clip.
 pub fn Canvas.pop_tinted_layer(mut c: Canvas, tint: Option<[f32;4]>) {
     if c.notes.on { c.note_layer_end(); return }
+    if c.tape.on { c.tape_layer_end(tint); return }
     let .Some(l) = c.layers.try_pop() else { return }
     while c.states.len() > l.states { c.pop_state() }
     c.pop_state()

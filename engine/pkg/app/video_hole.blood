@@ -22,16 +22,27 @@ namespace app
 
 priv fn casts_hole(c: Cdp) -> bool { c.casts.any { x => x.hole } }
 
-/// `clip` is the part of the page that a picture at `p`'s scale shows.
-priv fn hole_list(c: Cdp, mut p: web.Page, clip: base.Rect) -> str {
-    let k = p.host.o.scale
-    let dx = p.host.view.scroll.x - clip.x
-    let dy = p.host.view.scroll.y - clip.y
-    let out: Vec<str> = []
+/// A marked video, and its place from the corner of the page in CSS pixels.
+priv struct HoleAt { number: u32, node: str, frame: str, place: base.Rect, shown: base.Rect }
+
+priv fn holes_on(c: Cdp, mut p: web.Page) -> Vec<HoleAt> {
+    let (dx, dy) = (p.host.view.scroll.x, p.host.view.scroll.y)
+    let out: Vec<HoleAt> = []
     for v in p.host.played_videos() {
-        let box = pixels_json(v.place.offset(dx, dy), k)
-        let shown = pixels_json(v.shown.offset(dx, dy), k)
-        out.push("{\"element\":${v.number},\"node\":${node_number(v.doc, v.node)},\"frameId\":\"${c.frames[c.frame_of_doc(v.doc)].id}\",\"box\":$box,\"shown\":$shown}")
+        out.push(HoleAt { number: v.number, node: "${node_number(v.doc, v.node)}", frame: c.frames[c.frame_of_doc(v.doc)].id.clone(), place: v.place.offset(dx, dy), shown: v.shown.offset(dx, dy) })
+    }
+    out
+}
+
+/// `clip` is the part of the page that a picture at `p`'s scale shows.
+priv fn hole_list(c: Cdp, mut p: web.Page, clip: base.Rect) -> str { holes_json(holes_on(c, mut p), clip, p.host.o.scale) }
+
+priv fn holes_json(list: Vec<HoleAt>, clip: base.Rect, k: f32) -> str {
+    let out: Vec<str> = []
+    for v in list {
+        let box = pixels_json(v.place.offset(-clip.x, -clip.y), k)
+        let shown = pixels_json(v.shown.offset(-clip.x, -clip.y), k)
+        out.push("{\"element\":${v.number},\"node\":${v.node},\"frameId\":\"${v.frame}\",\"box\":$box,\"shown\":$shown}")
     }
     "\"videos\":[${std.text.join(out, ",")}]"
 }

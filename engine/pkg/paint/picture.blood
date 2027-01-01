@@ -8,6 +8,7 @@ priv fn paint_picture(mut p: Painter, mut db: fonts.FontDb, images: Images, ix: 
     match images.items[ix] {
         .Pixels(bm) => draw_bitmap(mut p.c.canvas, bm, dst, part, q, alpha)
         .Encoded(e) => {
+            if p.c.canvas.tapes() { tape_file(mut p, ix, e, raster.Photo { id: 0, dst, part, q, alpha, need: base.Size { w: 0.0, h: 0.0 } }); return }
             decode_once(mut p, ix, e, dst, part)
             if p.cache.decoded.get_view(ix) is .Some(bm) { draw_bitmap(mut p.c.canvas, bm, dst, part, q, alpha) }
         }

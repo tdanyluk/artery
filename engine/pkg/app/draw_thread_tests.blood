@@ -1,0 +1,211 @@
+namespace app
+
+priv const LONG_PAGE: str = r#"<!doctype html><style>body{margin:0;font:16px Arial}section{height:300px;padding:10px;border-bottom:1px solid #999}
+header{position:sticky;top:0;height:40px;background:#ffc}.g{width:200px;height:60px;border-radius:12px;background:linear-gradient(90deg,#f80,#08f);box-shadow:0 4px 12px #0006}
+.r{width:90px;background:#cfc;transform:rotate(7deg)}.f{filter:blur(2px);opacity:.8;background:#fcc;width:120px}</style><header>Stays</header>
+<section>One<div class=g></div></section><section>Two<div class=r>turned</div></section><section>Three<div class=f>blurred</div></section><section>Four</section>
+<section>Five<div class=g></div></section><section>Six</section><section>Seven<div class=r>turned</div></section><section>Eight</section>"#
+
+priv enum Nothing { Nothing }
+
+priv fn long_page() -> web.Page fails { std.sys.IoError } {
+    let p = web.Page.open(net.Handle.offline()?, web.PageOptions { scripts: false, width: 500.0, height: 300.0 })
+    let _ = p.set_content(LONG_PAGE, "https://example.test/")
+    p.host.o.scale = 1.5
+    p.host.ensure_layout()
+    move p
+}
+
+/// The tape of this page for session 7.
+priv fn tape_of(mut p: web.Page, no: u64) -> Taped fails { Nothing } {
+    write_down(mut p.host, tape_area(p.host), base.BLACK)
+    let made = p.host.paint_cache.take_recorded() ?? fail Nothing.Nothing
+    Taped { session: 7, sid: "S", no, loader: "L", rows: page_rows(p), made: move made }
+}
+
+priv fn message(method: str, params: str) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    push_frame(mut b, FRAME_CDP, 7, "{\"id\":5,\"method\":\"$method\",\"params\":$params,\"sessionId\":\"S\"}")
+    b.consume(4)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn strip_message(y: u32, height: u32, more: str = "") -> Vec<u8> {
+    message("Page.captureScreenshot", "{\"shared\":true,\"fromList\":true,\"withoutStill\":true,\"clip\":{\"x\":0,\"y\":$y,\"width\":500,\"height\":$height,\"scale\":1}$more}")
+}
+
+/// What a frame for the client says: its answer, in the envelope.
+priv fn said(f: Vec<u8>) -> std.json.Value fails { Nothing } {
+    let b = std.bytes.Bytes.from_vec(f.clone())
+    let Frame5 { kind, session, body } = take_frame(mut b) ?? fail Nothing.Nothing
+    assert kind == FRAME_CDP && session == 7
+    let v = std.json.decode_value_bytes(body, 64) ?? fail Nothing.Nothing
+    assert j_num(v, "id", 0.0) == 5.0 && j_str(v, "sessionId") == "S"
+    v
+}
+
+priv fn same_strips(mut p: web.Page) needs { std.tasks.Tasks } fails { Nothing } {
+    let s = Studio {}
+    s.hang(tape_of(mut p, 1)?)
+    assert s.easels[0].tape.h == 3150
+    for (y, height) in [(0u32, 256u32), (256, 256), (700, 400), (1500, 500)] {
+        let clip = base.Rect { x: 0.0, y: y.to_f32(), w: 500.0, h: height.to_f32() }
+        p.host.o.without_still = true
+        p.host.o.video = .Some(base.BLACK)
+        let want = screenshot(mut p, clip, false) ?? fail Nothing.Nothing
+        let got = s.easels[0].draw(clip, 1.0) ?? fail Nothing.Nothing
+        assert got.w == 750 && got.h == want.h
+        assert got.px == want.px
+    }
+    // Beyond the tape there is nothing, and what it covers can be told.
+    let beyond = try s.easels[0].draw(base.Rect { x: 0.0, y: 2000.0, w: 500.0, h: 256.0 }, 1.0)
+    assert beyond is .Err(.Outside)
+    assert nothing_drawn(.Some(s.easels[0]), "outside").contains("\"area\":[0,0,500,2100]")
+}
+
+test "a strip from the drawing thread is the one the page's thread paints" {
+    let p = long_page()?
+    let r = provide { std.tasks.PoolTasks } { try same_strips(mut p) }
+    p.close()
+    r?
+}
+
+priv const VIDEO_PAGE: str = r#"<!doctype html><style>body{margin:0;height:1800px;background:#eef}video{display:block}i{position:absolute;left:60px;top:150px;width:90px;height:60px;background:rgba(0,0,0,.5)}</style>
+<div style="opacity:.9;padding:20px"><video blood-played="3 64 36" style="width:320px;height:180px;border-radius:12px"></video></div><i></i>
+<iframe style="border:0;width:300px;height:200px" srcdoc="<body style='margin:0;background:#fc0'><video blood-played='5 30 20' style='display:block;margin:20px;width:150px;height:100px'></video>"></iframe>"#
+
+priv fn same_holes(mut p: web.Page) needs { std.tasks.Tasks } fails { Nothing } {
+    write_down(mut p.host, tape_area(p.host), paint.HOLE)
+    let s = Studio {}
+    s.hang(Taped { session: 7, sid: "S", no: 1, loader: "L", rows: "", made: p.host.paint_cache.take_recorded() ?? fail Nothing.Nothing })
+    let clip = base.Rect { x: 0.0, y: 100.0, w: 500.0, h: 400.0 }
+    p.host.o.without_still = true
+    p.host.o.video = .Some(paint.HOLE)
+    let want = screenshot(mut p, clip, false) ?? fail Nothing.Nothing
+    let got = s.easels[0].draw(clip, 1.0) ?? fail Nothing.Nothing
+    assert got.px == want.px
+    let open: u64 = 0
+    for i in 0..got.px.len() / 4 { if got.px[i * 4 + 3] < 30 { open += 1 } }
+    // In a box that shows nine tenths, a tenth of the page stays.
+    assert open > 40_000
+}
+
+test "strips from the drawing thread have the same holes for videos, also in frames" {
+    let p = web.Page.open(net.Handle.offline()?, web.PageOptions { scripts: false, width: 500.0, height: 300.0 })
+    let _ = p.set_content(VIDEO_PAGE, "https://example.test/")
+    let _ = try p.wait(.Load, 4000)
+    p.host.o.scale = 1.5
+    p.host.ensure_layout()
+    let r = provide { std.tasks.PoolTasks } { try same_holes(mut p) }
+    p.close()
+    r?
+}
+
+priv fn no_seams(mut p: web.Page) needs { std.tasks.Tasks } fails { Nothing } {
+    let s = Studio {}
+    s.hang(tape_of(mut p, 1)?)
+    let all = base.Rect { x: 0.0, y: 0.0, w: 500.0, h: 2000.0 }
+    let big = s.easels[0].draw(all, 1.0) ?? fail Nothing.Nothing
+    let small = s.easels[0].draw(all, 0.25) ?? fail Nothing.Nothing
+    let c = raster.Canvas.new(small.w, small.h)
+    c.image(big, base.Rect { x: 0.0, y: 0.0, w: big.w.to_f32(), h: big.h.to_f32() }, base.Rect { x: 0.0, y: 0.0, w: small.w.to_f32(), h: small.h.to_f32() }, .Smooth, 1.0, .SrcOver)
+    let once = c.finish()
+    let most = 0i32
+    for i in 0..once.px.len() { most = std.num.max(most, (once.px[i].to_i32() - small.px[i].to_i32()).abs()) }
+    assert most <= 2
+}
+
+test "a small picture from the drawing thread has no seams" {
+    let p = long_page()?
+    let r = provide { std.tasks.PoolTasks } { try no_seams(mut p) }
+    p.close()
+    r?
+}
+
+test "requests for strips go to the drawing thread and all others to the page" {
+    let h = net.Handle.offline()?
+    let to = h.open_calls()
+    let jobs = std.sync.Channel.unbounded<DrawJob>()
+    let draws = jobs.sink()
+    pass_on(to, draws, strip_message(0, 256))
+    assert h.call().is_none() && move jobs.try_recv() is .Ok(.Ask(_))
+    // The page answers this one, and the other thread hears of it.
+    pass_on(to, draws, message("Page.releasePicture", "{\"name\":\"abc\"}"))
+    assert h.call().is_some() && move jobs.try_recv() is .Ok(.Release(name)) && name == "abc"
+    // The offline handle has room for one ring.
+    let _ = h.next(0)
+    for f in [message("Page.captureScreenshot", "{\"shared\":true}"), message("Runtime.evaluate", "{\"expression\":\"'{\\\"method\\\":\\\"Page.captureScreenshot\\\",\\\"fromList\\\":true}'\"}"), message("Page.enable", "{}")] {
+        pass_on(to, draws, f.clone())
+        assert h.call() is .Some(g) && g == f && jobs.len() == 0
+        let _ = h.next(0)
+    }
+    draws.release()
+    jobs.release()
+    to.release()
+    h.close()
+}
+
+/// What the thread answers to `f`: the result, or all of it when that is an error.
+priv fn strip_from(jobs: std.sync.Channel<DrawJob>, writes: std.sync.Channel<Vec<u8>>, move f: Vec<u8>) -> std.json.Value {
+    let _ = jobs.send(.Ask(move f))
+    let got = writes.recv() ?? return .Null
+    let v = said(got) ?? return .Null
+    if j_has(v, "result") { j_at(v, "result").clone() } else { move v }
+}
+
+priv fn name_of(r: std.json.Value) -> str { j_str(j_at(r, "shared"), "name") }
+
+priv fn use_thread(jobs: std.sync.Channel<DrawJob>, away: std.sync.Channel<bool>, writes: std.sync.Channel<Vec<u8>>, move t: Taped) {
+    let first = strip_from(jobs, writes, strip_message(0, 256))
+    assert j_bool(first, "incomplete", false) && j_num(first, "tape", 9.0) == 0.0 && j_str(first, "why") == "none"
+    let _ = jobs.send(.Tape(move t))
+    let r = strip_from(jobs, writes, strip_message(256, 256))
+    assert j_num(r, "tape", 0.0) == 3.0 && j_str(r, "loader") == "L" && j_str(r, "rows") != "" && !j_has(r, "incomplete")
+    assert j_num(j_at(r, "shared"), "w", 0.0) == 750.0 && j_num(j_at(r, "shared"), "h", 0.0) == 384.0
+    let _ = jobs.send(.Release(name_of(r)))
+    // No more pictures than it has blocks, until one comes back.
+    let names: Vec<str> = []
+    for _ in 0..8 { names.push(name_of(strip_from(jobs, writes, strip_message(0, 64)))) }
+    assert names.all({ n => n != "" }) && j_has(strip_from(jobs, writes, strip_message(0, 64)), "error")
+    let _ = jobs.send(.Release(names[0].clone()))
+    assert name_of(strip_from(jobs, writes, strip_message(0, 64))) != ""
+    let _ = jobs.send(.End)
+    assert away.recv() ?? false
+    assert j_num(strip_from(jobs, writes, strip_message(0, 64)), "tape", 9.0) == 0.0
+}
+
+test "the drawing thread answers from its tape, and forgets everything when the page goes" {
+    let p = long_page()?
+    let made = try tape_of(mut p, 3)
+    p.close()
+    let t = made?
+    provide { Shared, std.tasks.PoolTasks } {
+        let jobs = std.sync.Channel.unbounded<DrawJob>()
+        let away = std.sync.Channel.unbounded<bool>()
+        let writes = std.sync.Channel.unbounded<Vec<u8>>()
+        scope {
+            let task = fork { draw_thread(jobs, away, writes) }
+            use_thread(jobs, away, writes, move t)
+            jobs.close()
+            std.tasks.Task.join_ok(move task)
+        }
+        jobs.release()
+        away.release()
+        writes.release()
+    }
+}
+
+test "the drawing thread keeps decoded pictures within their limit, and those that a strip needs" {
+    let e = Easel { session: 1, sid: "", no: 1, loader: "", rows: "", tape: raster.Tape.new() }
+    e.turn = 5
+    for i in 0..4u64 {
+        e.plates.photos.insert(i, raster.Bitmap { w: 1, h: 1, px: Vec.filled(20_000_000, 0u8) })
+        e.used.insert(i, if i == 0 { 5 } else { i })
+        e.bytes += 20_000_000
+    }
+    e.bytes -= 20_000_000
+    let _ = e.plates.photos.remove(3)
+    assert e.make_room(20_000_000)
+    assert e.bytes == 40_000_000 && e.plates.photos.contains(0) && !e.plates.photos.contains(1) && e.plates.photos.contains(2)
+    assert !e.make_room(60_000_000) && e.plates.photos.contains(0)
+}

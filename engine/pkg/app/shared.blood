@@ -95,6 +95,8 @@ pub fn Shelf.release(mut s: Shelf, name: str) needs { Shared } {
 /// with `"shared":true`.
 priv fn shared_shot(mut c: Cdp, mut p: web.Page, v: std.json.Value) -> str needs { Shared, std.tasks.Tasks } fails { CdpError } {
     if !j_has(v, "clip") { fail cdp_params("A shared picture needs a clip") }
+    // It came here because that thread hasn't the wire yet, or isn't used at all.
+    if j_bool(v, "fromList", false) { return nothing_drawn(.None, "none") }
     if !c.shelf.has_room(1) { fail cdp_fail("All shared pictures are lent") }
     let k = j_at(v, "clip")
     let clip = base.Rect { x: j_num(k, "x", 0.0).to_f32(), y: j_num(k, "y", 0.0).to_f32(), w: j_num(k, "width", 0.0).to_f32(), h: j_num(k, "height", 0.0).to_f32() }

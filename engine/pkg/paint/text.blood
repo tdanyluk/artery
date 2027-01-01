@@ -212,6 +212,7 @@ priv fn draw_run(mut p: Painter, mut db: fonts.FontDb, run: fonts.Run, x: f32, y
         if slot == NONE { slot = add_glyph(mut p.cache.glyphs, mut db, key, run, size, sub, level) }
         let iy = std.f32.floor(at.y + 0.5).to_i32()
         if rgb {
+            if p.c.canvas.tapes() { tape_lcd(mut p, mut db, key, run, size, sub, level, ix.to_i32(), iy, color); continue }
             let mask = p.cache.glyphs.masks[slot]
             let left = ix.to_i32().to_i64()+mask.x.to_i64()
             let top = iy.to_i64()+mask.y.to_i64()

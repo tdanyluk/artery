@@ -8,6 +8,8 @@
 
 enum { BLOCKS = 64, NAME = 32 };
 static struct { HANDLE map; uint8_t *at; uint64_t size; } blocks[BLOCKS];
+// The page's thread and the one that draws strips both make blocks. Only the table is shared: each block has one owner.
+static SRWLOCK table = SRWLOCK_INIT;
 
 // Makes a block with a name that nobody can guess, for this user only. Returns its number, or -1.
 int32_t blood_shared_make(uint64_t size, uint8_t *name, size_t room) {
@@ -16,8 +18,6 @@ int32_t blood_shared_make(uint64_t size, uint8_t *name, size_t room) {
     char full[64] = "Local\\artery-";
     int i = 0;
     if (!size || room < NAME || BCryptGenRandom(NULL, bits, sizeof bits, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) return -1;
-    while (i < BLOCKS && blocks[i].at) i++;
-    if (i == BLOCKS) return -1;
     for (int k = 0; k < NAME; k++) name[k] = HEX[k % 2 ? bits[k / 2] & 15 : bits[k / 2] >> 4];
     memcpy(full + strlen(full), name, NAME); // the rest of it is zeros
     SECURITY_ATTRIBUTES who = { sizeof who, NULL, FALSE };
@@ -27,8 +27,14 @@ int32_t blood_shared_make(uint64_t size, uint8_t *name, size_t room) {
     LocalFree(who.lpSecurityDescriptor);
     uint8_t *at = map && !taken ? MapViewOfFile(map, FILE_MAP_WRITE, 0, 0, 0) : NULL;
     if (!at) { if (map) CloseHandle(map); return -1; }
-    blocks[i].map = map; blocks[i].at = at; blocks[i].size = size;
-    return i;
+    AcquireSRWLockExclusive(&table);
+    while (i < BLOCKS && blocks[i].at) i++;
+    if (i < BLOCKS) { blocks[i].map = map; blocks[i].at = at; blocks[i].size = size; }
+    ReleaseSRWLockExclusive(&table);
+    if (i < BLOCKS) return i;
+    UnmapViewOfFile(at);
+    CloseHandle(map);
+    return -1;
 }
 
 int32_t blood_shared_write(int32_t i, const uint8_t *from, size_t n) {
@@ -41,5 +47,7 @@ void blood_shared_drop(int32_t i) {
     if (i < 0 || i >= BLOCKS || !blocks[i].at) return;
     UnmapViewOfFile(blocks[i].at);
     CloseHandle(blocks[i].map);
+    AcquireSRWLockExclusive(&table);
     memset(&blocks[i], 0, sizeof blocks[i]);
+    ReleaseSRWLockExclusive(&table);
 }

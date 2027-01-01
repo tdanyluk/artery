@@ -13,6 +13,8 @@ priv struct Cast {
     shared: bool = false
     /// Videos are holes: video_hole.blood.
     hole: bool = false
+    /// Strips come from a thread of their own: draw_thread.blood.
+    from_list: bool = false
     /// There was no memory for that, and the client knows.
     lost: bool = false
     quality: u32
@@ -37,7 +39,7 @@ priv const CAST_GAP: u64 = 33_000_000
 /// Drawing on a canvas leaves no trace in the document, so look again this often.
 priv const CAST_LOOK: u64 = 250_000_000
 
-priv fn cast_command(mut c: Cdp, session: u32, method: str, v: std.json.Value) -> str fails { CdpError } {
+priv fn cast_command(mut c: Cdp, session: u32, method: str, v: std.json.Value) -> str needs { std.tasks.Tasks } fails { CdpError } {
     match method {
         "Page.startScreencast" => {
             let format = j_str(v, "format")
@@ -46,10 +48,11 @@ priv fn cast_command(mut c: Cdp, session: u32, method: str, v: std.json.Value) -
             c.casts.retain { x => x.session != session }
             if c.casts.len() >= 16 { fail cdp_fail("Too many screencasts") }
             c.casts.push(Cast {
-                session, jpeg: format == "jpeg", parts: j_bool(v, "parts", false), bars: j_bool(v, "bars", false), stays: j_bool(v, "stay", false), shared: j_bool(v, "shared", false), hole: j_bool(v, "hole", false), quality: std.f64.clamp(j_num(v, "quality", 80.0), 1.0, 100.0).to_u32()
+                session, jpeg: format == "jpeg", parts: j_bool(v, "parts", false), bars: j_bool(v, "bars", false), stays: j_bool(v, "stay", false), shared: j_bool(v, "shared", false), hole: j_bool(v, "hole", false), from_list: j_bool(v, "shared", false) && j_bool(v, "fromList", false) && can_draw_apart(), quality: std.f64.clamp(j_num(v, "quality", 80.0), 1.0, 100.0).to_u32()
                 width: j_num(v, "maxWidth", 0.0), height: j_num(v, "maxHeight", 0.0)
                 every: std.f64.max(1.0, j_num(v, "everyNthFrame", 1.0)).to_u64(), most: std.f64.clamp(j_num(v, "maxFramesInFlight", 2.0), 1.0, 60.0).to_u64()
             })
+            if c.casts[c.casts.len() - 1].from_list { return "{\"fromList\":true}" }
         }
         "Page.stopScreencast" => c.casts.retain { x => x.session != session }
         _ => for x in mut c.casts { if x.session == session && x.waiting > 0 { x.waiting -= 1 } }

@@ -1,0 +1,131 @@
+/// Ours: drawing a strip of a page from its tape: tape.blood. The commands go to a real canvas of the size of the strip,
+/// so the pixels are those that painting the strip directly gives.
+namespace raster
+
+/// A picture from a file that a strip needs, and how large.
+@derive(Copy)
+pub struct Want { pub id: u64, pub need: base.Size }
+
+/// What the other side of the tape keeps by number: ready bitmaps, and pictures decoded from files. One without any
+/// pixels is a file that can't be decoded.
+pub struct Plates { pub pixels: Map<u64, Bitmap> = Map.new(), pub photos: Map<u64, Bitmap> = Map.new() }
+
+/// The pictures from files that show in an area of the tape, in the order they are drawn.
+pub fn Tape.wants(t: Tape, a: Area) -> Vec<Want> {
+    let out: Vec<Want> = []
+    if t.photos.is_empty() { return out }
+    let near = Area { x0: a.x0 - t.reach - 1, y0: a.y0 - t.reach - 1, x1: a.x1 + t.reach + 1, y1: a.y1 + t.reach + 1 }
+    let i: u64 = 0
+    while i < t.list.len() {
+        let s = t.list[i]
+        i += 1
+        if s.op is .Photo(k) { if !s.box.both(near).is_empty() { out.push(Want { id: t.photos[k].id, need: t.photos[k].need }) } }
+        else if s.end > 0 && s.box.both(near).is_empty() { i = s.end.to_u64() }
+    }
+    out
+}
+
+/// `w` by `h` pixels of the page, the first of which is at `x`, `y`. The second value tells whether everything that
+/// belongs there was on the tape and among the plates.
+pub fn Tape.strip(t: Tape, plates: Plates, x: i32, y: i32, w: u32, h: u32, stripes: (mut Canvas, base.Rect, Mask, i32, i32, base.Color) -> ()) -> (Bitmap, bool) {
+    let bm = Bitmap.new(w, h)
+    if bm.w == 0 { return (move bm, false) }
+    fill_span(mut bm.px, premul(t.backdrop))
+    let c = Canvas.over(move bm)
+    c.bound_work()
+    c.m = at_place(t.scale, x, y)
+    let a = Area { x0: x - t.x, y0: y - t.y, x1: x - t.x + w.to_i32(), y1: y - t.y + h.to_i32() }
+    let inside = a.both(Area { x0: 0, y0: 0, x1: t.w.to_i32(), y1: t.h.to_i32() }) == a
+    let whole = t.play(mut c, plates, t.x - x, t.y - y, stripes)
+    (c.finish(), whole && inside && t.is_whole(a))
+}
+
+/// `dx`, `dy`: from pixels of the tape to those of the canvas.
+priv fn Tape.play(t: Tape, mut c: Canvas, plates: Plates, dx: i32, dy: i32, stripes: (mut Canvas, base.Rect, Mask, i32, i32, base.Color) -> ()) -> bool {
+    let whole = true
+    let i: u64 = 0
+    while i < t.list.len() {
+        let s = t.list[i]
+        i += 1
+        if !s.box.is_empty() && !(s.op is .Restore | .End(_)) && c.passes(s.box, dx, dy) {
+            if s.end > 0 { i = s.end.to_u64() }
+            continue
+        }
+        match s.op {
+            .Save => c.save()
+            .Restore => c.restore()
+            .Concat(m) => c.concat(m)
+            .ClipRect(r) => c.clip_rect(r)
+            .ClipPath(p, rule) => c.clip_path(t.paths[p], rule)
+            .Rect(r, color) => c.fill_rect(r, color)
+            .Fill { path, rule, ink, blend } => c.fill(t.paths[path], rule, t.inks[ink], blend)
+            .Stroke { path, pen, ink, blend } => match t.pens[pen].host {
+                .Some(m) => c.stroke_fixed(t.paths[path], t.pens[pen].st, t.inks[ink], blend, moved_by(m, dx, dy))
+                .None => c.stroke(t.paths[path], t.pens[pen].st, t.inks[ink], blend)
+            }
+            .Shadow { path, sigma, color } => c.shadow(t.paths[path], sigma, color)
+            .Print(k) => whole = t.play_print(mut c, plates, t.prints[k]) && whole
+            .Photo(k) => whole = play_photo(mut c, plates, t.photos[k]) && whole
+            .Glyph { mask, x, y, px, table } => c.cover(t.masks[mask], x + dx, y + dy, px, table.to_u64())
+            .Stripes { mask, grey, x, y, color } => t.play_stripes(mut c, mask, grey, x + dx, y + dy, color, stripes)
+            .Backdrop(r) => c.copy_backdrop(r)
+            .Layer(k) => t.play_layer(mut c, k, dx, dy)
+            .End(tint) => c.pop_tinted_layer(tint)
+        }
+    }
+    whole
+}
+
+/// Whether a box of the tape lies outside of what can be drawn on now. A pixel more on each side, for what rounding
+/// makes of another origin.
+@inline
+priv fn Canvas.passes(c: Canvas, b: Area, dx: i32, dy: i32) -> bool {
+    b.x0.saturating_add(dx - 1) >= c.clip.x1 || b.x1.saturating_add(dx + 1) <= c.clip.x0
+        || b.y0.saturating_add(dy - 1) >= c.clip.y1 || b.y1.saturating_add(dy + 1) <= c.clip.y0
+}
+
+priv fn moved_by(m: base.Affine, dx: i32, dy: i32) -> base.Affine { base.Affine { e: m.e + dx.to_f32(), f: m.f + dy.to_f32(), ..m } }
+
+priv fn Tape.play_print(t: Tape, mut c: Canvas, plates: Plates, p: Print) -> bool {
+    let .Some(bm) = plates.pixels.get_view(p.id) else { return false }
+    c.fill_texture(t.paths[p.path], p.rule, bm, p.m, p.src, p.step_x, p.step_y, p.clamp, p.q, p.alpha, p.blend)
+    true
+}
+
+priv fn play_photo(mut c: Canvas, plates: Plates, p: Photo) -> bool {
+    let .Some(bm) = plates.photos.get_view(p.id) else { return false }
+    if p.tiled { c.tile(bm, p.area, p.dst, p.gap, p.q, p.alpha, .SrcOver); return true }
+    let (w, h) = (bm.w.to_f32(), bm.h.to_f32())
+    c.image(bm, base.Rect { x: p.part.x * w, y: p.part.y * h, w: p.part.w * w, h: p.part.h * h }, p.dst, p.q, p.alpha, .SrcOver)
+    true
+}
+
+/// As `draw_run` of paint does: a glyph that touches a soft edge or lies in a layer is drawn in grey.
+priv fn Tape.play_stripes(t: Tape, mut c: Canvas, mask: u32, grey: u32, x: i32, y: i32, color: base.Color, stripes: (mut Canvas, base.Rect, Mask, i32, i32, base.Color) -> ()) {
+    let m: view Mask = t.masks[mask]
+    let clip = c.direct_clip()
+    if clip.is_some() || c.direct_inside(x.to_i64() + m.x.to_i64(), y.to_i64() + m.y.to_i64(), m.w / 3, m.h) {
+        stripes(mut c, clip ?? c.clip_bounds(), m, x, y, color)
+    } else { c.draw_coverage(t.masks[grey], x, y, color) }
+}
+
+priv fn Tape.play_layer(t: Tape, mut c: Canvas, k: u32, dx: i32, dy: i32) {
+    let s: view Sheet = t.sheets[k]
+    let filters: Vec<Filter> = []
+    for f in s.filters {
+        // Noise alone knows places of the canvas.
+        filters.push(match f {
+            .Noise(n) => .Noise(Noise { inv: base.Affine {
+                e: n.inv.e - n.inv.a * dx.to_f32() - n.inv.c * dy.to_f32(), f: n.inv.f - n.inv.b * dx.to_f32() - n.inv.d * dy.to_f32(), ..n.inv }, ..n })
+            _ => f
+        })
+    }
+    c.push_layer(s.alpha, s.blend, move filters, s.discard)
+}
+
+/// The numbers of all pictures from files, each as often as it shows.
+pub fn Tape.files(t: Tape) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for x in t.photos { out.push(x.id) }
+    out
+}

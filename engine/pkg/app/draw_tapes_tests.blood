@@ -1,0 +1,53 @@
+namespace app
+
+/// How many tapes have come for the drawing thread, and how often sessions were dropped.
+priv fn taken(jobs: std.sync.Channel<DrawJob>) -> (u64, u64) {
+    let (tapes, kept) = (0u64, 0u64)
+    while move jobs.try_recv() is .Ok(j) { match move j { .Tape(_) => tapes += 1, .Keep(_) => kept += 1, _ => {} } }
+    (tapes, kept)
+}
+
+/// A frame for the client has been sent, and the page's thread looks whether the drawing thread needs a tape.
+priv fn after_frame(mut tabs: Vec<Cdp>, mut p: web.Page, jobs: std.sync.Channel<DrawJob>, mut t: Taping, changed: bool) -> u64 {
+    if !tabs[0].casts.is_empty() { tabs[0].casts[0].at += 1; if changed { tabs[0].casts[0].sent += 1 } }
+    for d in mut t.list { d.took = 0 }
+    let draws = jobs.sink()
+    let _ = tape_tick(mut tabs, mut p, draws, mut t)
+    draws.release()
+    taken(jobs).0
+}
+
+test "the drawing thread gets a tape when the page changes, and when the view comes near its end" {
+    let p = long_page()?
+    defer p.close()
+    let c = runtime_test_cdp()
+    c.frames[0].seen.commit = true
+    c.sess.push(PageSess { ix: 7, sid: "S" })
+    c.casts.push(Cast { session: 7, jpeg: false, shared: true, quality: 80 })
+    let tabs: Vec<Cdp> = [move c]
+    let jobs = std.sync.Channel.unbounded<DrawJob>()
+    let hold = jobs.sink()
+    let t = Taping {}
+    assert after_frame(mut tabs, mut p, jobs, mut t, true) == 0 && t.list.is_empty()
+    tabs[0].casts[0].from_list = true
+    assert after_frame(mut tabs, mut p, jobs, mut t, true) == 1
+    assert t.list[0].area == base.Rect { x: 0.0, y: 0.0, w: 500.0, h: 2100.0 }
+    // The same page again, and one that was scrolled a little.
+    assert after_frame(mut tabs, mut p, jobs, mut t, false) == 0
+    let _ = try p.scroll(0.0, 100.0)
+    assert after_frame(mut tabs, mut p, jobs, mut t, false) == 0
+    let _ = try p.scroll(0.0, 1400.0)
+    assert after_frame(mut tabs, mut p, jobs, mut t, false) == 1 && t.list[0].no == 2 && t.list[0].area.y == 600.0
+    p.host.o.scale = 1.0
+    assert after_frame(mut tabs, mut p, jobs, mut t, false) == 1
+    // Another document, and the end of the screencast.
+    tabs[0].frames[0].loader = "second"
+    assert after_frame(mut tabs, mut p, jobs, mut t, true) == 1 && t.list[0].loader == "second"
+    tabs[0].casts.clear()
+    let draws = jobs.sink()
+    assert tape_tick(mut tabs, mut p, draws, mut t) == std.u64.MAX && t.list.is_empty()
+    draws.release()
+    assert taken(jobs) == (0u64, 1u64)
+    hold.release()
+    jobs.release()
+}

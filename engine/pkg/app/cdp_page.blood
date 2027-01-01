@@ -342,7 +342,7 @@ priv fn take_turn(mut line: Line, rest: std.sync.Channel<Vec<u8>>, mut page: web
     page.host.hear()
 }
 
-priv fn cdp_page(move io: net.Handle, open: std.json.Value, config: CdpPageConfig, out: std.sync.Sink<Vec<u8>>, sinks: std.sync.Channel<net.Caller>, rest: std.sync.Channel<Vec<u8>>, mut line: Line, mut window: web.WindowSeed, move jit: Option<jsjit.Port>) -> (u64, bool) needs { Shared, std.tasks.Tasks, Replies } {
+priv fn cdp_page(move io: net.Handle, open: std.json.Value, config: CdpPageConfig, out: std.sync.Sink<Vec<u8>>, sinks: std.sync.Channel<net.Caller>, rest: std.sync.Channel<Vec<u8>>, mut line: Line, mut window: web.WindowSeed, draws: std.sync.Sink<DrawJob>, move jit: Option<jsjit.Port>) -> (u64, bool) needs { Shared, std.tasks.Tasks, Replies } {
     if j_str(open,"op") == "install" {
         if move jit is .Some(port) { port.close() }
         let handle = move io
@@ -408,6 +408,7 @@ priv fn cdp_page(move io: net.Handle, open: std.json.Value, config: CdpPageConfi
     }
     c.committed(page, 0)
     let tabs: Vec<Cdp> = [move c]
+    let taping = Taping {}
     let quit = false
     // A screen shows a new document at its next frame, not in the middle of
     // its first events. Loading asks for what styles name by itself.
@@ -417,7 +418,7 @@ priv fn cdp_page(move io: net.Handle, open: std.json.Value, config: CdpPageConfi
     while !quit && !tabs.is_empty() {
         page.host.tools.turn = std.perf.now_ns()
         if page.host.tools.cut { page.host.tools.cut = false; damaged = true }
-        let look = std.u64.MAX
+        let look = tape_tick(mut tabs, mut page, draws, mut taping)
         let k: u64 = 0
         while k < tabs.len() {
             tabs[k].lead = k == 0
