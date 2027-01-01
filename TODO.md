@@ -11,16 +11,19 @@ Rules for this work, from the user:
 
 ## The plan
 
-- [ ] **Batch 1: one owner, safe files.** Window only.
-  - [ ] One Artery program for each profile: a second start opens a tab in the first. Private windows stay separate. Chrome has one program too; Chrome would open a second window, which comes later.
-  - [ ] All files of the profile are written beside the old one and then swapped in.
-  - [ ] Cookies and what pages store are saved when the window closes.
-  - [ ] "Open it again" closes the crashed page first; a strip that belongs to another tab is dropped.
-  - [ ] Tests: `test/one_profile.ps1` (two logins survive), closing 3 s after a login.
+- [x] **Batch 1: one owner, safe files.** Window only. Built on 2027-01-01; the file thread of batch 2 came with it.
+  - [x] One Artery program for each profile: a second start opens a tab in the first. Private windows stay separate. Chrome has one program too; Chrome would open a second window, which comes later.
+  - [x] All files of the profile are written beside the old one and then swapped in.
+  - [x] Cookies and what pages store are saved when the window closes.
+  - [x] "Open it again" closes the crashed page first; a strip that belongs to another tab is dropped.
+  - [x] Tests: `test/one_profile.ps1` (two logins survive), closing 3 s after a login.
+  - [ ] Left: start Artery a second time by hand and see whether the window comes to the front; run it on Linux.
+  - Found: Blood writes files beside the old one and swaps them by itself, so a half file was unlikely before too. Kept, with one queue for all.
 - [ ] **Batch 2: smooth layers.** Window only.
   - [ ] First a try of an hour: can the `ui` package move many pictures at 60 a second, also above the edge? If not, only the rows that changed are put together anew.
   - [ ] Every piece of a page is uploaded once and then only moved (`app/layers.blood`); one function turns points into pixels everywhere.
-  - [ ] A thread for files; the loop waits for what comes first instead of 4 ms each.
+  - [x] A thread for files.
+  - [ ] The loop waits for what comes first instead of 4 ms each.
   - [ ] Tabs sleep when memory is short, like in Chrome.
 - [ ] **Batch 3: engine build A.**
   - [ ] Drawing thread: scrolling stays sharp while scripts run. A test page with a busy script, a hiding header, shifting text and endless comments.
