@@ -29,7 +29,7 @@ Rules for this work, from the user:
   - [x] Tabs sleep when memory is short, like in Chrome: under 1 GB free on the PC, or Artery above 3 GB. Not while they play or hold typed text. `app/nap.blood`, `test/nap.ps1`; 2027-01-01.
   - [ ] A tab that slept has no Back any more, and what it kept for the session only (sessionStorage) is gone. Chrome keeps both.
 - [ ] **Batch 3: engine build A.**
-  - [ ] Drawing thread: scrolling stays sharp while scripts run. A test page with a busy script, a hiding header, shifting text and endless comments.
+  - [ ] Drawing thread: scrolling stays sharp while scripts run. Built on 2027-01-01 (`engine/pkg/app/draw_thread.blood`, `app/apart.blood`); tests `test/busy.ps1`, `test/drawing.mjs`.
   - [x] Video as a see-through hole in the page, the video under it. `app/holes.blood`, `app/films.blood`, `test/video.ps1`; 2027-01-01. Left: the engine's list doesn't say which of two overlapping videos is above the other.
   - [x] Real cache files on disk (the engine's own cache switched on), at most 512 MB, nothing from private windows. The size is our own choice.
   - [x] `Blood.getProfile`: asked every 2 s, also keeps IndexedDB.
@@ -37,7 +37,9 @@ Rules for this work, from the user:
   - [x] Picture memory: 64 blocks for each page process instead of 8.
   - [ ] What waits for a build already: Linux with AWS-LC, chatgpt.com if its cause is found.
   - [ ] Then all tests, films and times on Windows and Linux, installer, `main`, GitHub.
-- [ ] **Batch 4:** video pictures converted off the window's thread; FFmpeg in a process of its own with few rights.
+- [ ] **Batch 4.**
+  - [x] A painter thread in the player makes each video's picture ready; the window only takes it. `app/media_draw.c`; 2027-01-01.
+  - [ ] FFmpeg in a process of its own with few rights (branch `media-process`).
 - [ ] **Batch 5: engine build B, one network process.** A page gets only its own site's cookies. Owns the cache and the downloads.
 - [ ] **Batch 6: engine build C, sandbox** for page processes.
 - [ ] Until batch 6 the README and the installer keep the warning not to sign in to anything important.
@@ -51,7 +53,7 @@ Rules for this work, from the user:
   - [ ] **While scrolling, lines overlap in a strange way.** Must never happen. The same work as the urgent entry at the top.
   - [ ] **YouTube works fully, it is our demo piece:** it gets stuck while loading; scrolling past an edge has to work fully; then everything else a visitor uses. Done on 2027-01-01: its cookie dialog scrolls by itself and the page behind it stays still.
   - [ ] Some pictures don't load when scrolling down (perhaps try again a few times). The engine tries again since 2027-01-01 (`e753dcd`); still to be looked at on real pages.
-  - [ ] Enter doesn't start a search on chatgpt.com. The cause so far is in the entry on `modulepreload` below.
+  - [x] Enter doesn't start a search on chatgpt.com. Works since 2027-01-01, see the entry on `modulepreload` below.
   - [ ] A page's own right-click menu always comes before ours, on every site. A right-click on a YouTube video has to open YouTube's menu (loop, copy the address, ...). Ours is built and tested; still to be looked at on a real YouTube video.
   - [x] A switch for scripts, next to those for photos, audio and video. Done on 2026-12-31. On the branch `linux-window`, not on `main` yet.
   - [x] Copy and Paste in a right-click menu for all input boxes and for text of the page. Not in the title bar any more. Done on 2026-12-31. On the branch `linux-window`, not on `main` yet.
@@ -69,7 +71,8 @@ Rules for this work, from the user:
     7. LOW: cut-off answers without a length count as whole (`netio/conn.blood:640`); download names can hide their ending (`cdp_download.blood:56`); no check for revoked certificates.
     8. Linux: `ca_only` 1 for the system's certificates in `tls_aws.blood`, 0 only for added files; hide AWS-LC's symbols.
     9. Later: play videos in a process of its own with few rights.
-- [ ] chatgpt.com: `application-presentation-runtime-….js`, asked for with `modulepreload`, can't be imported in our engine, while the same file under `?x=1` can. Enter therefore sends nothing. Cause not found yet; the 10,000 request limit is not it, next suspect `csp_request` in `loader.blood:193`. For testing this, several "hello" messages may be sent there (the user, 2027-01-01).
+- [x] chatgpt.com: Enter sends the message and the answer comes, tried twice with the engine of 2027-01-01 (two "hello" messages). All 113 files asked for with `modulepreload` can be imported. What cured it isn't known; one of that day's engine changes.
+  - [ ] The answer came after 15 to 20 s, while an engine build was running. Look whether it is slow without that too.
 - [ ] Say what the small picture of the whole page costs the engine (ms), and whether a third of the size is right.
 - [ ] **Linux uses the same things as Windows where possible**, asked on 2027-01-01: AWS-LC for encryption, with the same choice in the settings, and FFmpeg for video and sound. FFmpeg is in. Left: AWS-LC (archive downloaded, `.work/dl-linux`), then a new engine for Linux and the tests there.
 - [ ] **Sign-in and private mode**, asked on 2026-12-31, after the current work (YouTube and Linux). Built and tested (`ccb6c09`), on the branch `linux-window`, not on `main` yet. Asked again on 2027-01-01: no option, just an icon or link to private mode, which is how it is:
