@@ -17,6 +17,8 @@ On Windows `build.bat` does everything, and `run.bat` starts the result. It need
 2. The engine is built when there is none yet, or when its sources changed since the last good build.
 3. `build.cmd` builds the window into `dist`, with everybody's licences in `dist\licenses`.
 
+On a normal Linux PC, such as Ubuntu, `./build.sh` and `./run.sh` do the same, without Windows or WSL. The program is then `dist/linux/Artery`. What the system itself has to bring is named with the command that installs it. Before the engine it checks that about 24 GB of RAM and swap are free, and it keeps the compiler from taking the last 2 GB of RAM. `compiler/helper_linux.c` raises the compiler's type limit, as `helper.c` does on Windows.
+
 FFmpeg's makers delete builds of a single day after a while. Without it the window still works, but plays no video and sound.
 
 ## The rule

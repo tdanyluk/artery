@@ -1,0 +1,49 @@
+# Builds Artery on a plain Ubuntu from a fresh download, as build.sh is meant to be used, and starts it without a screen.
+name: Linux
+on:
+  workflow_dispatch:
+  push:
+    paths: ['build.sh', 'run.sh', 'linux/**', 'compiler/helper_linux.c', '.github/workflows/linux.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Memory for the compiler
+        # As in engine.yml: a private repository's machine has 8 GB, the rest is swap.
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          bash engine/packaging/ci/provision-compiler-memory.sh
+          free -h; nproc
+      - name: What build.sh asks for
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang gcc git curl python3 unzip xz-utils pkg-config libwayland-dev libxcb1-dev libxkbcommon-dev \
+            libfontconfig-dev libfreetype-dev libharfbuzz-dev libdbus-1-dev libvulkan1 mesa-vulkan-drivers xvfb > /dev/null
+      - name: The window, which takes minutes
+        run: ./build.sh window
+      - name: The engine
+        run: ./build.sh engine
+      - name: The engine answers
+        run: node test/serve.mjs dist/linux/engine/blood-browser
+      - name: The window starts
+        run: |
+          timeout 20 xvfb-run -a ./run.sh about:blank; code=$?
+          [ $code = 124 ] && echo 'it ran until it was ended' || exit 1
+        shell: bash {0}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: artery-linux
+          path: dist/linux
+          retention-days: 7

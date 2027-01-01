@@ -1,8 +1,8 @@
 #!/bin/bash
-# In Ubuntu: joins the compiled parts of one program. usage: link.sh window|engine
-# Makes ~/artery/Artery or ~/artery/engine/blood-browser.
+# On Linux: joins the compiled parts of one program. usage: link.sh window|engine
+# Makes Artery or engine/blood-browser in ~/artery, or where ARTERY_OUT says (build.sh).
 set -e
-root=$(cd "$(dirname "$0")/.." && pwd); app=~/artery; parts=~/artery-parts/$1; mkdir -p $app/engine $parts
+root=$(cd "$(dirname "$0")/.." && pwd); app=${ARTERY_OUT:-~/artery}; parts=${ARTERY_PARTS:-~/artery-parts}/$1; mkdir -p $app/engine $parts
 out=$app/engine/blood-browser; libs=
 if [ "$1" = window ]; then
   out=$app/Artery; cp -u $root/.work/linux/wgpu/lib/libwgpu_native.so $app/
