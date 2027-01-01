@@ -16,6 +16,7 @@ Measured on 2026-12-30 on this PC (16 GB RAM, 8 cores), with other programs open
 3. **Check first:** `..\.tools\env.cmd 21f blood check pkg/app` in `engine` finds every mistake in 6 minutes, without touching the saved results. One part alone (`pkg/netio`) takes 25 seconds, and `blood test pkg/awstls` tries it.
    Tests of one engine package: `powershell -File test\engine-test.ps1 engine/js` (2.5 minutes for all), or with a word of the test's name as well. Tests of `engine/web` take 10 minutes and **20 GB**, as much as a build, so always start them this way: it brings the memory guard along. Never one beside a build.
 4. **Try the risky parts first in a tiny program** with the same compiler (`.tools\env.cmd 21f blood build …`). That takes seconds; a mistake found by an engine build costs 4 to 6 minutes.
+   Engine tests always through `test-engine.cmd pkg/paint -k picture`: they compile as much as a build, and it gives them the same limits. The PC had a blue screen on 2027-01-01 while one ran without. Never two such jobs at once, nor window builds or window tests beside them.
 5. **Changes to the window (`app/`) need no engine build.** Neither do things the window can ask the engine for (`Runtime.evaluate`, `Network.getCookies`, …).
 6. The build is only over when `engine\out\blood-browser.exe` has a new date; the code check ends long before. Then test: see "After a build".
 
