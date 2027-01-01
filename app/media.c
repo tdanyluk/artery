@@ -32,7 +32,7 @@ typedef struct {
     Picture shown, next;
     int drawn;
     char host[HOST_ROOM];       // Where its address leads, and nothing else
-    unsigned port;
+    unsigned port, home;        // `home`: it may be one on this PC or the home network
 } Player;
 
 static Player *players[PLAYERS];
@@ -75,12 +75,13 @@ static int order_now(unsigned id, Note n, const void *data) {
 
 void artery_media_begin(uint64_t window) { link_begin(window); }
 
-// Start loading an address. Returns the player's number, or 0 when that is not possible.
-unsigned artery_media_open(const unsigned char *url, size_t n) {
+// Start loading an address. `home`: the page that asks is on this PC or the home network, and so may reach both. Returns the
+// player's number, or 0 when that is not possible.
+unsigned artery_media_open(const unsigned char *url, size_t n, unsigned home) {
     Player *p = n < 1 << 20 ? calloc(1, sizeof *p) : NULL;
     char *text = p ? malloc(n + 1) : NULL;
     unsigned id = 0;
-    if (text) { memcpy(text, url, n); text[n] = 0; }
+    if (text) { memcpy(text, url, n); text[n] = 0; p->home = home; }
     if (text && (!strncmp(text, "feed:\n", 6) || address_host(text, p->host, &p->port))) {
         sys_lock(&media_lock);
         for (int i = 0; i < PLAYERS && !id; i++) if (!players[i]) { players[i] = p; id = p->id = ++last_id; }
@@ -220,7 +221,7 @@ int media_used(void) {
 }
 
 int media_named(const char *host, unsigned port) {
-    for (int i = 0; i < PLAYERS; i++) if (players[i] && *host && players[i]->port == port && !strcmp(players[i]->host, host)) return 1;
+    for (int i = 0; i < PLAYERS; i++) if (players[i] && *host && players[i]->home && players[i]->port == port && !strcmp(players[i]->host, host)) return 1;
     return 0;
 }
 

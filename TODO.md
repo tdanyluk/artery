@@ -74,7 +74,7 @@ Rules for this work, from the user:
     7. LOW: cut-off answers without a length count as whole (`netio/conn.blood:640`); download names can hide their ending (`cdp_download.blood:56`); no check for revoked certificates.
     8. Linux: `ca_only` 1 for the system's certificates in `tls_aws.blood`, 0 only for added files; hide AWS-LC's symbols.
     9. Play videos in a process of its own with few rights: done on Windows on 2027-01-01, see batch 4. Linux: written, not run yet.
-    10. A page from the internet can still name a home address as a video, and the player fetches it. The engine refuses such addresses (`netio/home.blood`); the player has to as well.
+    10. A page from the internet could name a home address as a video, and the player fetched it. Refused since 2027-01-01 on Windows (`app/at_home.blood`). Left: Linux, where the media process connects by itself. A page at home with an internet name (some network drives) can't play its videos now.
 - [x] chatgpt.com: Enter sends the message and the answer comes, tried twice with the engine of 2027-01-01 (two "hello" messages). All 113 files asked for with `modulepreload` can be imported. What cured it isn't known; one of that day's engine changes.
   - [ ] The answer came after 15 to 20 s, while an engine build was running. Look whether it is slow without that too.
 - [ ] Say what the small picture of the whole page costs the engine (ms), and whether a third of the size is right.

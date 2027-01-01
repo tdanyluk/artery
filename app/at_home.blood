@@ -1,0 +1,28 @@
+/// This computer and the network at home. A page from the internet may not have the player fetch anything there: routers
+/// and programs often trust whoever can reach them. The engine keeps its own requests to the same rule (netio/home.blood).
+namespace artery
+
+/// The address blocks at home, or that lead nowhere: where they begin and how many bits count.
+const HOME_BLOCKS: [(u32, u32); 6] = [(0x0000_0000, 8), (0x0a00_0000, 8), (0x7f00_0000, 8), (0xa9fe_0000, 16), (0xac10_0000, 12), (0xc0a8_0000, 16)]
+
+fn home_v4(a: u32) -> bool {
+    for (base, bits) in HOME_BLOCKS { if (a >> (32 - bits)) == (base >> (32 - bits)) { return true } }
+    false
+}
+
+/// Whether the name alone says that a site is at home. Nobody on the internet can have such a name.
+pub fn at_home(host: str) -> bool {
+    let bare = if host.starts_with("[") && host.ends_with("]") { host[1..host.len() - 1] } else { host }
+    if bare.is_empty() { return false }
+    let ip = std.sys.IpAddr.parse_bytes(bare) catch { _ => return !bare.contains(".") || [".localhost", ".local", ".lan", ".home.arpa"].any({ x => bare.ends_with(x) }) }
+    match ip {
+        .V4(a) => home_v4(a.addr)
+        // ::1, fc00::/7 and fe80::/10, and ::ffff:a.b.c.d
+        .V6(a) => a.hi == 0 && a.lo == 1 || (a.hi >> 57) == 0x7e || (a.hi >> 54) == 0x3fa || a.hi == 0 && (a.lo >> 32) == 0xffff && home_v4((a.lo & 0xffff_ffff).to_u32())
+    }
+}
+
+test "what is at home goes by the name or the address" {
+    for h in ["127.0.0.1", "192.168.1.1", "10.0.0.7", "172.16.3.4", "[::1]", "[fe80::1]", "[fd00::2]", "[::ffff:192.168.0.1]", "localhost", "router", "nas.local"] { assert at_home(h) }
+    for h in ["example.com", "8.8.8.8", "172.32.0.1", "[2001:4860:4860::8888]", "local.example.com", ""] { assert !at_home(h) }
+}

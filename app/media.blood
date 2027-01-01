@@ -5,7 +5,7 @@ namespace artery
 extern service Media {
     fn serve(argument: [u8]) -> i32 = "artery_media_serve";
     fn begin(window: u64) = "artery_media_begin";
-    fn open(url: [u8]) -> u32 = "artery_media_open";
+    fn open(url: [u8], home: u32) -> u32 = "artery_media_open";
     fn close(id: u32) = "artery_media_close";
     fn action(id: u32, what: u32, value: f64) -> i32 = "artery_media_do";
     fn event(mut id: u32) -> u32 = "artery_media_event";
@@ -197,7 +197,7 @@ fn App.open_player(mut a: App, ask: MediaAsk, v: std.json.Value, cookies: str) n
     let lines = std.bytes.Bytes.new()
     lines.push_str("${one_line(field_str(v, "url"))}\n${one_line(field_str(v, "agent"))}\n$from\n$cookies")
     let allowed = if field_flag(v, "video") { a.settings.video } else { a.settings.audio }
-    let id = if allowed { Media.open(lines.view_of()) } else { 0u32 }
+    let id = if allowed { Media.open(lines.view_of(), if at_home(host_of(origin)) { 1u32 } else { 0u32 }) } else { 0u32 }
     if id == 0u32 {
         let none: Vec<f64> = [0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 4.0, 1.0]
         a.tell_element(ask.session, ask.ctx, element, E_ERROR, none.view_of())
