@@ -212,7 +212,7 @@ pub const MEDIA_SCRIPT: str = r#"
     return Object.create(TimeRanges.prototype, { length: { value: list.length }, start: at(0), end: at(1) });
   };
   const ranges = end => spans(end > 0 ? [[0, end]] : []);
-STREAMS
+/*STREAMS*/
   call('play', s => new Promise((ok, no) => {
     s.touched = true;
     if (!allowed(s.el)) return no(oops('NotAllowedError', "play() failed because the user didn't interact with the document first."));
@@ -253,3 +253,16 @@ STREAMS
   Object.defineProperty(window, name, { value: hear, enumerable: false, configurable: false, writable: false });
 })();
 "#
+
+/// The whole script, under the name `_name`. The marks stand without line ends, as Git may turn those into Windows' own.
+pub fn media_script_for(script: str, name: str) -> str {
+    script.replace("'NAME'", "'_$name'").replace("/*STREAMS*/", MEDIA_STREAM_SCRIPT)
+}
+
+test "the page's script is whole with either kind of line ends" {
+    for script in [MEDIA_SCRIPT.replace("\r\n", "\n"), MEDIA_SCRIPT.replace("\r\n", "\n").replace("\n", "\r\n")] {
+        let whole = media_script_for(script, "abc")
+        assert whole.contains("const name = '_abc'") && whole.contains("class MediaSource")
+        assert !whole.contains("STREAMS") && !whole.contains("'NAME'")
+    }
+}

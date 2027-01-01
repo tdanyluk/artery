@@ -68,7 +68,7 @@ pub fn App.start_media(mut a: App) {
     let name = a.media_name.clone()
     a.page_command("Runtime.enable", "{}")
     a.page_command("Runtime.addBinding", "{\"name\":\"_$name\"}")
-    let source = std.json.encode(MEDIA_SCRIPT.replace("'NAME'", "'_$name'").replace("STREAMS\n", MEDIA_STREAM_SCRIPT))
+    let source = std.json.encode(media_script_for(MEDIA_SCRIPT, name))
     a.page_command("Page.addScriptToEvaluateOnNewDocument", "{\"runImmediately\":true,\"source\":$source}")
 }
 
