@@ -74,6 +74,7 @@ priv fn start_target(mut f:Front, ctx:str, url:str, opener:str, addon:AddonStart
     if !ok { f.targets[t].live = false; return .None }
     let page = if driver is .Some(d) { driver_initial_config(f.drivers[d],f.contexts[c].id) } else { f.cfg.page.clone() }
     page.standalone = standalone
+    page.cache_dir = page_cache_dir(f, c)
     if !sole { page.browser_insecure = f.contexts[c].browser_insecure }
     if f.contexts[c].proxy != "" { page.proxy = f.contexts[c].proxy.clone(); page.no_proxy = f.contexts[c].no_proxy.clone() }
     if page.user_agent == "" { page.user_agent = CDP_AGENT }
