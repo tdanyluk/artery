@@ -30,7 +30,7 @@ Rules for this work, from the user:
   - [ ] A tab that slept has no Back any more, and what it kept for the session only (sessionStorage) is gone. Chrome keeps both.
 - [ ] **Batch 3: engine build A.**
   - [ ] Drawing thread: scrolling stays sharp while scripts run. A test page with a busy script, a hiding header, shifting text and endless comments.
-  - [ ] Video as a see-through hole in the page, the video under it.
+  - [x] Video as a see-through hole in the page, the video under it. `app/holes.blood`, `app/films.blood`, `test/video.ps1`; 2027-01-01. Left: the engine's list doesn't say which of two overlapping videos is above the other.
   - [x] Real cache files on disk (the engine's own cache switched on), at most 512 MB, nothing from private windows. The size is our own choice.
   - [x] `Blood.getProfile`: asked every 2 s, also keeps IndexedDB.
   - [x] Downloads go to disk in pieces; now they fail above 64 MB.
@@ -45,6 +45,8 @@ Rules for this work, from the user:
 
 ## Other open entries
 
+- [ ] **YouTube stops after about 30 seconds** with "Something went wrong. Refresh or try again later.", also in the old versions. Found on 2027-01-01.
+- [ ] Engine: a `<video>` with only `width:100%` is 150 px high; its own shape isn't used. Found on 2027-01-01. For the next build, together with the order of overlapping videos (`played_in` in `video_places.blood`: list them as they are painted).
 - [ ] **Now, important,** asked on 2026-12-31, side by side with the Linux version. Shared code, built and tested on one system only:
   - [ ] **While scrolling, lines overlap in a strange way.** Must never happen. The same work as the urgent entry at the top.
   - [ ] **YouTube works fully, it is our demo piece:** it gets stuck while loading; scrolling past an edge has to work fully; then everything else a visitor uses. Done on 2027-01-01: its cookie dialog scrolls by itself and the page behind it stays still.
@@ -107,7 +109,7 @@ Rules for this work, from the user:
   - A picture of a large page takes about a second while it loads (telex.hu), as the whole page is laid out again. The window asks for fewer then (`app/pace.blood`), which is only half a cure.
   - Memory: names in functions that never run are kept, about 7 bytes per byte of script; script text is held twice.
 - [ ] An address typed one second after opening a tab was lost once, while YouTube played and the PC was on battery.
-- [ ] See-through pictures over a video can't be blended with it; YouTube's channel sign is left out for that reason.
+- [x] See-through pictures over a video are blended with it, YouTube's channel sign too: `app/see_through.c`; 2027-01-01. Exact for black ones; coloured ones are up to about 50 of 255 off, as the graphics card blends light and not values.
 - [ ] Try HLS video on a real page. A smaller FFmpeg, its files take 122 MB (needs a download: ask first).
 - [ ] Find out why one test window stopped responding to the scroll test on 2026-12-30 (seen once, not reproduced in 153 bursts of scrolling).
 - [ ] YouTube in the real window took 1.6 s in one round and 12.5 s in the two others (`test/windows.mjs`, recorded pages, new tab). Find out why.

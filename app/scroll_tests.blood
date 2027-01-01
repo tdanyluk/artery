@@ -153,12 +153,21 @@ test "pictures join without gaps" {
     assert a.covers(0.0) && !a.covers(50.0)
     a.keep(piece(100.0, 1))
     assert a.covers(50.0) && !a.covers(150.0)
-    a.p.scroll.shown = 150.0
-    a.compose(10, 100)
-    assert a.canvas[0] == 7u8 && a.canvas[49 * 40] == 7u8 && a.canvas[50 * 40] == 255u8
-    a.p.scroll.shown = 50.0
-    a.compose(10, 100)
-    assert a.canvas[99 * 40 + 39] == 7u8
+}
+
+test "a strip whose video is elsewhere by now is drawn again" {
+    let a = long_page()
+    let old = piece(300.0, 3)
+    old.holes = [hole(1, 320)]
+    a.keep(move old)
+    let frame = piece(0.0, -1)
+    frame.holes = [hole(1, 320)]
+    a.keep(move frame)
+    assert !a.p.scroll.pieces[0].off && a.need(3) == 0u32
+    let next = piece(0.0, -1)
+    next.holes = [hole(1, 340)]
+    a.keep(move next)
+    assert a.p.scroll.pieces[0].off && a.need(3) == 1u32
 }
 
 test "a small picture that no longer reaches the screen is drawn again before the strips" {

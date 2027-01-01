@@ -1,4 +1,4 @@
-// Plays sound and video with FFmpeg. These eight functions are all the window knows; call them from one thread.
+// Plays sound and video with FFmpeg. These functions are all the window knows; call them from one thread.
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -209,16 +209,20 @@ int artery_media_fresh(unsigned id) {
     return p && player_fresh(*p);
 }
 
-// Draw a player into `out`, an RGBA picture of w by h pixels.
-// `rects` holds groups of four numbers, x y w h: where the player goes, the part of the page it may touch, then
-// where `open` lies. That is a picture whose first colour says how much of a video shows through what the page has over
-// it. Without it, and beside it, nothing lies over the player.
-int artery_media_draw(unsigned id, unsigned char *out, size_t size, unsigned w, unsigned h, const int *rects, size_t n,
-                         const unsigned char *open, size_t open_size, unsigned controls) {
+// The width and height of its picture in the file. 1 when it has one.
+int artery_media_size(unsigned id, unsigned *out, size_t n) {
     Player **p = find(id);
-    if (!p || n < 12 || w > 32768 || h > 32768 || size < (size_t)w * h * 4) return -1;
-    if (rects[10] < 1 || rects[11] < 1 || open_size < (size_t)rects[10] * (size_t)rects[11] * 4) open = 0;
-    return player_draw(*p, out, (int)w, (int)h, rects, open, controls != 0);
+    if (!p || n < 2 || !(*p)->shown || (*p)->shown->width < 1 || (*p)->shown->height < 1) return 0;
+    out[0] = (unsigned)(*p)->shown->width;
+    out[1] = (unsigned)(*p)->shown->height;
+    return 1;
+}
+
+// Write its newest picture to `out`, as RGBA of w by h pixels.
+int artery_media_picture(unsigned id, unsigned char *out, size_t size, unsigned w, unsigned h) {
+    Player **p = find(id);
+    if (!p || !w || !h || w > 32768 || h > 32768 || size != (size_t)w * h * 4) return -1;
+    return player_picture(*p, out, (int)w, (int)h);
 }
 
 // The window closes.

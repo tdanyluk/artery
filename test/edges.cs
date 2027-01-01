@@ -1,6 +1,9 @@
 // Goes into the class that win.ps1 makes, for edges.ps1: looks at the window again and again while the page scrolls.
 public static class Edges {
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hgt, uint f);
+  // In pixels, without moving it or bringing it to the front.
+  public static void Resize(IntPtr h, int w, int hgt) { SetWindowPos(h, IntPtr.Zero, 0, 0, w, hgt, 0x16); }
   static volatile bool on; static Thread thread; public static int Looks, Bad; public static Bitmap First;
   // A row that is black from `left` to `right` and lies within two rows of white is a line beside a video.
   public static void Start(IntPtr h, int w, int hgt, int top, int left, int right) { on = true; Looks = Bad = 0; First = null;

@@ -64,7 +64,7 @@ struct Player {
     SysSound *out;
     AVFrame *shown, *picture;
     SwsContext *sws;
-    int shown_turn, drawn, w, h;
+    int shown_turn, drawn;
     double volume, told_at, told_time, told_buffer;
     int muted, loop, playing, ended, ready, seeking, told_open, told_data, told_play, failed;
 };
@@ -89,4 +89,4 @@ void frames_drop(Player *p);                // Locked
 
 // media_draw.c
 int player_fresh(Player *p);
-int player_draw(Player *p, unsigned char *out, int ow, int oh, const int *rects, const unsigned char *open, int controls);
+int player_picture(Player *p, unsigned char *out, int w, int h);

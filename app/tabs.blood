@@ -35,12 +35,9 @@ pub struct Tab {
     frame_still: Vec<Still> = []
     frame_rows: Rows = Rows {}
     frame_veiled: bool = false
-    /// What lies over the videos in it: veil.blood.
-    veil: Option<Veil> = .None
-    over: Option<image.Image> = .None
-    /// The picture a hidden tab was left with, to come back with, where the page was in it, and since when it's hidden.
-    last: Vec<image.Image> = []
-    last_y: f32 = 0.0
+    frame_holes: Vec<Hole> = []
+    /// The picture a hidden tab was left with, to come back with, and since when it's hidden.
+    last: Vec<Piece> = []
     hidden_ms: u64 = 0
     /// Where it was when it went to sleep, and the `hidden_ms` for which it was asked to: nap.blood.
     nap: Option<Nap> = .None
@@ -103,7 +100,7 @@ pub fn App.new_tab(mut a: App) {
 
 pub fn App.start_pictures(mut a: App) {
     a.send_size()
-    a.page_command("Page.startScreencast", "{\"shared\":true,\"maxFramesInFlight\":2,\"parts\":true,\"stay\":true,\"bars\":true}")
+    a.page_command("Page.startScreencast", "{\"shared\":true,\"maxFramesInFlight\":2,\"parts\":true,\"stay\":true,\"bars\":true,\"hole\":true}")
     a.p.pace.pictures.clear()
 }
 
@@ -148,9 +145,8 @@ pub fn App.put_away(mut a: App) {
     a.p.hidden_ms = a.now_ms
     let n = a.p.scroll.pieces.len()
     if n == 0 || a.p.scroll.pieces[n - 1].strip >= 0 || a.p.scroll.pieces[n - 1].pic.pixels.is_empty() { return }
-    let Piece { y, pic, .. } = try { a.p.scroll.pieces.pop()? } catch { _ => return }
-    a.p.last = [move pic]
-    a.p.last_y = y
+    let Piece { y, h, pic, still, holes, .. } = try { a.p.scroll.pieces.pop()? } catch { _ => return }
+    a.p.last = [Piece { y, h, strip: -1, at_ms: 0, pic: move pic, still: move still, holes: move holes }]
     let oldest = a.at
     let kept: u64 = 1
     for i in 0..a.tabs.len() {
@@ -163,13 +159,12 @@ pub fn App.put_away(mut a: App) {
 
 /// Show the picture the tab was left with until the engine sends a new one, if it still has the right width.
 fn App.bring_out(mut a: App) {
-    let pic = try { a.p.last.pop()? } catch { _ => return }
-    if (pic.w.to_f32() - a.page_w * a.scale).abs() > 2.0 { return }
-    let h = pic.h.to_f32() / a.scale
-    let y = a.p.last_y
-    a.p.scroll.shown = y
-    a.p.scroll.target = y
-    a.p.scroll.pieces = [Piece { y, h, strip: -1, at_ms: a.now_ms, pic: move pic }]
+    let p = try { a.p.last.pop()? } catch { _ => return }
+    if (p.pic.w.to_f32() - a.page_w * a.scale).abs() > 2.0 { return }
+    p.at_ms = a.now_ms
+    a.p.scroll.shown = p.y
+    a.p.scroll.target = p.y
+    a.p.scroll.pieces = [move p]
 }
 
 /// `tell` is false when the engine already closed the page itself.

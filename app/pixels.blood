@@ -26,19 +26,41 @@ pub fn px(v: f32, scale: f32) -> i64 { (v * scale).round().to_i64() }
 /// How many rows below the top of the screen the page's point `y` is now.
 pub fn App.row_of(a: App, y: f32) -> i64 { px(y, a.scale) - px(a.p.scroll.shown, a.scale) }
 
-/// A part of a picture, in pixels.
+/// A part of a picture or of the screen, in pixels.
 @derive(Copy)
 pub struct Part { x: i64, y: i64, w: i64, h: i64 }
 
-/// The part of a frame of `w` by `h` pixels that `s` lies in, with every pixel it touches.
-pub fn Still.part(s: Still, scale: f32, w: i64, h: i64) -> Part {
-    let (x, y) = (std.num.max((s.x * scale).floor().to_i64(), 0), std.num.max((s.y * scale).floor().to_i64(), 0))
-    let (right, end) = (std.num.min(((s.x + s.w) * scale).ceil().to_i64(), w), std.num.min(((s.y + s.h) * scale).ceil().to_i64(), h))
-    Part { x, y, w: std.num.max(right - x, 0), h: std.num.max(end - y, 0) }
+/// What two parts have in common. Nothing: one without a size.
+pub fn Part.and(a: Part, b: Part) -> Part {
+    let (x, y) = (std.num.max(a.x, b.x), std.num.max(a.y, b.y))
+    Part { x, y, w: std.num.max(std.num.min(a.x + a.w, b.x + b.w) - x, 0), h: std.num.max(std.num.min(a.y + a.h, b.y + b.h) - y, 0) }
 }
 
-/// How many rows below its place in the frame `s` is now: it moves with the page beyond the part where it stays.
-pub fn App.strays(a: App, s: Still) -> i64 { std.num.max(a.row_of(s.from), 0) + std.num.min(a.row_of(s.to), 0) }
+pub fn Part.is_empty(a: Part) -> bool { a.w <= 0 || a.h <= 0 }
+pub fn Part.down(a: Part, by: i64) -> Part { Part { y: a.y + by, ..a } }
+/// The same with `by` pixels more on every side.
+pub fn Part.wider(a: Part, by: i64) -> Part { Part { x: a.x - by, y: a.y - by, w: a.w + 2 * by, h: a.h + 2 * by } }
+/// Whether all of `b` lies in it.
+pub fn Part.holds(a: Part, b: Part) -> bool { b.x >= a.x && b.y >= a.y && b.x + b.w <= a.x + a.w && b.y + b.h <= a.y + a.h }
+
+/// The box from (`x`, `y`) on, `w` by `h` large, for `scale` pixels to each of its units. Each edge goes to the nearest pixel.
+pub fn part_at(x: f32, y: f32, w: f32, h: f32, scale: f32) -> Part {
+    let (left, top) = (px(x, scale), px(y, scale))
+    Part { x: left, y: top, w: px(x + w, scale) - left, h: px(y + h, scale) - top }
+}
+
+/// Copy the part `p` of a picture of `from_w` by `from_h` pixels to (`x`, `y`) of one of `w` by `h`.
+pub fn copy_part(mut out: Vec<u8>, w: i64, h: i64, x: i64, y: i64, pixels: [u8], from_w: i64, from_h: i64, p: Part) {
+    let left = std.num.max(0, std.num.max(-x, -p.x))
+    let right = std.num.min(p.w, std.num.min(w - x, from_w - p.x))
+    let top = std.num.max(0, std.num.max(-y, -p.y))
+    let bottom = std.num.min(p.h, std.num.min(h - y, from_h - p.y))
+    if left >= right { return }
+    let row = ((right - left) * 4).to_u64()
+    for r in top..std.num.max(top, bottom) {
+        out.copy_from_slice((((y + r) * w + x + left) * 4).to_u64(), pixels, (((p.y + r) * from_w + p.x + left) * 4).to_u64(), row)
+    }
+}
 
 /// The small picture over the page, in pixels: how high it is, and down to which row it still fits the page of today.
 /// What is below a change has moved, but how far can't be known: pictures may have come in several places.
@@ -60,16 +82,11 @@ test "a small picture of a page that grew meanwhile keeps its size, and is seen 
     assert a.rough().1 == 192
 }
 
-test "a part that stays in place moves with the page beyond" {
-    let a = App { scale: 1.5 }
-    let s = Still { x: 0.0, y: 10.5, w: 20.0, h: 10.0, from: 100.0, to: 300.3 }
-    let p = s.part(1.5, 25, 1000)
-    assert p.y == 15 && p.h == 16 && p.w == 25
-    a.p.scroll.shown = 200.2
-    assert a.strays(s) == 0
-    a.p.scroll.shown = 340.4
-    // As far as the page's own rows there.
-    assert a.strays(s) == a.row_of(300.3) && a.strays(s) == -61
-    a.p.scroll.shown = 60.0
-    assert a.strays(s) == 60
+test "a box lies on whole pixels, whatever the scale" {
+    let p = part_at(10.0, 500.0, 320.0, 180.0, 1.5)
+    assert p.x == 15 && p.y == 750 && p.w == 480 && p.h == 270
+    // From row 84.5 to 764.5 of the page.
+    let low = part_at(0.0, 56.333, 10.0, 453.333, 1.5)
+    assert low.y == 84 && low.h == 680
+    assert p.wider(1).holds(p) && !p.holds(p.wider(1)) && p.and(p.down(200)).h == 70 && p.and(p.down(270)).is_empty()
 }

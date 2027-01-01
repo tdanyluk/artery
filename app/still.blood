@@ -1,0 +1,59 @@
+/// Headers and side bars that stay in place while the page scrolls. They are part of every frame, but not of the strips.
+/// What a frame shows of them is cut out of it, and is drawn where they stay: layers.blood.
+namespace artery
+
+/// A part of the page that stays at this place on the screen while the page is scrolled to between `from` and `to`, and
+/// moves with the page beyond. In points.
+@derive(Copy)
+pub struct Still { x: f32, y: f32, w: f32, h: f32, from: f32, to: f32 }
+
+pub fn Still.y_at(s: Still, scroll: f32) -> f32 { s.y + std.f32.max(s.from - scroll, 0.0) + std.f32.min(s.to - scroll, 0.0) }
+
+/// The engine lists them with each frame, as six numbers.
+pub fn stills_in(meta: std.json.Value) -> Vec<Still> {
+    let out: Vec<Still> = []
+    let .Some(list) = meta.get_view("still") else { return out }
+    if list is .List { items } {
+        for i in 0..items.len() {
+            if items[i] is .List { items: n } {
+                if n.len() == 6 { out.push(Still { x: number(n[0]), y: number(n[1]), w: number(n[2]), h: number(n[3]), from: number(n[4]), to: number(n[5]) }) }
+            }
+        }
+    }
+    out
+}
+
+fn number(v: std.json.Value) -> f32 { (v.as_f64() ?? 0.0).to_f32() }
+
+/// The part of a frame of `w` by `h` pixels that `s` lies in, with every pixel it touches.
+pub fn Still.part(s: Still, scale: f32, w: i64, h: i64) -> Part {
+    let (x, y) = (std.num.max((s.x * scale).floor().to_i64(), 0), std.num.max((s.y * scale).floor().to_i64(), 0))
+    let (right, end) = (std.num.min(((s.x + s.w) * scale).ceil().to_i64(), w), std.num.min(((s.y + s.h) * scale).ceil().to_i64(), h))
+    Part { x, y, w: std.num.max(right - x, 0), h: std.num.max(end - y, 0) }
+}
+
+/// How many rows below its place in the frame `s` is now: it moves with the page beyond the part where it stays.
+pub fn App.strays(a: App, s: Still) -> i64 { std.num.max(a.row_of(s.from), 0) + std.num.min(a.row_of(s.to), 0) }
+
+/// Whether the newest frame has such parts.
+pub fn App.has_still(a: App) -> bool { if a.newest() is .Some(n) { !a.p.scroll.pieces[n].still.is_empty() } else { false } }
+
+test "the engine's list of still parts" {
+    let v = std.json.Value.parse("{\"still\":[[1,2,3,4,-5,6],[7]]}") catch { _ => { assert false; return } }
+    let parts = stills_in(v)
+    assert parts.len() == 1 && parts[0].w == 3.0 && parts[0].from == -5.0 && parts[0].y_at(-6.0) == 3.0 && parts[0].y_at(8.0) == 0.0
+}
+
+test "a part that stays in place moves with the page beyond" {
+    let a = App { scale: 1.5 }
+    let s = Still { x: 0.0, y: 10.5, w: 20.0, h: 10.0, from: 100.0, to: 300.3 }
+    let p = s.part(1.5, 25, 1000)
+    assert p.y == 15 && p.h == 16 && p.w == 25
+    a.p.scroll.shown = 200.2
+    assert a.strays(s) == 0
+    a.p.scroll.shown = 340.4
+    // As far as the page's own rows there.
+    assert a.strays(s) == a.row_of(300.3) && a.strays(s) == -61
+    a.p.scroll.shown = 60.0
+    assert a.strays(s) == 60
+}

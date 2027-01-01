@@ -5,6 +5,7 @@ namespace artery
 
 shareable extern service Pictures {
     fn read(name: [u8], size: u64, row: u64, first: u32, w: u32, h: u32, mut out: [u8]) -> i32 = "artery_shared_read";
+    fn blend(mut pixels: [u8]) = "artery_shared_blend";
     fn tidy() = "artery_shared_tidy";
 }
 
@@ -37,6 +38,10 @@ pub fn Shot.read_rows(s: Shot, first: u64, end: u64) -> Option<image.Image> need
     .Some(image.Image { w: s.w, h: (end - first).to_u32(), pixels: move pixels })
 }
 
+/// The engine's pixels have their colour multiplied by how much is seen of them, and the graphics card wants the two
+/// apart. Needed only for pictures with videos: all others are not see-through.
+pub fn make_blend(mut pic: image.Image) needs { Pictures } { let n = pic.pixels.len(); Pictures.blend(mut pic.pixels.slice_mut(0, n)) }
+
 /// The page may use the picture's memory again. `session`: the page it came from.
 pub fn App.give_back(mut a: App, session: str, s: Shot) {
     a.command(ID_REST, session, "Page.releasePicture", "{\"name\":${std.json.encode(s.name)}}")
@@ -52,7 +57,6 @@ pub fn App.drop_pictures(mut a: App) {
 pub fn App.drop_frame(mut a: App, f: Frame) {
     let session = a.p.session.clone()
     if f.shot is .Some(s) { a.give_back(session, s) }
-    if f.veil is .Some(v) { if v.shot is .Some(s) { a.give_back(session, s) } }
 }
 
 /// Count pictures that weren't there.

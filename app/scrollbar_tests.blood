@@ -82,8 +82,7 @@ test "a mouse that only moves reaches the page, and near the edge the bar" {
     let a = barred(7000.0)
     a.page_w = 1200.0
     a.p.url = "https://example.com"
-    a.image = ui.ImageId { raw: 1u32 }
-    a.keep(Piece { y: 0.0, h: 700.0, strip: -1, at_ms: 5_000, pic: image.Image { w: 10, h: 10, pixels: Vec.filled(400, 9u8) } })
+    a.keep(Piece { y: 0.0, h: 700.0, strip: -1, at_ms: 5_000, pic: image.Image { w: 10, h: 10, pixels: Vec.filled(400, 9u8) }, id: ui.ImageId { raw: 1u32 } })
     let w = ui.Scene.open<Msg>(64, 1200.0, 800.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(a, mut sh, ui.OutlineText {}, draw)
