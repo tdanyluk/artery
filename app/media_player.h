@@ -1,7 +1,9 @@
 // One playing file. Threads: a reader fetches packets, one decoder each makes pictures and sound of them, a
-// painter makes the pictures ready to show, the system's sound thread pulls the sound, and the window's thread gives orders.
+// painter makes the pictures ready to show, the system's sound thread pulls the sound, and the desk's gives orders (media_desk.c).
+// All of this is in the media process.
 #pragma once
 #include "media_source.h"
+#include "media_canvas.h"
 #include "media_feed.h"
 #include "media_ff.h"
 #include "media_sound.h"
@@ -33,7 +35,7 @@ struct Player {
     int has_ffmpeg;
     volatile int quit;
 
-    // `lock` guards everything from here to the window's part. `changed` is woken after every change.
+    // `lock` guards everything from here to the sound decoder's part. `changed` is woken after every change.
     SysLock lock;
     SysSignal changed;
     AVFormatContext *format;
@@ -53,6 +55,8 @@ struct Player {
     int painted, painting, again, repainting;
     int old;                // `shown.picture` is of an earlier picture than `shown.source`
     int room_w, room_h;     // The place on the screen, 0 when it can't be seen
+    Canvas *canvas;         // Where pictures are painted, NULL until the window gave it
+    size_t want;            // Bytes for a picture that `canvas` has no room for
     int feeding, fed_all;   // The page hands the media over (media_feed.h), and has said that this was all
     Feed *feeds[FEEDS];
     Store stores[2];        // Pictures, sound
@@ -74,9 +78,10 @@ struct Player {
     AVFrame *spare;
     void *painter;
 
-    // The window's own, as is `shown.picture`
+    // The desk's own, as is `shown.picture`
     SysSound *out;
-    int drawn;
+    size_t asked;           // What the window was asked for, and when
+    double asked_at;
     double volume, told_at, told_time, told_buffer;
     int muted, loop, playing, ended, ready, seeking, told_open, told_data, told_play, failed;
 };
@@ -102,6 +107,10 @@ void frames_drop(Player *p);                // Locked
 // media_draw.c
 void painter_run(void *player);
 void player_room(Player *p, int w, int h);  // How large it is shown
-int player_fresh(Player *p);
-int player_size(const Player *p, unsigned *out);
-int player_picture(Player *p, unsigned char *out, int w, int h);
+int player_fresh(Player *p, Note *out);
+double player_next(Player *p);
+void player_canvas(Player *p, const Note *block);
+void player_give_back(Player *p, unsigned number, unsigned place);
+
+// media_desk.c
+void desk_wake(void);                       // Something has changed that the window may want to know

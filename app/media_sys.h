@@ -1,5 +1,4 @@
-// What the player needs from the system. One file per system has these: media_win.c for Windows.
-// Linux needs a media_linux.c with the same functions, on pthreads, dlopen and ALSA or PipeWire.
+// What the player needs from the system. One file per system has these: media_win.c and media_linux.c.
 #pragma once
 
 #define SOUND_RATE 48000
@@ -17,6 +16,7 @@ void sys_wait(SysSignal *s, SysLock *l, int ms);        // May return early
 void sys_wake(SysSignal *s);                            // Everyone who waits
 int sys_thread(void (*run)(void *), void *arg, void **handle);  // A NULL handle: nobody waits for its end
 void sys_join(void *handle);
+void sys_sharp(int on);                                 // While `on`, short waits end within a millisecond or so
 
 // A shared library of FFmpeg, from ARTERY_FFMPEG or the folder `ffmpeg` beside the program.
 void *sys_library(const char *name, int version);

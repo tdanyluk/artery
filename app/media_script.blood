@@ -54,7 +54,7 @@ pub const MEDIA_SCRIPT: str = r#"
   function failed(s) {
     if (s.open) close(s);
     if (s.rest.length) return next(s);
-    s.net = 3; s.err = 4; s.paused = true;
+    s.err ||= 4; s.net = s.err === 4 ? 3 : 1; s.paused = true;
     settle(s, oops('NotSupportedError', 'The element has no supported sources.'));
     fire(s.el, 'error');
   }

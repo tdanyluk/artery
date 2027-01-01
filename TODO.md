@@ -39,7 +39,7 @@ Rules for this work, from the user:
   - [ ] Then all tests, films and times on Windows and Linux, installer, `main`, GitHub.
 - [ ] **Batch 4.**
   - [x] A painter thread in the player makes each video's picture ready; the window only takes it. `app/media_draw.c`; 2027-01-01.
-  - [ ] FFmpeg in a process of its own with few rights (branch `media-process`).
+  - [x] FFmpeg in a process of its own with few rights, on Windows an AppContainer: `app/media_box_win.c`, `app/media_link.c`, `test/media_process.ps1`; 2027-01-01. Left: run it on Linux (compiled only).
 - [ ] **Batch 5: one network process.** Owns cookies, connections, the cache and the downloads. Steps in `docs/network-and-sandbox.md` (planned on 2027-01-01), three engine builds.
   - [ ] Steps 0 and 1: one loop serves several pages; the messages as bytes (branch `engine-network`).
   - Decided, as in Chrome: a download goes on when its tab is closed. The network view for developers shows no cookie lines.
@@ -73,7 +73,8 @@ Rules for this work, from the user:
     6. LOW: another program can take the engine's port first (`engine.blood:255`): let the engine choose (`--port 0`) and read it.
     7. LOW: cut-off answers without a length count as whole (`netio/conn.blood:640`); download names can hide their ending (`cdp_download.blood:56`); no check for revoked certificates.
     8. Linux: `ca_only` 1 for the system's certificates in `tls_aws.blood`, 0 only for added files; hide AWS-LC's symbols.
-    9. Later: play videos in a process of its own with few rights.
+    9. Play videos in a process of its own with few rights: done on Windows on 2027-01-01, see batch 4. Linux: written, not run yet.
+    10. A page from the internet can still name a home address as a video, and the player fetches it. The engine refuses such addresses (`netio/home.blood`); the player has to as well.
 - [x] chatgpt.com: Enter sends the message and the answer comes, tried twice with the engine of 2027-01-01 (two "hello" messages). All 113 files asked for with `modulepreload` can be imported. What cured it isn't known; one of that day's engine changes.
   - [ ] The answer came after 15 to 20 s, while an engine build was running. Look whether it is slow without that too.
 - [ ] Say what the small picture of the whole page costs the engine (ms), and whether a third of the size is right.
@@ -159,7 +160,8 @@ Kept for their details. The scrolling fix and the pictures through shared memory
   - [ ] 9. Disk cache in the network process, shared by all tabs and kept after a restart (asked on 2027-01-01). Now in memory only, up to 64 MB, apparently for each page process. The engine has a `cache_dir` setting that the window does not use: look at that first. Private windows write nothing to the disk.
   - [ ] 10. Downloads go to the disk piece by piece instead of being held whole in memory and passed on as text. About 50-100 changed, 100-200 new.
   - [ ] 11. Video data (MediaSource, YouTube) through shared memory instead of base64 in JSON. About 50-100 changed, 150-300 new.
-  - [ ] 12. FFmpeg in a locked-down process of its own (also number 9 of the security audit). Window only, 400-800 lines.
+  - [x] 12. FFmpeg in a locked-down process of its own (also number 9 of the security audit), Windows, 2027-01-01. Test: `test/media_process.ps1`.
+  - [ ] The same on Linux (`media_box_linux.c`, `media_guard_linux.c`): compiles, but has to be linked and tried there.
   - [ ] 13. The engine provides `<video>` and `<audio>` itself and talks to the window directly, in place of our script in every page, which pages can see, change or break. Best together with the video steps above. Size not guessed yet.
   - [ ] 14. A process of its own for frames from other sites, like Chrome. They appear to share the process and the script engine of the page around them (to be confirmed), so a frame that breaks out could reach that page's data. A large redesign, after the network process and the sandbox.
   - [ ] 15. IndexedDB kept after a restart, like localStorage: locked on the disk, cleared with the cookies, nothing from private windows.

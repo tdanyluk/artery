@@ -12,7 +12,7 @@ DIST, WORK = ROOT / "dist", ROOT / ".work/setup"
 sys.path.insert(0, str(HERE))
 from payload import add_payload, make_payload  # noqa: E402
 
-LIBRARIES = "cabinet bcrypt rstrtmgr d2d1 dwrite dwmapi shell32 ole32 advapi32 user32 gdi32".split()
+LIBRARIES = "cabinet bcrypt rstrtmgr d2d1 dwrite dwmapi shell32 ole32 advapi32 user32 gdi32 userenv".split()
 
 
 def version():

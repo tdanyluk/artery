@@ -185,7 +185,7 @@ static void read_all(Player *p, AVPacket *packet) {
 
 void reader_run(void *arg) {
     Player *p = arg;
-    p->has_ffmpeg = ff_load();
+    p->has_ffmpeg = ff_ready;
     AVPacket *packet = p->has_ffmpeg ? ff.av_packet_alloc() : NULL;
     int good = packet && (p->heard = ff.av_frame_alloc()) && open_media(p);
     if (good && p->video.codec) good = sys_thread(track_run, &p->video, &p->video.thread);

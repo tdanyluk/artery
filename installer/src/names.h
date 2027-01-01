@@ -15,4 +15,6 @@ inline constexpr wchar_t kSettings[] = L"settings.json", kTabs[] = L"tabs.json";
 // What else belongs to sites and the running program
 inline constexpr const wchar_t *kTraces[] = {L"cookies.dat", L"cookies.dat.pages", L"cookies.dat.databases", L"artery.lock"};
 inline constexpr wchar_t kCache[] = L"cache", kAnswer[] = L".response";
+// What Windows knows the process for sound and video as: app/media_box.h
+inline constexpr wchar_t kMediaContainer[] = L"Artery.Media";
 inline constexpr wchar_t kFileList[] = L"uninstall.txt"; // every installed file, one per line, UTF-8

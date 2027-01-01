@@ -6,6 +6,7 @@
 #include <objbase.h>
 #include <shlobj.h>
 #include <shobjidl.h>
+#include <userenv.h>
 #include <wrl/client.h>
 
 using Microsoft::WRL::ComPtr;
@@ -73,6 +74,9 @@ void registerApp(const std::filesystem::path &folder, uint64_t size)
 
 void unregisterApp()
 {
+#ifndef SETUP_TEST // the installed one's
+    DeleteAppContainerProfile(kMediaContainer);
+#endif
     DeleteFileW(shortcut(kName).c_str());
     RegDeleteTreeW(HKEY_CURRENT_USER, kUninstallKey);
 }
