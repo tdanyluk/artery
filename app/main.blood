@@ -30,8 +30,7 @@ fn show_page(mut a: App, mut sh: ui.Window) needs { ui.WindowHost, Media } {
     }
     a.only_with_pixels()
     a.sweep_layers(mut sh)
-    let w = (a.page_w * a.scale).round().to_u64()
-    let h = (a.page_h * a.scale).round().to_u64()
+    let (w, h) = (px(a.page_w, a.scale).to_u64(), px(a.page_h, a.scale).to_u64())
     a.compose(w, h)
     a.draw_media(w, h)
     let id = sh.replace_image(a.image, a.canvas.view_of(), w, h)
@@ -148,7 +147,7 @@ fn fit_window(mut a: App, w: ui.Scene<Msg>, sh: ui.Window, mut seen: Seen) needs
     a.address_focus(w.focused() == box, w.pressed() == box)
 
     let vp = w.vp()
-    a.fit(vp.w, vp.h - a.top_h() - STATUS_H, seen.sharp.of(sh, vp))
+    a.fit(vp.w, vp.h - a.top_h() - STATUS_H, a.follow(mut seen.sharp, sh, vp))
 }
 
 fn tend_clipboard(mut a: App, mut sh: ui.Window) needs { ui.WindowHost } {

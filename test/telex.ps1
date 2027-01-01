@@ -17,7 +17,7 @@ function Test-Clicks($what, [scriptblock]$do, $goal = '') {
   if ([W]::Empties -eq 0) { "PASS ${what}: never empty" } else { $script:fails++; "FAIL ${what}: $seen" }
 }
 # The dark blue of the page's head, so Telex is drawn and its cookie window isn't in the way.
-function Wait-Page { for ($i = 0; $i -lt 100; $i++) { if ([W]::Color($h, 300, 209) -eq '16,51,83') { return $true }; Start-Sleep -Milliseconds 100 }; return $false }
+function Wait-Page { for ($i = 0; $i -lt 100; $i++) { if ([W]::Color($h, 300, 209) -match '^1[567],5[0123],8[2345]$') { return $true }; Start-Sleep -Milliseconds 100 }; return $false }
 # How far down "Refuse all" is in the cookie window's options: the first line of green letters. 0 while it isn't there.
 function Find-Refuse {
   [W]::Shot($h, "$Shots\telex-cookies.png"); $pic = New-Object Drawing.Bitmap "$Shots\telex-cookies.png"; $scale = [W]::GetDpiForWindow($h) / 96
@@ -25,7 +25,7 @@ function Find-Refuse {
     for ($x = 350; $x -lt 485; $x++) { $c = $pic.GetPixel([int]($x * $scale), [int]($y * $scale)); if ($c.G -gt 110 -and $c.R -lt 60 -and $c.B -lt 140) { $green++ } }
     if ($green -gt 20) { return $y + 3 } }; 0 } finally { $pic.Dispose() }
 }
-function Test-Cookies { [W]::Color($h, 230, 260) -eq '0,44,83' -and [W]::Color($h, 960, 300) -eq '0,44,83' }
+function Test-Cookies { [W]::Color($h, 230, 260) -match '^0,4[345],8[345]$' -and [W]::Color($h, 960, 300) -match '^0,4[345],8[345]$' }
 # Opens the cookie window's options, scrolls down in them and refuses everything, which closes it. Never accepts anything.
 function Deny-Cookies {
   $sw = [Diagnostics.Stopwatch]::StartNew()

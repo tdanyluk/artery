@@ -29,6 +29,10 @@ pub struct App {
     /// The whole page as one picture, while a video is part of it, and all pictures of it on the graphics card: layers.blood.
     image: ui.ImageId = ui.ImageId.none()
     up: Vec<ui.ImageId> = []
+    /// How many pixels a point of the window has, across and down. Not quite the screen's scale: the window counts its size
+    /// in whole points.
+    dots_x: f32 = 1.0
+    dots_y: f32 = 1.0
 
     /// The tab that commands and answers are about. It is out of `tabs` while it's here.
     p: Tab = Tab { status: "Starting the engine..." }

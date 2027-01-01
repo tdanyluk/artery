@@ -158,3 +158,17 @@ test "pictures join without gaps" {
     a.compose(10, 100)
     assert a.canvas[99 * 40 + 39] == 7u8
 }
+
+test "a small picture that no longer reaches the screen is drawn again before the strips" {
+    let a = long_page()
+    a.keep(piece(0.0, -1))
+    a.p.scroll.small_ms = 1
+    a.p.scroll.small_h = 1000.0
+    a.now_ms = 5_000
+    assert !a.wants_small(true)
+    // The page was shorter when it was made.
+    a.p.scroll.small_h = 150.0
+    assert a.wants_small(true)
+    a.now_ms = 1_200
+    assert !a.wants_small(true)
+}

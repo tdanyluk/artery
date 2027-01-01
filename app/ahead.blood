@@ -101,8 +101,12 @@ fn App.wants_small(a: App, missing: bool) -> bool {
     let s = a.p.scroll
     if s.fresh || s.stiff || s.length <= a.page_h + 1.0 || s.length > 200_000.0 { return false }
     if s.small_ms == 0 { return true }
+    let fits = std.f32.min(if s.small_h > 0.0 { s.small_h } else { s.length }, fits_to(s.small_rows, s.rows))
+    let old = fits + 1.0 < s.length && a.now_ms > s.small_ms + 1_500
+    // Nothing would fill in on this screen or the next: then it comes before the strips.
+    if old && fits < s.target + 2.0 * a.page_h { return true }
     if missing || a.now_ms < s.moved_ms + 300 { return false }
-    (s.small_h + 1.0 < s.length || fits_to(s.small_rows, s.rows) < s.length) && a.now_ms > s.small_ms + 1_500 || s.frames != s.small_frames && a.now_ms > s.small_ms + 30_000
+    old || s.frames != s.small_frames && a.now_ms > s.small_ms + 30_000
 }
 
 fn App.ask_small(mut a: App) {

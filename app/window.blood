@@ -117,7 +117,7 @@ fn draw_middle(a: App, mut v: ui.View<Msg>, h: f32) {
     if a.p.scroll.pieces.is_empty() || a.p.url.is_empty() { draw_start(a, mut v, h); return }
     let w = v.vp().w
     v.stack("view", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
-        if a.image.is_none() { draw_layers(a, mut v, ui.Size { w, h }, a.top_h()) } else { v.image("picture", ui.Size { w, h }, a.image) }
+        draw_layers(a, mut v, ui.Size { w, h }, a.top_h())
         draw_scrollbar(a, mut v, ui.Size { w, h })
         // On top: a mouse that only moves is reported to the uppermost layer and to no other.
         v.rect("page", ui.Box { w: .Fixed(w), h: .Fixed(h) })

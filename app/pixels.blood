@@ -7,11 +7,17 @@ pub struct Sharpness { scale: f32 = 0.0, now: [f32; 4] = [0.0f32; 4] }
 
 /// The scale of the screen the window is on. Asking Windows takes half a ms, so it's only done when the window changed:
 /// another scale makes it larger in pixels or smaller in points.
-pub fn Sharpness.of(mut s: Sharpness, sh: ui.Window, vp: ui.Size) -> f32 needs { ui.WindowHost } {
+pub fn App.follow(mut a: App, mut s: Sharpness, sh: ui.Window, vp: ui.Size) -> f32 needs { ui.WindowHost } {
     let size = sh.pixel_size()
     let now = [size.w.to_f32(), size.h.to_f32(), vp.w, vp.h]
-    if s.scale <= 0.0 || now != s.now { s.now = now; s.scale = (sh.window_display() ?? ui.DisplayMetrics.zero()).scale * sh.ui_scale() }
-    if s.scale > 0.0 { s.scale } else { 1.0 }
+    if s.scale > 0.0 && now == s.now { return s.scale }
+    s.now = now
+    s.scale = (sh.window_display() ?? ui.DisplayMetrics.zero()).scale * sh.ui_scale()
+    if s.scale <= 0.0 { return 1.0 }
+    let real = size.w > 0 && size.h > 0 && vp.w >= 1.0 && vp.h >= 1.0
+    a.dots_x = if real { size.w.to_f32() / vp.w } else { s.scale }
+    a.dots_y = if real { size.h.to_f32() / vp.h } else { s.scale }
+    s.scale
 }
 
 /// The pixel at which the page's point `v` begins.
