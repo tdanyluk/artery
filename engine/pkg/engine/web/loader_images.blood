@@ -299,13 +299,16 @@ priv fn want_picture(mut h: Host, url: str, priority: net.Priority, mode: net.Mo
     h.image_ix.insert(base.own(name), ix)
     h.view.pending += 1
     let referrer = h.doc.url.clone()
-    let _ = h.request(net.Request { url: base.own(url), dest: .Image, priority, mode, credentials, referrer: move referrer, referer_policy: base.own(rule) }, .Image(ix))
+    let req = net.Request { url: base.own(url), dest: .Image, priority, mode, credentials, referrer: move referrer, referer_policy: base.own(rule) }
+    if url.starts_with("http") { h.images[ix].asked = .Some(req.clone()) }
+    let _ = h.request(move req, .Image(ix))
     ix
 }
 
 /// An image's bytes are here (or never will be: `None`). Reads its size; decoding waits for paint.
 priv fn image_arrived(mut h: Host, ix: u32, move bytes: Option<Vec<u8>>, content_type: str) {
     let picture: paint.Picture = .Broken
+    h.images[ix].asked = .None
     if move bytes is .Some(b) {
         let type_hint = sniff(b)
         if essence(content_type) == "image/svg+xml" || type_hint == "image/svg+xml" || type_hint == "text/xml" {

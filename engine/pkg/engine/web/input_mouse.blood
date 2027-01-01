@@ -250,8 +250,9 @@ priv fn input_wheel(mut rt: js.Runtime, n: base.NodeId, pt: base.Point, delta: b
 priv fn wheel_scroll(mut h: Host, n: base.NodeId, delta: base.Point) -> bool {
     h.ensure_layout()
     let at = n
+    let held = wheel_held(h, n)
     while at.is_some() {
-        if scrolls(h, at) {
+        if scrolls(h, at) && wheel_may(h, held, at) {
             let b = h.view.tree.of_node[at.ix]
             let style = h.view.tree.boxes[b].style
             let s: view css.ComputedStyle = h.view.styles.pool[style]
@@ -259,7 +260,8 @@ priv fn wheel_scroll(mut h: Host, n: base.NodeId, delta: base.Point) -> bool {
             let x = if s.overflow_x is .Auto | .Scroll { old.x + delta.x } else { old.x }
             let y = if s.overflow_y is .Auto | .Scroll { old.y + delta.y } else { old.y }
             let end = snapped_end(mut h, .Box(at), base.Point { x, y }, true)
-            if scroll_to(mut h, .Box(at), end) { return true }
+            if scroll_to(mut h, .Box(at), end) { wheel_took(mut h, at); return true }
+            if wheel_ends(mut h, held, at, delta) { return true }
         }
         at = h.doc.at(at).parent
     }
@@ -279,7 +281,8 @@ priv fn wheel_scroll(mut h: Host, n: base.NodeId, delta: base.Point) -> bool {
     let pos = h.view.scroll
     let x = if ox is .Hidden | .Clip { pos.x } else { pos.x + delta.x }
     let y = if oy is .Hidden | .Clip { pos.y } else { pos.y + delta.y }
-    scroll_to(mut h, .Viewport, base.Point { x, y })
+    if scroll_to(mut h, .Viewport, base.Point { x, y }) { wheel_took(mut h, base.NO_NODE); return true }
+    held || css.keeps_overscroll(h.view.styles, root_style, delta.x.abs() > delta.y.abs())
 }
 
 /// A wheel turn over a frame that had no more to scroll: the pages around it go on.

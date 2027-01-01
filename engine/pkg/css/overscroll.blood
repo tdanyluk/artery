@@ -1,0 +1,9 @@
+/// Ours: `overscroll-behavior`, whether a wheel turn that finds the end of a box goes on to the page around it.
+namespace css
+
+pub fn keeps_overscroll(s: Styles, id: u32, across: bool) -> bool {
+    if id >= s.resolved.len() { return false }
+    let p = if across { prop.OVERSCROLL_BEHAVIOR_X } else { prop.OVERSCROLL_BEHAVIOR_Y }
+    let .Some(v) = read_field(s.resolved[id].props, p) else { return false }
+    key(v) == kw.CONTAIN || key(v) == kw.NONE
+}

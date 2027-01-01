@@ -26,6 +26,7 @@ pub fn HTMLFormElement_reset(mut rt: js.Runtime, this: base.NodeId) {
             rt.host.html_api.data[k].direction = "none"
         }
         html_flag(mut rt.host.doc, n, dom.F_CHECKED_DIRTY | dom.F_CHECKED, false)
+        rt.host.doc.note_typed(n, .None)
         if html_tag(rt.host.doc, n) == "select" {
             let opts = select_items(rt.host.doc, n)
             for o in opts { html_flag(mut rt.host.doc, o, dom.F_CHECKED_DIRTY | dom.F_CHECKED, false) }

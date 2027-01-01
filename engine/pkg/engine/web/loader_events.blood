@@ -379,6 +379,7 @@ priv fn on_failed(mut h: Host, move p: Pending, kind: net.ErrorKind, message: st
             for k in sheet_and_twins(h, ix) { sheet_lost(mut h, k, message) }
         }
         .Image(ix) => {
+            if picture_again(mut h, ix, kind) { return }
             csp_redirect_note(mut h, "img-src", base.NO_NODE, blocked_url.clone())
             let url: view str = h.images[ix].url
             let short: str = url[..url.floor_char_boundary(200)]

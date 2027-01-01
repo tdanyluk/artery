@@ -429,6 +429,9 @@ pub struct ImageSlot {
     pub svg: bool
     /// Documents to lay out again when it arrives.
     pub users: Vec<u32>
+    /// How often it was asked for, and with what, until it's here: loader_retry.blood.
+    pub tries: u32 = 1
+    pub asked: Option<net.Request> = .None
 }
 
 pub fn ImageSlot.name(s: ImageSlot) -> view str { if s.key.is_empty() { s.url } else { s.key } }

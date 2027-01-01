@@ -1,7 +1,7 @@
 /// The JS function and arguments of a timer stay rooted across tasks.
 namespace web
 
-pub struct Timer { pub cause: Cause = Cause {}, pub ours: bool = false, pub timeout: u64 = std.u64.MAX, pub fn_root: js.Root, pub args: Vec<js.Root>, pub repeat: bool, pub kind: Callback }
+pub struct Timer { pub cause: Cause = Cause {}, pub nest: u32 = 0, pub ours: bool = false, pub timeout: u64 = std.u64.MAX, pub fn_root: js.Root, pub args: Vec<js.Root>, pub repeat: bool, pub kind: Callback }
 priv fn install_loop(mut rt: js.Runtime, doc: js.Value) {
     let m = rt.add_mod(js.NativeMod { f: loop_call })
     let g = rt.global()
@@ -48,6 +48,8 @@ priv fn loop_native(mut rt: js.Runtime, id: u32, a: js.Args) -> js.Value fails {
         f = rt.str(text)
     }
     let delay = if kind is .Timer && a.argc > 1 { rt.to_number(rt.arg(a, 1))?.to_u32() } else { 0 }
+    let nest = rt.host.scheduler.nest + 1
+    if id == 1 { delay = nested_delay(nest, delay) }
     let args: Vec<js.Root> = []
     if kind is .Timer && a.argc > 2 {
         for i in 2..a.argc { args.push(rt.root(rt.arg(a, i))) }
@@ -56,7 +58,7 @@ priv fn loop_native(mut rt: js.Runtime, id: u32, a: js.Args) -> js.Value fails {
     rt.host.scheduler.next = rt.host.scheduler.next.wrapping_add(1)
     let handle = rt.host.scheduler.next
     let repeat = id == 2
-    rt.host.view.scripts.callbacks.insert(handle, Timer { cause: rt.host.cause, fn_root, args, repeat, kind })
+    rt.host.view.scripts.callbacks.insert(handle, Timer { cause: rt.host.cause, nest, fn_root, args, repeat, kind })
     rt.host.schedule(kind, handle, delay, repeat)
     js.Value.num(handle.to_f64())
 }
@@ -83,6 +85,8 @@ priv fn timer_call(mut rt: js.Runtime, kind: Callback, handle: u32, stamp: f64) 
     defer { rt.host.cause = previous }
     rt.host.cause = rt.host.live_cause(t.cause)
     let timeout = t.timeout
+    rt.host.scheduler.nest = t.nest
+    defer { rt.host.scheduler.nest = 0 }
     let f = rt.rooted(t.fn_root)
     let args: Vec<js.Value> = []
     for arg in t.args { args.push(rt.rooted(arg)) }

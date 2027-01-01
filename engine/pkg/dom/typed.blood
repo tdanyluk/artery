@@ -1,0 +1,27 @@
+/// What the style matcher needs to know of a text box beside its attributes: whether its text is its own by now,
+/// typed or set by a script, and whether there is any.
+namespace dom
+
+/// Bits that only shadow roots use, and those have no text.
+pub const F_TYPED: u32 = F_SHADOW_DELEGATES_FOCUS
+pub const F_TYPED_TEXT: u32 = F_SHADOW_SERIALIZABLE
+
+/// The box has a text of its own now, empty or not. `None`: it's back to what the page's source says.
+pub fn Document.note_typed(mut d: Document, n: base.NodeId, filled: Option<bool>) {
+    let old = d.nodes[n.ix].flags
+    let bits = old & ~(F_TYPED | F_TYPED_TEXT)
+    if filled is .Some(yes) { bits |= if yes { F_TYPED | F_TYPED_TEXT } else { F_TYPED } }
+    if bits == old { return }
+    d.nodes[n.ix].flags = bits
+    d.note_state(n)
+}
+
+/// Whether text box `n` shows no text.
+pub fn Document.box_empty(d: Document, n: base.NodeId) -> bool {
+    let el = d.at(n)
+    if el.flags & F_TYPED != 0 { return el.flags & F_TYPED_TEXT == 0 }
+    if !d.is_element(n, base.atom.TEXTAREA) { return !(d.attr(n, base.atom.VALUE) is .Some(v) && v != "") }
+    let at = el.first
+    while at.is_some() { if d.at(at).text != "" { return false }; at = d.at(at).next }
+    true
+}

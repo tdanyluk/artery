@@ -337,7 +337,7 @@ priv fn test_ok(d: dom.Document, n: base.NodeId, t: TestSel, scope: base.NodeId,
         kw.INDETERMINATE => name == "progress" && !has(d, n, "value")
         kw.IN_RANGE | kw.OUT_OF_RANGE => input && !has(d,n,"readonly") && !disabled(d, n) && range_state(d, n) == (if k == kw.IN_RANGE { 1 } else { 2 })
         kw.READ_ONLY | kw.READ_WRITE => ((input && !has(d, n, "readonly") && !has(d, n, "disabled")) || has(d, n, "contenteditable")) == (k == kw.READ_WRITE)
-        kw.PLACEHOLDER_SHOWN => input && has(d, n, "placeholder") && !(attribute(d, n, "value") is .Some(v) && v != "")
+        kw.PLACEHOLDER_SHOWN => input && has(d, n, "placeholder") && d.box_empty(n)
         kw.VALID | kw.INVALID => input && !disabled(d, n) && validates(d,n) && invalid_control(d, n) == (k == kw.INVALID)
         _ => false
     }
@@ -603,6 +603,5 @@ priv fn invalid_control(d: dom.Document, n: base.NodeId) -> bool {
     }
     if !has(d, n, "required") { return false }
     if attribute(d, n, "type") is .Some(t) && (t == "checkbox" || t == "radio") { return !checked(d, n, false) }
-    if d.atoms.text(d.at(n).name) == "textarea" && d.at(n).first.is_some() { return false }
-    !(attribute(d, n, "value") is .Some(v) && v != "")
+    d.box_empty(n)
 }

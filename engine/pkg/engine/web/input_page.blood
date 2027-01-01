@@ -6,6 +6,7 @@ priv enum Leap { None, Out, Into(base.NodeId) }
 
 priv struct InputState {
     leap: Leap = .None
+    wheel: WheelHold = WheelHold {}
     /// Formatting elements the last deletion emptied, the innermost first.
     styles: Vec<base.NodeId> = []
     /// The keys held down, by `code`, and how the pointer got where it is.

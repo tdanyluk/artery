@@ -1,0 +1,19 @@
+namespace web
+
+test "timers without a pause between them leave idle work its turn" {
+    let h = Host.new(net.Handle.offline()?, PageOptions { scripts:true, visuals:false })
+    defer h.close()
+    assert !idle_turn(mut h, true, 1_000_000)
+    assert !idle_turn(mut h, true, 40_000_000)
+    assert idle_turn(mut h, true, 51_000_000)
+    assert !idle_turn(mut h, true, 52_000_000)
+    assert !idle_turn(mut h, false, 110_000_000)
+    assert !idle_turn(mut h, true, 120_000_000)
+}
+
+test "only timers deep in a chain are kept apart" {
+    assert nested_delay(1, 0) == 0
+    assert nested_delay(5, 0) == 0
+    assert nested_delay(6, 0) == 4
+    assert nested_delay(6, 30) == 30
+}

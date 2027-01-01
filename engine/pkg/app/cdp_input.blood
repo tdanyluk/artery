@@ -97,6 +97,7 @@ priv fn mouse_command(mut c: Cdp, mut p: web.Page, v: std.json.Value) fails { Cd
         p.close_heap(h)
         return
     }
+    if kind == "mouseWheel" { web.wheel_turn(mut p.runtimes[h.ix].host, j_num(v, "turn", 0.0).to_u32()) }
     match kind {
         "mouseMoved" => web.user_move(mut p.runtimes[h.ix], a.node, q)
         "mousePressed" => {

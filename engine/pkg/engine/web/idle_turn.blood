@@ -1,0 +1,17 @@
+/// Timers that never pause: the time between them, and idle work's turn.
+namespace web
+
+/// How long timers may keep idle work waiting. Chrome finds a moment for it between any two frames.
+priv const IDLE_PATIENCE_NS: u64 = 50_000_000
+
+/// Whether idle work goes before the timer that is due at `t`. `waits`: there is some, and a timer is in its way.
+priv fn idle_turn(mut h: Host, waits: bool, t: u64) -> bool {
+    if !waits || h.hurry { h.scheduler.idle_since = 0; return false }
+    if h.scheduler.idle_since == 0 { h.scheduler.idle_since = t; return false }
+    if t - h.scheduler.idle_since < IDLE_PATIENCE_NS { return false }
+    h.scheduler.idle_since = 0
+    true
+}
+
+/// Timers that set one another are at least 4 ms apart from the sixth on, as the standard says.
+priv fn nested_delay(nest: u32, delay_ms: u32) -> u32 { if nest > 5 && delay_ms < 4 { 4 } else { delay_ms } }

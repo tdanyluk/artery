@@ -1,0 +1,16 @@
+/// Pictures that got lost on the way are asked for again.
+namespace web
+
+priv const PICTURE_TRIES: u32 = 3
+
+/// Whether another try may do better: the connection failed, not the address, a rule or the server's answer.
+priv fn may_come_later(kind: net.ErrorKind) -> bool { kind is .Dns | .Connect | .Tls | .Protocol | .Timeout | .Proxy }
+
+/// Ask for picture `ix` once more. False when its failure is final.
+priv fn picture_again(mut h: Host, ix: u32, kind: net.ErrorKind) -> bool {
+    if h.view.retired || !may_come_later(kind) || h.images[ix].tries >= PICTURE_TRIES { return false }
+    let .Some(req) = h.images[ix].asked.clone() else { return false }
+    h.images[ix].tries += 1
+    let _ = h.request(move req, .Image(ix))
+    true
+}

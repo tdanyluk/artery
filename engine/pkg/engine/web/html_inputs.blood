@@ -184,6 +184,7 @@ priv fn field_set(mut h: Host, n: base.NodeId, move v: str, changed: bool) {
         h.html_api.data[i].direction = "none"
         h.doc.note_state(n)
     }
+    h.doc.note_typed(n, .Some(!v.is_empty()))
     h.html_api.data[i].dirty = true
     h.html_api.data[i].user_edited = false
     h.html_api.data[i].bad_input = false
@@ -213,6 +214,7 @@ pub fn HTMLInputElement_set_type(mut rt: js.Runtime, this: base.NodeId, value: s
     let i = field_ix(mut rt.host, this)
     if input_default_mode(t) || input_default_mode(before) || t == "file" {
         rt.host.html_api.data[i].dirty = false
+        rt.host.doc.note_typed(this, .None)
         if input_default_mode(t) && !input_default_mode(before) && old != "" {
             html_attr(mut rt, this, "value", .Some(old))
         }

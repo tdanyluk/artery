@@ -1,0 +1,36 @@
+/// Ours: a turn of the wheel stays with what it began to scroll, as in Chrome. When that comes to its end, the page
+/// around it doesn't suddenly go on, and a box that comes under the mouse doesn't take over. After a short rest the
+/// next turn starts anew. Who sends the wheel may number the turns: busy scripts make its events arrive late, and
+/// that is no rest.
+namespace web
+
+priv const WHEEL_REST_NS: u64 = 300_000_000
+
+priv struct WheelHold { on: bool = false, doc: u32 = 0, box: base.NodeId = base.NO_NODE, until: u64 = 0, turn: u32 = 0, now: u32 = 0 }
+
+/// The number of the turn that the next events belong to, 0 when it isn't known.
+pub fn wheel_turn(mut h: Host, turn: u32) { h.events.input.wheel.now = turn }
+
+/// Remember that `n`, or the viewport for `NO_NODE`, was scrolled.
+priv fn wheel_took(mut h: Host, n: base.NodeId) {
+    let turn = h.events.input.wheel.now
+    h.events.input.wheel = WheelHold { on: true, doc: h.at, box: n, until: now() + WHEEL_REST_NS, turn, now: turn }
+}
+
+priv fn wheel_held(h: Host, n: base.NodeId) -> bool {
+    let w = h.events.input.wheel
+    if !w.on || w.doc != h.at || w.turn != w.now || w.now == 0 && now() > w.until { return false }
+    if w.box.is_none() { return true }
+    let at = n
+    while at.is_some() { if at == w.box { return true }; at = h.doc.at(at).parent }
+    false
+}
+
+/// Whether the wheel may scroll `at` now.
+priv fn wheel_may(h: Host, held: bool, at: base.NodeId) -> bool { !held || h.events.input.wheel.box == at }
+
+/// `at` didn't move: whether the turn ends there, because it began there or the page wants it so.
+priv fn wheel_ends(mut h: Host, held: bool, at: base.NodeId, delta: base.Point) -> bool {
+    if held { wheel_took(mut h, at); return true }
+    css.keeps_overscroll(h.view.styles, css.style_id(h.view.styles, at, .None), delta.x.abs() > delta.y.abs())
+}
