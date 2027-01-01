@@ -229,7 +229,7 @@ fn App.on_choice(mut a: App, move msg: Msg) {
         .KeepTabs { on } => a.changes.push(.KeepTabs { on })
         .Private => a.want_private = true
         .ClearCookies => a.clear_asks = true
-        .ClearSure { yes } => { a.clear_asks = false; if yes { a.clear_cookies() } }
+        .ClearSure { yes } => { a.clear_asks = false; if yes { a.clear_sites() } }
         .Encrypt { aws } => a.changes.push(.Aws { on: aws })
         .Allow { kind, on } => a.changes.push(.Allow { kind, on })
         .Settings => { let open = !a.panel; a.show_settings(open); a.tasks.open = false }

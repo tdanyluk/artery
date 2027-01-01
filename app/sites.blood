@@ -1,0 +1,154 @@
+/// What sites keep in the browser: cookies, localStorage and IndexedDB. The engine is asked every 2 s what changed, and
+/// that is kept beside the settings, encrypted for this user, until the browsing data is cleared. So a site still knows
+/// the user after a restart. Private windows write nothing down.
+namespace artery
+
+pub const ID_SITES: u64 = 13
+const ASK_EVERY_MS: u64 = 2_000
+/// Much that changes all the time is asked for less often: reading and writing it takes work.
+const ASK_RARELY_MS: u64 = 30_000
+const BYTES_FOR_A_MS: u64 = 64
+/// More than this isn't kept. A site may have 5 MB.
+const PART_MOST: u64 = 64_000_000
+
+/// One part as a JSON list, "" for nothing. `fresh`: it isn't in the file yet.
+pub struct Kept { text: str = "", fresh: bool = false }
+
+/// `mark`: the engine's number for what it told last. `due`: questions without an answer. `stale`: so many of those
+/// answers tell of what was there before it was cleared.
+pub struct Sites {
+    cookies: Kept = Kept {}
+    storage: Kept = Kept {}
+    databases: Kept = Kept {}
+    mark: i64 = -1
+    asked_ms: u64 = 0
+    pause_ms: u64 = ASK_EVERY_MS
+    due: u64 = 0
+    stale: u64 = 0
+}
+
+fn Kept.take(mut k: Kept, move text: str) {
+    if text == "[]" { text = "" }
+    if text == k.text || text.len() > PART_MOST { return }
+    k.text = move text
+    k.fresh = true
+}
+
+/// Give a new engine what was kept, before its first page opens.
+fn App.fill_sites(mut a: App) {
+    a.sites.mark = -1
+    a.sites.due = 0
+    a.sites.stale = 0
+    let parts: Vec<str> = []
+    for (name, text) in [("cookies", a.sites.cookies.text.clone()), ("storage", a.sites.storage.text.clone()), ("databases", a.sites.databases.text.clone())] {
+        if !text.is_empty() { parts.push("\"$name\":$text") }
+    }
+    if !parts.is_empty() { a.command(ID_REST, "", "Blood.setProfile", "{${std.text.join(parts, ",")}}") }
+}
+
+fn App.tend_sites(mut a: App) {
+    if !a.connected || a.sites.due > 0 || a.moves() || a.now_ms < a.sites.asked_ms + a.sites.pause_ms { return }
+    a.ask_sites()
+}
+
+fn App.ask_sites(mut a: App) {
+    a.sites.asked_ms = a.now_ms
+    a.sites.due += 1
+    a.command(ID_SITES, "", "Blood.getProfile", if a.sites.mark < 0 { "{}" } else { "{\"since\":${a.sites.mark}}" })
+}
+
+/// An answer came, which may be that it didn't work.
+fn App.sites_came(mut a: App, v: std.json.Value) {
+    if a.sites.due > 0 { a.sites.due -= 1 }
+    if a.sites.stale > 0 { a.sites.stale -= 1; return }
+    let r = v.get_view("result") ?? return
+    a.sites.mark = field_num(r, "mark").to_i64()
+    let size: u64 = 0
+    if r.get_view("cookies") is .Some(list) { a.sites.cookies.take(lasting(list)) }
+    if r.get_view("storage") is .Some(list) { let text = list.encode(); size += text.len(); a.sites.storage.take(move text) }
+    if r.get_view("databases") is .Some(list) { let text = list.encode(); size += text.len(); a.sites.databases.take(move text) }
+    a.sites.pause_ms = std.num.min(std.num.max(size / BYTES_FOR_A_MS, ASK_EVERY_MS), ASK_RARELY_MS)
+}
+
+/// Sign out everywhere and forget what sites and the cache keep, also in the pages that are open.
+fn App.clear_sites(mut a: App) {
+    a.command(ID_REST, "", "Blood.setProfile", "{\"cookies\":[],\"storage\":[],\"databases\":[]}")
+    let front = a.front
+    for i in 0..a.tabs.len() {
+        a.enter(i)
+        for w in a.p.worlds.clone() { a.page_command("Storage.clearDataForOrigin", "{\"origin\":${std.json.encode(w.origin)},\"storageTypes\":\"all\"}") }
+        a.page_command("Network.clearBrowserCache", "{}")
+    }
+    a.enter(front)
+    let none = Kept { text: "", fresh: true }
+    a.sites = Sites { cookies: none.clone(), storage: none.clone(), databases: none, asked_ms: a.now_ms, due: a.sites.due, stale: a.sites.due }
+    a.jobs.push(.Trim { folder: cache_path(a.profile), most: 0 })
+    a.p.status = "The browsing data is cleared. Reload open pages to see it."
+}
+
+/// At the start: what was kept. Nothing when there is none, or when it was made by another user.
+fn start_sites(mut a: App) needs { Files, std.sys.Fs } {
+    if a.private { return }
+    a.sites.cookies.text = read_locked(jar_path(a.profile))
+    a.sites.storage.text = read_locked(stores_path(a.profile))
+    a.sites.databases.text = read_locked(databases_path(a.profile))
+}
+
+fn read_locked(path: str) -> str needs { Files, std.sys.Fs } { unlock_text(std.sys.Fs.read(path) catch { _ => return "" }) }
+
+/// Keep what is new.
+fn App.keep_sites(mut a: App) {
+    if a.private { return }
+    if std.mem.replace(mut a.sites.cookies.fresh, false) { a.jobs.push(.Keep { path: jar_path(a.profile), text: a.sites.cookies.text.clone(), locked: true }) }
+    if std.mem.replace(mut a.sites.storage.fresh, false) { a.jobs.push(.Keep { path: stores_path(a.profile), text: a.sites.storage.text.clone(), locked: true }) }
+    if std.mem.replace(mut a.sites.databases.fresh, false) { a.jobs.push(.Keep { path: databases_path(a.profile), text: a.sites.databases.text.clone(), locked: true }) }
+}
+
+const ANSWER: str = "{\"id\":13,\"result\":{\"mark\":4,\"cookies\":[{\"name\":\"id\",\"value\":\"1\",\"domain\":\"a.test\",\"path\":\"/\",\"expires\":1893456000}],\"storage\":[[\"https://a.test\",{\"seen\":\"1\"}]],\"databases\":[]}}"
+
+test "what sites keep is written down when it changes, and given to the next engine" {
+    let a = App { connected: true, now_ms: 20_000 }
+    a.tend_sites()
+    a.tend_sites()
+    assert a.outbox.len() == 1 && a.outbox[0].contains("getProfile") && !a.outbox[0].contains("since")
+    a.receive(ANSWER)
+    assert a.sites.due == 0 && a.sites.storage.text == "[[\"https://a.test\",{\"seen\":\"1\"}]]" && !a.sites.databases.fresh
+    a.keep_sites()
+    a.keep_sites()
+    assert a.jobs.len() == 2 && a.jobs[0] is .Keep { locked: true, .. }
+    a.now_ms += ASK_EVERY_MS
+    a.tend_sites()
+    assert a.outbox[1].contains("\"since\":4")
+    a.receive("{\"id\":13,\"result\":{\"mark\":4}}")
+    a.fill_sites()
+    assert a.outbox[2].contains("\"cookies\":[{") && a.outbox[2].contains("\"storage\":[[") && !a.outbox[2].contains("databases") && a.sites.mark == -1
+}
+
+test "an answer from before the data was cleared brings nothing back" {
+    let a = App { connected: true, now_ms: 20_000 }
+    a.sites.cookies.text = "[1]"
+    a.ask_sites()
+    a.clear_sites()
+    a.receive(ANSWER)
+    assert a.sites.cookies.text.is_empty() && a.sites.due == 0 && a.sites.mark == -1
+    a.keep_sites()
+    assert a.jobs.len() == 4 && a.jobs[0] is .Trim { most: 0, .. }
+    a.ask_sites()
+    a.receive(ANSWER)
+    assert !a.sites.cookies.text.is_empty()
+    let hidden = App { connected: true, private: true }
+    hidden.ask_sites()
+    hidden.receive(ANSWER)
+    hidden.keep_sites()
+    assert hidden.jobs.is_empty()
+}
+
+test "a lot that changes is asked for less often, and an error doesn't stop the asking" {
+    let a = App { connected: true, now_ms: 20_000 }
+    a.ask_sites()
+    a.receive("{\"id\":13,\"result\":{\"mark\":5,\"storage\":[[\"https://a.test\",{\"k\":\"${std.text.from_utf8_lossy(Vec.filled(640_000, 120u8))}\"}]]}}")
+    assert a.sites.pause_ms > 9_000 && a.sites.pause_ms < 11_000
+    a.ask_sites()
+    a.receive("{\"id\":13,\"error\":{\"message\":\"no\"}}")
+    assert a.sites.due == 0 && a.sites.mark == 5
+}

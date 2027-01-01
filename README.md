@@ -19,7 +19,7 @@ Start `dist\Artery.exe`, or pass an address: `dist\Artery.exe example.com`. To i
 
 **This is a prototype. Don't sign in to anything with it.** Encryption goes through AWS-LC, Amazon's widely used library, but nobody has checked the rest of the browser for security.
 
-Video and sound play, also on YouTube. Downloads go into your Downloads folder, and pages can ask for files to upload. You stay signed in after a restart: the cookies, and what pages store, are kept encrypted, on Windows for your account, on Linux with a key in the desktop's keyring. "Clear cookies" in the settings signs you out everywhere. The settings can also bring back the tabs of last time.
+Video and sound play, also on YouTube. Downloads go into your Downloads folder, and pages can ask for files to upload. You stay signed in after a restart: the cookies, and what pages store, are kept encrypted, on Windows for your account, on Linux with a key in the desktop's keyring. "Clear browsing data" in the settings forgets all of it, empties the cache and signs you out everywhere. The settings can also bring back the tabs of last time.
 
 A private window (Ctrl+Shift+N, or right-click a tab) is purple. It starts signed out and leaves no cookies and tabs behind. What you download and add to the favorites stays.
 

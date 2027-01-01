@@ -1,4 +1,4 @@
-/// The files of the profile: the settings, and beside them the cookies, what pages store, the open tabs and the lock. Each
+/// The files of the profile: the settings, and beside them the cookies, what sites store, the cache, the open tabs and the lock. Each
 /// is written beside the old one and then takes its place, so a crash or a power cut leaves the old file or the new one,
 /// never half of one.
 namespace artery
@@ -22,6 +22,8 @@ fn beside(settings: str, name: str, ending: str) -> str {
 
 fn jar_path(settings: str) -> str { beside(settings, "cookies.dat", ".cookies") }
 fn stores_path(settings: str) -> str { "${jar_path(settings)}.pages" }
+fn databases_path(settings: str) -> str { "${jar_path(settings)}.databases" }
+fn cache_path(settings: str) -> str { beside(settings, "cache", ".cache") }
 fn tabs_path(settings: str) -> str { beside(settings, "tabs.json", ".tabs") }
 fn lock_path(settings: str) -> str { beside(settings, "artery.lock", ".lock") }
 
@@ -33,6 +35,7 @@ pub enum Job {
     Change { settings: str, changes: Vec<Change> }
     Mark { path: str }
     Pdf { folder: str, page: Printed }
+    Trim { folder: str, most: u64 }
 }
 
 /// What came of it, if somebody waits for that.
@@ -47,6 +50,7 @@ fn Job.run(j: Job) -> Option<News> needs { Files, std.sys.Fs, std.sys.Random, st
         .Sweep { settings } => sweep(settings)
         .Keep { path, text, locked } => keep_text(path, text, locked)
         .Change { settings, changes } => return .Some(change_settings(settings, changes))
+        .Trim { folder, most } => trim(folder, most)
         .Mark { path } => { let _ = Files.mark(path) }
         .Pdf { folder, page } => return .Some(save_pdf(folder, page))
     }
@@ -89,7 +93,7 @@ fn sweep(settings: str) needs { std.sys.Fs } {
     let flavor = std.path.host_flavor()
     let folder = std.path.parent_in(flavor, settings) ?? "."
     let starts: Vec<str> = []
-    for path in [settings.clone(), jar_path(settings), stores_path(settings), tabs_path(settings)] {
+    for path in [settings.clone(), jar_path(settings), stores_path(settings), databases_path(settings), tabs_path(settings)] {
         if std.path.file_name_view_in(flavor, path) is .Some(leaf) { starts.push(".$leaf.blood-tmp-") }
     }
     for e in std.sys.Fs.list(folder) catch { _ => return } {

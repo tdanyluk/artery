@@ -25,6 +25,7 @@ pub fn App.receive(mut a: App, text: str) {
         return
     }
     if id == 0 { if v.get_view("params") is .Some(p) { a.event(field_str(v, "method"), "", p) }; return }
+    if id == ID_SITES { a.sites_came(v); return }
     if a.find_tab({ t => t.create_id == id || t.attach_id == id }) is .Some(i) {
         a.enter(i)
         a.page_made(id, v)
@@ -66,7 +67,6 @@ fn App.page_made(mut a: App, id: u64, v: std.json.Value) {
 }
 
 fn App.reply(mut a: App, id: u64, v: std.json.Value) {
-    a.last_words_came(id)
     a.cookies_came(id, v)
     if id == ID_STRIP { a.strip_came() }
     if id == a.p.waiting && id != ID_SCROLL { a.p.waiting = 0 }
@@ -96,8 +96,6 @@ fn App.answer(mut a: App, id: u64, r: std.json.Value) {
         ID_MENU => a.menu_came(r)
         ID_FIND => a.found(r)
         ID_PRINT => a.printed(r)
-        ID_JAR | ID_LAST_JAR => a.jar_came(r)
-        ID_STORES | ID_LAST_STORES => a.stores_came(r)
         ID_USE => a.use_came(r)
         ID_PAGES => a.pages_came(r)
         ID_NAP => a.nap_came(r)
@@ -171,7 +169,7 @@ fn App.loaded(mut a: App) {
     if a.at != a.front { a.page_command("HeapProfiler.collectGarbage", "{}") }
     a.p.scroll.stale_ms = a.now_ms
     a.wake_up()
-    a.jar.asked_ms = 0
+    a.sites.asked_ms = 0
     // The engine sends no picture of a page that looks the same as the one before, such as an empty one.
     if a.at == a.front && a.p.scroll.pieces.is_empty() && a.p.frames.is_empty() { a.start_pictures() }
     a.ask_history()
@@ -306,8 +304,9 @@ const ENGINE_ENV: [str; 14] = [
 ]
 
 /// Start the engine, which writes its port to `folder`. It ends with this program. The token keeps other
-/// programs and web pages on this computer from controlling it. `aws`: AWS-LC encrypts connections.
-pub fn start_engine(exe: str, folder: str, token: str, aws: bool) -> std.sys.IoChild needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+/// programs and web pages on this computer from controlling it. `aws`: AWS-LC encrypts connections. `cache`: where it keeps answers
+/// for the next start, nowhere when empty.
+pub fn start_engine(exe: str, folder: str, token: str, aws: bool, cache: str) -> std.sys.IoChild needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
     let cmd = std.sys.command(exe)
     for x in ["serve", "--cdp", "--port", "0", "--user-data-dir=$folder", "--allow-private-networks"] { cmd.args.push(x.clone()) }
     let env: Vec<str> = []
@@ -320,6 +319,7 @@ pub fn start_engine(exe: str, folder: str, token: str, aws: bool) -> std.sys.IoC
     // This PC and the home network are only for pages the user opened there, not for what other sites ask for.
     env.push("BLOOD_BROWSER_GUARD_PRIVATE=1")
     env.push("BLOOD_BROWSER_TLS=${if aws { "aws-lc" } else { "builtin" }}")
+    if !cache.is_empty() { env.push("BLOOD_BROWSER_CACHE_DIR=$cache") }
     cmd.env = .Some(env)
     let opts = std.sys.SpawnOptions.piped()
     opts.stdin = std.sys.StdinMode.Null

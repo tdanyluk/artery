@@ -45,7 +45,11 @@ private:
     bool kept_ = false;
 };
 
-bool isUsers(const fs::path &name) { return name == kSettings || name == kTabs || name == kCookies; }
+bool isUsers(const fs::path &name)
+{
+    for (const wchar_t *trace : kTraces) if (name == trace) return true;
+    return name == kSettings || name == kTabs || name == kCache;
+}
 
 std::vector<fs::path> namesIn(const fs::path &folder)
 {
@@ -150,6 +154,18 @@ void openApp(const fs::path &folder)
 
 void removeOldVersion(const fs::path &folder) { removeAll(folder / kOld); }
 
+// What sites kept. In the cache only what the browser wrote there
+void removeTraces(const fs::path &folder)
+{
+    std::error_code ignored;
+    for (const wchar_t *name : kTraces) fs::remove(folder / name, ignored);
+    std::vector<fs::path> answers;
+    for (fs::directory_iterator at(folder / kCache, ignored), end; !ignored && at != end; at.increment(ignored))
+        if (at->path().extension() == kAnswer) answers.push_back(at->path());
+    for (const fs::path &answer : answers) fs::remove(answer, ignored);
+    RemoveDirectoryW((folder / kCache).c_str());
+}
+
 void uninstall(const fs::path &folder, const Report &report)
 {
     report.step(L"Closing Artery…");
@@ -163,7 +179,7 @@ void uninstall(const fs::path &folder, const Report &report)
         report.progress(double(i + 1) / double(files.size()));
     }
     fs::remove(folder / kFileList, ignored);
-    fs::remove(folder / kCookies, ignored);
+    removeTraces(folder);
     removeAll(folder / kNew);
     removeAll(folder / kOld);
     // Folders that are empty now, from the inside out; what isn't ours stays

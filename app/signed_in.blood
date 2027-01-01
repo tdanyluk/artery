@@ -1,43 +1,7 @@
-/// Staying signed in: the cookies that have an end date are kept beside the settings, except those of private windows.
+/// Staying signed in: which cookies outlive the browser. They are kept with the rest of what sites keep: sites.blood.
 /// Windows encrypts them for this user, so a copy of the file is worth nothing on another PC or account.
 /// On Linux the key is in the desktop's keyring: jar_lock.blood.
 namespace artery
-
-pub const ID_JAR: u64 = 13
-const JAR_EVERY_MS: u64 = 10_000
-
-/// `text` is what the engine told last, `kept` what was written down last; both as a JSON list.
-/// `cleared`: answers that are still on their way tell of cookies that are gone.
-pub struct Jar { text: str = "", kept: str = "", asked_ms: u64 = 0, cleared: bool = false }
-
-/// Give a new engine the cookies of last time, before its first page opens.
-fn App.fill_jar(mut a: App) {
-    if a.jar.text.is_empty() { return }
-    let list = a.jar.text.clone()
-    a.command(ID_REST, "", "Storage.setCookies", "{\"cookies\":$list}")
-}
-
-fn App.ask_jar(mut a: App) {
-    if !a.connected || a.now_ms < a.jar.asked_ms + JAR_EVERY_MS { return }
-    a.jar.asked_ms = a.now_ms
-    a.jar.cleared = false
-    a.command(ID_JAR, "", "Storage.getCookies", "{}")
-}
-
-fn App.jar_came(mut a: App, r: std.json.Value) {
-    if a.jar.cleared { return }
-    if r.get_view("cookies") is .Some(list) { a.jar.text = lasting(list) }
-}
-
-/// Sign out everywhere.
-fn App.clear_cookies(mut a: App) {
-    a.command(ID_REST, "", "Storage.clearCookies", "{}")
-    a.clear_stores()
-    a.jar.text = ""
-    a.jar.cleared = true
-    a.jar.asked_ms = a.now_ms
-    a.p.status = "All cookies are cleared. Reload open pages to see it."
-}
 
 /// The cookies of `all` that outlive the browser: a cookie without an end date is meant for one session.
 fn lasting(all: std.json.Value) -> str {
@@ -61,41 +25,8 @@ fn cookie_text(c: std.json.Value) -> str {
     "{${std.text.join(out, ",")},\"expires\":${field_num(c, "expires").to_i64()}}"
 }
 
-/// At the start: what was kept last time. Nothing when there is none, or when it was made by another user.
-fn start_jar(mut a: App) needs { Files, std.sys.Fs } {
-    if a.private { return }
-    let sealed = std.sys.Fs.read(jar_path(a.profile)) catch { _ => return }
-    a.jar.text = unlock_text(sealed)
-    a.jar.kept = a.jar.text.clone()
-}
-
-/// Keep what is new.
-fn App.keep_jar(mut a: App) {
-    if a.private || a.jar.text == a.jar.kept { return }
-    a.jar.kept = a.jar.text.clone()
-    a.jobs.push(.Keep { path: jar_path(a.profile), text: a.jar.text.clone(), locked: true })
-}
-
-test "cookies with an end date are kept until they are cleared" {
-    let answer = "{\"cookies\":[{\"name\":\"id\",\"value\":\"a\\\"1\",\"domain\":\".one.example\",\"path\":\"/\",\"expires\":1893456000.5,\"httpOnly\":true,\"secure\":true,\"sameSite\":\"Lax\"},{\"name\":\"once\",\"value\":\"2\",\"domain\":\"one.example\",\"expires\":-1}]}"
-    let v = std.json.Value.parse(answer) catch { _ => { assert false; return } }
-    let a = App { connected: true, now_ms: 20_000 }
-    a.jar_came(v)
-    assert a.jar.text == "[{\"name\":\"id\",\"value\":\"a\\\"1\",\"domain\":\".one.example\",\"path\":\"/\",\"sameSite\":\"Lax\",\"secure\":true,\"httpOnly\":true,\"expires\":1893456000}]"
-    a.fill_jar()
-    a.ask_jar()
-    a.ask_jar()
-    assert a.outbox.len() == 2
-    a.keep_jar()
-    a.keep_jar()
-    assert a.jobs.len() == 1 && a.jobs[0] is .Keep { locked: true, .. }
-    a.clear_cookies()
-    a.jar_came(v)
-    assert a.jar.text.is_empty() && a.outbox[2].contains("clearCookies")
-    a.keep_jar()
-    assert a.jobs.len() == 2
-    a.now_ms += JAR_EVERY_MS
-    a.ask_jar()
-    a.jar_came(v)
-    assert !a.jar.text.is_empty()
+test "only cookies with an end date are kept" {
+    let all = "[{\"name\":\"id\",\"value\":\"a\\\"1\",\"domain\":\".one.example\",\"path\":\"/\",\"expires\":1893456000.5,\"httpOnly\":true,\"secure\":true,\"sameSite\":\"Lax\"},{\"name\":\"once\",\"value\":\"2\",\"domain\":\"one.example\",\"expires\":-1}]"
+    let v = std.json.Value.parse(all) catch { _ => { assert false; return } }
+    assert lasting(v) == "[{\"name\":\"id\",\"value\":\"a\\\"1\",\"domain\":\".one.example\",\"path\":\"/\",\"sameSite\":\"Lax\",\"secure\":true,\"httpOnly\":true,\"expires\":1893456000}]"
 }

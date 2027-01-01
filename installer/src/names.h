@@ -10,6 +10,9 @@ inline constexpr wchar_t kName[] = L"Artery";
 inline constexpr wchar_t kUninstallKey[] = UNINSTALL_KEYS L"{BE20B6D6-5436-491E-A1E9-1C8950EB9ED3}";
 #endif
 inline constexpr wchar_t kApp[] = L"Artery.exe", kUninstaller[] = L"uninstall.exe";
-// The user's, next to the program: updating leaves them all, removing takes only the cookies, as they sign in without a password
-inline constexpr wchar_t kSettings[] = L"settings.json", kTabs[] = L"tabs.json", kCookies[] = L"cookies.dat";
+// The user's, next to the program: updating leaves them all, removing takes what sites keep, as cookies sign in without a password
+inline constexpr wchar_t kSettings[] = L"settings.json", kTabs[] = L"tabs.json";
+// What else belongs to sites and the running program
+inline constexpr const wchar_t *kTraces[] = {L"cookies.dat", L"cookies.dat.pages", L"cookies.dat.databases", L"artery.lock"};
+inline constexpr wchar_t kCache[] = L"cache", kAnswer[] = L".response";
 inline constexpr wchar_t kFileList[] = L"uninstall.txt"; // every installed file, one per line, UTF-8

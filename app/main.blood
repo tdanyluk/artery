@@ -92,8 +92,7 @@ fn tend(mut a: App, mut link: Link, move conn: Option<Wire>, window: u64) -> Opt
     a.command(100, "", "Target.setDiscoverTargets", "{\"discover\":true}")
     a.connected = true
     a.allow_downloads()
-    a.fill_jar()
-    a.fill_stores()
+    a.fill_sites()
     a.want_page()
     .Some(move fresh)
 }
@@ -106,8 +105,7 @@ fn begin(profile: str, first: str, private: bool) -> App needs { Files, std.sys.
     a.nap_room = room_from(std.sys.Env.var("ARTERY_NAP") ?? "")
     a.chrome = chrome_version()
     a.files.folder = downloads_folder()
-    start_jar(mut a)
-    start_stores(mut a)
+    start_sites(mut a)
     // Pages must not guess the name their players listen to. Without one there is no sound or video.
     a.media_name = random_token() catch { _ => "" }
     let back = a.settings.keep_tabs && !private && a.bring_back(read_last_tabs(a.profile), first.is_empty())
@@ -140,7 +138,7 @@ fn launch(mut a: App) -> (Link, Option<std.sys.IoChild>) needs { std.sys.Host } 
     // Without a secret token the engine must not run at all.
     let token = random_token() catch { _ => "" }
     let folder = port_folder(random_token() catch { _ => "" })
-    let child: Option<std.sys.IoChild> = if token.is_empty() || folder.ends_with("-") { .None } else { try { .Some(start_engine(exe, folder, token, a.settings.aws)?) } catch { _ => .None } }
+    let child: Option<std.sys.IoChild> = if token.is_empty() || folder.ends_with("-") { .None } else { try { .Some(start_engine(exe, folder, token, a.settings.aws, if a.private { "" } else { cache_path(a.profile) })?) } catch { _ => .None } }
     if child.is_none() { a.engine_missing("It couldn't be started. It belongs here: $exe") }
     let link = Link { folder, token, lost: child.is_none(), give_up: std.sys.Clock.now() + 20_000 * MS }
     (move link, move child)
@@ -179,8 +177,8 @@ fn tend_rest(mut a: App, files: FileThread) needs { Files, Pictures, Caption, Pr
     a.tend_naps()
     tend_title_menu(mut a)
     tend_files(mut a)
-    a.ask_jar()
-    a.ask_stores()
+    a.tend_sites()
+    a.tend_cache()
     a.keep_changes()
     a.keep_last_tabs(false)
     if files.tend(mut a) { tick_title_menu(a.settings) }

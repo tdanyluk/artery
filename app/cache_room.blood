@@ -1,0 +1,35 @@
+/// The engine keeps answers of sites on disk, so that the next start needn't load them again (`BLOOD_BROWSER_CACHE_DIR`),
+/// and the window keeps that folder small. Private windows have none.
+namespace artery
+
+const CACHE_MOST: u64 = 512_000_000
+const TRIM_EVERY_MS: u64 = 600_000
+
+struct Answer { path: str, size: u64, at: i64 }
+
+/// Delete the oldest answers in `folder` until the rest takes less than `most`, with some room for new ones.
+fn trim(folder: str, most: u64) needs { std.sys.Fs } {
+    let all: Vec<Answer> = []
+    let sum: u64 = 0
+    for e in std.sys.Fs.list(folder) catch { _ => return } {
+        if !e.name.ends_with(".response") { continue }
+        let path = std.path.join_in(std.path.host_flavor(), folder, e.name)
+        let s = std.sys.Fs.stat(path) catch { _ => continue }
+        if !(s.kind is .File) { continue }
+        sum += s.len
+        all.push(Answer { path, size: s.len, at: s.modified.ns })
+    }
+    if sum <= most && most > 0 { return }
+    all.sort_by(|x: Answer, y: Answer| -> std.Ordering { x.at.cmp(y.at) })
+    for x in all {
+        if sum <= most / 10 * 9 && most > 0 { return }
+        std.sys.Fs.remove(x.path) catch { _ => continue }
+        sum -= x.size
+    }
+}
+
+fn App.tend_cache(mut a: App) {
+    if a.private || a.trimmed_ms != 0 && a.now_ms < a.trimmed_ms + TRIM_EVERY_MS { return }
+    a.trimmed_ms = a.now_ms
+    a.jobs.push(.Trim { folder: cache_path(a.profile), most: CACHE_MOST })
+}

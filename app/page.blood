@@ -70,11 +70,9 @@ pub struct App {
     /// The open tabs as they were last written down, and when: last_tabs.blood.
     kept: str = ""
     kept_ms: u64 = 0
-    jar: Jar = Jar {}
-    /// Questions at the end that the engine hasn't answered: last_words.blood.
-    last_asks: u32 = 0
-    /// What pages store: stores.blood.
-    stores: Stores = Stores {}
+    /// What sites keep: sites.blood. And when the cache was trimmed: cache_room.blood.
+    sites: Sites = Sites {}
+    trimmed_ms: u64 = 0
     /// This is a private window, and one is to be opened: private.blood.
     private: bool = false
     want_private: bool = false

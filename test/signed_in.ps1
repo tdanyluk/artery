@@ -17,7 +17,7 @@ try {
   $file = "$folder\cookies.dat"; $there = Test-Path $file
   Check 'the cookies are kept' $there $file
   if ($there) { Check 'and cannot be read' ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($file)) -notmatch 'user|tester') "$((Get-Item $file).Length) bytes" }
-  Start-App "http://127.0.0.1:$Port/keeps"; Wait-Title 'a page stores something' 'New here*' 12; Start-Sleep 16; Close-App
+  Start-App "http://127.0.0.1:$Port/keeps"; Wait-Title 'a page stores something' 'New here*' 12; Start-Sleep 1; Close-App
   $kept = "$file.pages"; Check 'which is kept, and cannot be read' ((Test-Path $kept) -and [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($kept)) -notmatch 'seen|127') $kept
   Start-App "http://127.0.0.1:$Port/keeps"; Wait-Title 'and there after a restart' 'Seen before*' 12; Close-App
   Start-App "http://127.0.0.1:$Port/who"; Wait-Title 'after a restart the page knows us, without the cookie for one session' 'I am user=tester - *' 12

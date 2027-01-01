@@ -74,3 +74,21 @@ test "the settings in use follow the file" {
         FileThread.end(move files)
     }
 }
+
+test "the oldest answers of the cache go first, and nothing else in its folder is touched" {
+    provide { std.sys.Host } {
+        let dir = fresh_folder("trim")?
+        defer { let _ = try std.sys.Fs.remove_tree(dir) }
+        for name in ["a.response", "b.response", "c.response", "mine.txt"] {
+            std.sys.Fs.write(std.path.join(dir, name), Vec.filled(1000, 1u8))?
+            std.sys.Clock.sleep(std.time.millis(20))
+        }
+        trim(dir, 5_000)
+        assert std.sys.Fs.list(dir)?.len() == 4
+        trim(dir, 2_500)
+        let left = std.sys.Fs.list(dir)?
+        assert left.len() == 3 && left[0].name == "b.response"
+        trim(dir, 0)
+        assert std.sys.Fs.list(dir)?.len() == 1
+    }
+}

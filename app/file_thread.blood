@@ -84,6 +84,5 @@ fn App.keep_changes(mut a: App) {
         let changes = std.mem.replace(mut a.changes, [])
         a.jobs.push(.Change { settings: a.profile.clone(), changes })
     }
-    a.keep_jar()
-    a.keep_stores()
+    a.keep_sites()
 }
