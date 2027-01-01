@@ -37,3 +37,13 @@ test "videos in the page and in frames are holes, and the list says where" {
     let (quick, fresh) = both_pictures(mut p)?
     assert quick.px == fresh.px && see_through(fresh, 340, 50) && !see_through(fresh, 100, 50)
 }
+
+test "a played video has the shape of its picture" {
+    let p = Page.open(net.Handle.offline()?, PageOptions { scripts: true })
+    defer p.close()
+    let _ = p.set_content("<!doctype html><style>body{margin:0;width:400px}video{display:block}</style><video id=a style='width:100%'></video><video id=b></video>", "https://example.test/")
+    p.wait(.Load, 4000)?
+    assert p.evaluate("a.offsetHeight+' '+b.offsetWidth")? == "\"150 300\""
+    let _ = p.evaluate("a.setAttribute('blood-played','1 1280 720');b.setAttribute('blood-played','2 64 36')")?
+    assert p.evaluate("a.offsetHeight+' '+b.offsetWidth+' '+b.offsetHeight")? == "\"225 64 36\""
+}

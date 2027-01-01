@@ -23,6 +23,16 @@ pub fn Host.video_place(mut h: Host, clip: base.Rect) -> base.Rect {
     all
 }
 
+/// The natural sizes of the videos a client plays, by node.
+priv fn video_sizes(h: Host, mut out: Map<u32, layout.Replaced>) {
+    if h.doc.atoms.find(paint.PLAYED).is_none() { return }
+    for i in 0..h.doc.nodes.len().to_u32() {
+        if !paint.plays(h.doc, base.NodeId { ix: i }) { continue }
+        let (_, w, height) = paint.played(h.doc, base.NodeId { ix: i })
+        if w > 0.0 && height > 0.0 { out.insert(i, layout.Replaced { w, h: height, ratio: w / height }) }
+    }
+}
+
 priv fn frame_docs(h: Host) -> Vec<(u32, u32)> {
     let out: Vec<(u32, u32)> = []
     h.view.frames.for_each { node, d => out.push((node, d)) }
