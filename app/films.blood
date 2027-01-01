@@ -56,7 +56,7 @@ pub fn App.tend_films(mut a: App, mut sh: ui.Window) needs { ui.WindowHost, Medi
     }
 }
 
-/// Show the newest picture of player `i`, if it has a new one. Its painter made it, media_draw.c.
+/// Show the newest picture of player `i`, if it has a new one. The media process made it, media_draw.c.
 fn App.tend_film(mut a: App, mut sh: ui.Window, i: u64, h: Hole) needs { ui.WindowHost, Media } {
     let player = a.media[i].id
     let size_of = [0u32; 2]

@@ -1,8 +1,10 @@
-/// Sound and video. The page's media elements are remote controls (media_script.blood), media.c plays, and films.blood
-/// shows the pictures below the page's, which have holes there.
+/// Sound and video. The page's media elements are remote controls (media_script.blood), a process of its own with few rights
+/// plays (media.c, media_serve.c), and films.blood shows the pictures below the page's, which have holes there.
 namespace artery
 
 extern service Media {
+    fn serve(argument: [u8]) -> i32 = "artery_media_serve";
+    fn begin(window: u64) = "artery_media_begin";
     fn open(url: [u8]) -> u32 = "artery_media_open";
     fn close(id: u32) = "artery_media_close";
     fn action(id: u32, what: u32, value: f64) -> i32 = "artery_media_do";
@@ -15,7 +17,9 @@ extern service Media {
     fn quit() = "artery_media_quit";
 }
 
-/// media.c's numbers for what a player can be told.
+/// The first word this program gives itself to be the media process: media_box.h.
+const MEDIA_PROCESS: str = "--artery-media"
+/// media_desk.c's numbers for what a player can be told.
 const M_PLAY: u32 = 1
 const M_PAUSE: u32 = 2
 const M_SEEK: u32 = 3
@@ -294,6 +298,9 @@ fn App.hear_players(mut a: App) -> bool needs { Media, Feeds } {
     }
     changed
 }
+
+/// Be the media process. Returns only when it couldn't begin.
+fn serve_media(argument: str) -> u8 needs { Media } { Media.serve(std.bytes.of_str(argument)).to_u8() }
 
 /// The window closes.
 pub fn end_media() needs { Media } { Media.quit() }

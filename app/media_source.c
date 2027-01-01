@@ -1,24 +1,12 @@
 // Bytes from the web, for now fetched by FFmpeg itself.
 #include <stdlib.h>
 #include <string.h>
+#include "media_address.h"
 #include "media_source.h"
 
 #define BUFFER 65536
 
 typedef struct { Source face; AVIOContext *io; } Web;
-
-static int starts(const char *s, const char *with) {
-    for (; *with; s++, with++) if ((*s | 32) != *with && *s != *with) return 0;
-    return 1;
-}
-
-// A page, or a playlist from the web, must not make the browser open local files or other protocols.
-int source_allowed(const char *url) {
-#ifdef MEDIA_LOCAL_FILES
-    if (!strstr(url, "://")) return 1;
-#endif
-    return starts(url, "http://") || starts(url, "https://");
-}
 
 static int web_read(Source *s, uint8_t *to, int n) {
     int got = ff.avio_read_partial(((Web *)s)->io, to, n);
@@ -50,11 +38,11 @@ static int cookie_fits(const char *line, size_t n, const char *url) {
     if (n >= sizeof text) return 0;
     memcpy(text, line, n); text[n] = 0;
     if (!(domain = strstr(text, "; domain="))) return 0;
-    if (strstr(text, "; secure") && !starts(url, "https://")) return 0;
+    if (strstr(text, "; secure") && !starts_with(url, "https://")) return 0;
     domain += 9;
     int below = *domain == '.';     // Without the dot it's for that host only
     d = strlen(domain += below);
-    if (h < d || !starts(host + h - d, domain)) return 0;
+    if (h < d || !starts_with(host + h - d, domain)) return 0;
     return h == d || (below && host[h - d - 1] == '.');
 }
 
@@ -84,7 +72,7 @@ int source_open(Source **out, const char *url, AVDictionary **options, const Ask
     ff.av_dict_set(o, "reconnect", "1", 0);
 #ifndef MEDIA_LOCAL_FILES
     // Also after a redirect. One from a safe address to an unsafe one would show the cookies to everybody on the way.
-    int safe = starts(url, "https://") && *who->cookies;
+    int safe = starts_with(url, "https://") && *who->cookies;
     ff.av_dict_set(o, "protocol_whitelist", safe ? "https,tls,tcp,httpproxy" : "http,https,tls,tcp,httpproxy", 0);
 #endif
     int e = ff.avio_open2(&w->io, url, AVIO_FLAG_READ, &stop, o);

@@ -1,14 +1,11 @@
 /// How long the window's loop sleeps when neither the user nor the engine does anything. Both wake it at once (wire.blood),
-/// so this is only for what is due by the clock.
+/// and so do players with a new picture or anything to tell (media_link.c). So this is only for what is due by the clock.
 namespace artery
 
 /// Nothing moves, loads or plays: things due are seconds away.
 const IDLE_MS: u64 = 100
 /// A page that was touched or loaded lately: what is asked for ahead of time waits for parts of a second.
 const LIVELY_MS: u64 = 10
-/// A video's next picture, and a player that may have something to tell.
-const PLAYING_MS: u64 = 4
-const PLAYER_MS: u64 = 30
 /// So long after the last touch the page counts as touched lately.
 const SETTLED_MS: u64 = 1_500
 
@@ -18,9 +15,8 @@ pub fn App.moves(a: App) -> bool { a.p.scroll.target != a.p.scroll.shown && !a.p
 /// How many ms the loop may wait for input now.
 pub fn App.patience(a: App) -> u64 {
     if a.soon || a.redraw || !a.outbox.is_empty() || a.strips_come() { return 0 }
-    if a.media.any({ m => m.playing }) { return PLAYING_MS }
     if a.moves() || !a.connected && !a.stopped || a.p.loading || a.now_ms < std.num.max(a.touched_ms, a.p.scroll.moved_ms) + SETTLED_MS { return LIVELY_MS }
-    if !a.media.is_empty() { PLAYER_MS } else { IDLE_MS }
+    IDLE_MS
 }
 
 test "the loop sleeps when nothing happens, and only then" {
@@ -35,5 +31,6 @@ test "the loop sleeps when nothing happens, and only then" {
     a.touched_ms = 99_000
     assert a.patience() == LIVELY_MS
     a.media.push(Player { id: 1u32, session: "s", ctx: 4, element: 1, playing: true })
-    assert a.patience() == PLAYING_MS
+    a.touched_ms = 0
+    assert a.patience() == IDLE_MS
 }

@@ -187,6 +187,7 @@ fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Pictures, Files, Capti
     if !sh.is_open() { std.sys.Stdio.eprintln("artery: could not open a window"); Door.leave(move door); return 2 }
     defer sh.close()
     let a = begin(profile, first, private)
+    Media.begin(sh.host_handle())
     tint_title_bar(a.strip_colour())
     show_title(a, sh)
     tick_title_menu(a.settings)
@@ -226,5 +227,8 @@ fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Pictures, Files, Capti
 }
 
 pub fn main() -> u8 {
-    provide { Files, Pictures, Caption, Processes, Media, Feeds, Single, Waking, std.sys.Host, std.sys.Threads.Live, ui.WindowHost, http.DnsLookup, tls.Disabled } { run(std.sys.Env.arg(0) ?? "", std.sys.Env.arg(1) ?? "") }
+    provide { Files, Pictures, Caption, Processes, Media, Feeds, Single, Waking, std.sys.Host, std.sys.Threads.Live, ui.WindowHost, http.DnsLookup, tls.Disabled } {
+        let (one, two) = (std.sys.Env.arg(0) ?? "", std.sys.Env.arg(1) ?? "")
+        if one == MEDIA_PROCESS { serve_media(two) } else { run(one, two) }
+    }
 }

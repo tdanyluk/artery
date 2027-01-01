@@ -23,4 +23,3 @@ int source_open(Source **out, const char *url, AVDictionary **options, const Ask
 // The same for FFmpeg's use.
 int source_io_open(AVIOContext **out, const char *url, AVDictionary **options, const Asker *who);
 void source_io_close(AVIOContext **io);
-int source_allowed(const char *url);

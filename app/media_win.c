@@ -1,12 +1,13 @@
 // The Windows part of the player: threads, FFmpeg's files, and sound through WASAPI.
 #define COBJMACROS
-#include <windows.h>
+#include "media_box_win.h"
 #include <audioclient.h>
 #include <mmdeviceapi.h>
 #include <process.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <timeapi.h>
 #include "media_sys.h"
 
 double sys_now(void) {
@@ -46,7 +47,14 @@ void sys_join(void *handle) {
     CloseHandle(handle);
 }
 
-static int ffmpeg_folder(WCHAR *path, DWORD room) {
+void sys_sharp(int on) {
+    static int is;
+    if (is == on) return;
+    if (on) timeBeginPeriod(1); else timeEndPeriod(1);
+    is = on;
+}
+
+int ffmpeg_folder(WCHAR *path, DWORD room) {
     DWORD n = GetEnvironmentVariableW(L"ARTERY_FFMPEG", path, room);
     if (n > 0) return n < room;
     n = GetModuleFileNameW(NULL, path, room);

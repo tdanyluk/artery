@@ -102,6 +102,7 @@ static void free_ffmpeg(Player *p) {
     ff.av_frame_free(&p->heard);
     AVFrame **all[] = { &p->shown.source, &p->shown.picture, &p->next.source, &p->next.picture, &p->other, &p->spare };
     for (int i = 0; i < 6; i++) ff.av_frame_free(all[i]);
+    canvas_leave(p->canvas);
 }
 
 void player_free(Player *p) {

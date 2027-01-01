@@ -8,9 +8,9 @@ Package {
     toolchain: "0.0.28"
     // Blood has no call for the colour of the title bar, and none for sound, video and what other programs use.
     ffi: Ffi {
-        common: Link { c_sources: ["media.c", "media_player.c", "media_read.c", "media_track.c", "media_feed.c", "media_store.c", "media_draw.c", "media_sound.c", "media_source.c", "media_ff.c", "shared.c", "see_through.c"], include_dirs: ["ffmpeg"] }
-        windows: Link { c_sources: ["title_bar.c", "title_menu.c", "processes_win.c", "media_win.c", "files_win.c", "single_win.c", "shared_win.c"], libs: ["dwmapi", "user32", "ole32", "shell32", "comdlg32", "crypt32"] }
-        linux: Link { c_sources: ["title_linux.c", "processes_linux.c", "media_linux.c", "files_linux.c", "single_linux.c", "key_linux.c", "shared_linux.c"], libs: ["m", "dl"], ld_flags: ["-pthread"] }
+        common: Link { c_sources: ["media.c", "media_link.c", "media_wire.c", "media_address.c", "media_serve.c", "media_desk.c", "media_player.c", "media_read.c", "media_track.c", "media_feed.c", "media_store.c", "media_draw.c", "media_canvas.c", "media_sound.c", "media_source.c", "media_ff.c", "shared.c", "see_through.c"], include_dirs: ["ffmpeg"] }
+        windows: Link { c_sources: ["title_bar.c", "title_menu.c", "processes_win.c", "media_win.c", "media_box_win.c", "media_grant_win.c", "media_home_win.c", "files_win.c", "single_win.c", "shared_win.c"], libs: ["dwmapi", "user32", "ole32", "shell32", "comdlg32", "crypt32", "advapi32", "userenv", "winmm", "ws2_32"] }
+        linux: Link { c_sources: ["title_linux.c", "processes_linux.c", "media_linux.c", "media_box_linux.c", "media_guard_linux.c", "files_linux.c", "single_linux.c", "key_linux.c", "shared_linux.c"], libs: ["m", "dl"], ld_flags: ["-pthread"] }
         symbols: ["artery_title_*", "artery_cores", "artery_processes", "artery_rest", "artery_free_mb", "artery_files_*", "artery_single_*", "artery_media_*", "artery_shared_*", "blood_ui_post_event"]
     }
     deps: [

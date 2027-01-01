@@ -144,7 +144,7 @@ static void feed_keep(Feed *f, AVPacket *from) {
 
 static void feed_run(void *arg) {
     Feed *f = arg;
-    AVPacket *packet = ff_load() ? ff.av_packet_alloc() : NULL;
+    AVPacket *packet = ff_ready ? ff.av_packet_alloc() : NULL;
     const char *name;
     while (packet && (name = feed_head(f))) {
         int good = feed_open(f, name) && feed_name(f);

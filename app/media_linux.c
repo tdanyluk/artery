@@ -49,6 +49,8 @@ int sys_thread(void (*run)(void *), void *arg, void **handle) {
     return 1;
 }
 
+void sys_sharp(int on) { (void)on; }
+
 void sys_join(void *handle) { if (handle) pthread_join((pthread_t)handle, NULL); }
 
 // The folder `ffmpeg` beside the program, or the system's own if it has the same version.
