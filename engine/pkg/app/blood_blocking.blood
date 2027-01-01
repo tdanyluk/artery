@@ -1,0 +1,27 @@
+/// Ours: `Blood.setBlocking {list, on, except}`. Pages get no adverts. `list` is the file with the rules, and `except` the
+/// sites where it doesn't count. It is for the whole browser: open pages know at once, and new ones from the start, also
+/// those that other pages open. What is a rule: net/blocking.blood.
+namespace app
+
+priv fn blocking_command(mut f: Front, params: std.json.Value) -> str needs { std.sys.Poll, Sys, std.sys.Net } {
+    f.cfg.page.block_list = j_str(params, "list")
+    f.cfg.page.block_on = j_bool(params, "on", true)
+    f.cfg.page.block_except = names_in(j_at(params, "except"))
+    let body = "{\"op\":\"blocking\",\"on\":${f.cfg.page.block_on},\"except\":${std.json.encode(f.cfg.page.block_except)}}"
+    for t in 0..f.targets.len() { if f.targets[t].live && (f.targets[t].fd >= 0 || f.targets[t].waiting) { control(mut f, t, body) } }
+    "{}"
+}
+
+priv fn names_in(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..v.len() { if v.at_view(i) is .Some(x) { out.push(x.as_str() ?? "") } }
+    out.retain { s => !s.is_empty() }
+    out
+}
+
+/// What a new page process begins with.
+priv fn first_blocking(mut io: net.Handle, config: CdpPageConfig) needs { std.sys.Fs } {
+    if config.block_list == "" { return }
+    let list = std.sys.Fs.read_text(config.block_list) ?? { std.sys.Stdio.eprintln("blood-browser: the list of adverts can't be read"); return }
+    io.blocking.set(config.block_on, config.block_except.clone(), move list)
+}

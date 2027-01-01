@@ -411,6 +411,8 @@ pub linear struct Handle {
     pub tap: Tap = Tap {}
     /// Commands of a DevTools client that wait: `Caller`.
     pub calls: Option<std.sync.Channel<Vec<u8>>> = .None
+    /// Ours: what isn't asked for, blocking.blood.
+    pub blocking: Blocking = Blocking {}
 }
 
 /// What the I/O thread tells the page thread once, when it is ready.

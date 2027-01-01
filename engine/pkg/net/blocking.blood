@@ -1,0 +1,225 @@
+/// Ours: which requests are for adverts. The rules are those of EasyList, in the form that `adverts/make.py` gives them,
+/// with a line `== name` before each part:
+///   hosts: names of servers that nothing is fetched from, in order, with spaces between;
+///   rules: `b` (block) or `a` (allow after all), kinds, party, word, sites and pattern;
+///   plain: sites that the general part of `hide` isn't for;
+///   hide:  selectors of what isn't shown anywhere; sites: names, a tab and a selector, with `@` in front if it is shown there.
+/// Every page process has the list as one text and searches in it. Only the 5,000 rules are read in, at the first request.
+namespace net
+
+priv struct BlockRule { allow: bool, kinds: u32, party: u32, sites: str, pattern: str }
+
+pub struct Blocking {
+    pub on: bool = false
+    /// Sites where nothing is blocked or hidden.
+    pub except: Vec<str> = []
+    /// Goes up with every change.
+    pub edition: u32 = 0
+    list: str = ""
+    rules: Vec<BlockRule> = []
+    /// The rules by the longest word of their pattern, and those without one.
+    words: Map<str, Vec<u32>> = Map.new()
+    wordless: Vec<u32> = []
+}
+
+/// What a request is, as the rules see it.
+priv struct BlockAsk { url: str, host: str, site: str, kind: u32, party: u32 }
+
+/// Without a `list` the last one stays.
+pub fn Blocking.set(mut b: Blocking, on: bool, move except: Vec<str>, move list: str) {
+    b.on = on
+    b.except = move except
+    b.edition += 1
+    if list.is_empty() { return }
+    b.list = move list
+    b.rules.clear()
+    b.words = Map.new()
+    b.wordless.clear()
+}
+
+/// Where part `name` of the list begins and ends.
+priv fn part_of(list: str, name: str) -> (u64, u64) {
+    let mark = "\n== $name\n"
+    let from = (list.find(mark) ?? return (0, 0)) + mark.len()
+    (from, std.num.max(from, list.find_from("\n== ", from - 1) ?? list.len()))
+}
+
+/// The server's name in an address, in small letters. "" when it has none.
+pub fn host_in(url: str) -> str {
+    let (from, to) = host_place(url)
+    lower(url[from..to])
+}
+
+priv fn host_place(url: str) -> (u64, u64) {
+    let from = (url.find("://") ?? return (0, 0)) + 3
+    let to = from
+    while to < url.len() && !(url.byte(to) is '/' | '?' | '#') { to += 1 }
+    for i in from..to { if url.byte(i) == '@' { from = i + 1 } }
+    for i in from..to { if url.byte(i) == ':' { return (from, i) } }
+    (from, to)
+}
+
+/// Whether `host` is `site` or below it. A site that ends with `.*` has any public ending.
+pub fn is_under(host: str, site: str) -> bool {
+    if site.is_empty() { return false }
+    if site.ends_with(".*") {
+        let end = suffix(host)
+        return end > 0 && is_under(host[..end - 1], site[..site.len() - 2])
+    }
+    if host.len() == site.len() { return host == site }
+    host.len() > site.len() && host.ends_with(site) && host.byte(host.len() - site.len() - 1) == '.'
+}
+
+/// Binary search for a whole word between `lo` and `hi`.
+priv fn has_name(list: str, from: u64, to: u64, name: str) -> bool {
+    let (lo, hi) = (from, to)
+    while lo < hi {
+        let start = (lo + hi) / 2
+        while start > lo && list.byte(start - 1) != ' ' { start -= 1 }
+        let end = std.bytes.find_byte(list, start, hi, ' ')
+        let word: view str = list[start..end]
+        if word == name { return true }
+        if word < name { lo = end + 1 } else { hi = start }
+    }
+    false
+}
+
+/// Whether a part of the list with names has `host` or what it is below.
+priv fn Blocking.names(b: Blocking, part: str, host: str) -> bool {
+    let (from, to) = part_of(b.list, part)
+    let at: u64 = 0
+    while at < host.len() {
+        if has_name(b.list, from, to, host[at..]) { return true }
+        at = std.bytes.find_byte(host, at, host.len(), '.') + 1
+    }
+    false
+}
+
+priv fn block_rule(line: str) -> Option<BlockRule> {
+    let f = line.split(" ")
+    if f.len() != 6 { return .None }
+    let kinds = (std.num.parse_u64(f[1]) ?? 0).to_u32()
+    let party = (std.num.parse_u64(f[2]) ?? 0).to_u32()
+    .Some(BlockRule { allow: f[0] == "a", kinds, party, sites: own(f[4]), pattern: own(f[5]) })
+}
+
+priv fn Blocking.read_rules(mut b: Blocking) {
+    if !b.rules.is_empty() { return }
+    let (from, to) = part_of(b.list, "rules")
+    for line in b.list[from..to].lines() {
+        let rule = block_rule(line) ?? continue
+        let word = own(line.split(" ")[3])
+        let n = b.rules.len().to_u32()
+        b.rules.push(move rule)
+        if word == "-" { b.wordless.push(n); continue }
+        let same = b.words.lookup(word) ?? []
+        same.push(n)
+        b.words.insert(word, move same)
+    }
+}
+
+priv fn kind_of(dest: Dest) -> u32 {
+    match dest {
+        .Script | .Worker => 1, .Image => 2, .Style => 4, .Frame => 8, .Fetch | .Xhr => 16
+        .Media => 32, .Font => 64, .WebSocket => 128, .Other => 256, .Document => 0
+    }
+}
+
+priv fn for_site(sites: str, site: str) -> bool {
+    if sites == "-" { return true }
+    let (only, named) = (false, false)
+    for s in sites.split("|") {
+        if s.starts_with("~") { if is_under(site, s[1..]) { return false }; continue }
+        only = true
+        if is_under(site, s) { named = true }
+    }
+    named || !only
+}
+
+priv fn in_word(c: u8) -> bool { c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '%' }
+
+/// Whether `p` fits `url` from `at` on. `*` is anything, `^` a separator or the end, and a last `|` the end.
+priv fn fits_from(p: [u8], url: [u8], at: u64) -> bool {
+    let (i, j) = (0u64, at)
+    let (star, mark) = (std.u64.MAX, at)
+    loop {
+        if i == p.len() { return true }
+        if p[i] == '*' { star = i; mark = j; i += 1; continue }
+        let end = j == url.len()
+        if p[i] == '|' && i + 1 == p.len() { if end { return true } }
+        else if p[i] == '^' {
+            if end { i += 1; continue }
+            if !(in_word(url[j]) || url[j] is '_' | '-' | '.') { i += 1; j += 1; continue }
+        } else if !end && p[i] == url[j] { i += 1; j += 1; continue }
+        if star == std.u64.MAX || mark >= url.len() { return false }
+        mark += 1
+        i = star + 1
+        j = mark
+    }
+}
+
+priv fn pattern_fits(pattern: str, url: str) -> bool {
+    if pattern.starts_with("||") {
+        let (from, to) = host_place(url)
+        for i in from..to { if (i == from || url.byte(i - 1) == '.') && fits_from(pattern[2..], url, i) { return true } }
+        return false
+    }
+    if pattern.starts_with("|") { return fits_from(pattern[1..], url, 0) }
+    for i in 0..url.len() { if fits_from(pattern, url, i) { return true } }
+    false
+}
+
+priv fn Blocking.rule_fits(b: Blocking, n: u32, allow: bool, a: BlockAsk) -> bool {
+    let r: view BlockRule = b.rules[n]
+    r.allow == allow && r.kinds & a.kind != 0 && (r.party == 0 || r.party == a.party) && for_site(r.sites, a.site) && pattern_fits(r.pattern, a.url)
+}
+
+/// Whether one of the rules that block, or of those that allow, fits.
+priv fn Blocking.any_fits(b: Blocking, allow: bool, a: BlockAsk) -> bool {
+    for n in b.wordless { if b.rule_fits(n, allow, a) { return true } }
+    let i: u64 = 0
+    while i < a.url.len() {
+        if !in_word(a.url.byte(i)) { i += 1; continue }
+        let from = i
+        while i < a.url.len() && in_word(a.url.byte(i)) { i += 1 }
+        if b.words.get_view(own(a.url[from..i])) is .Some(list) { for n in list { if b.rule_fits(n, allow, a) { return true } } }
+    }
+    false
+}
+
+/// Whether adverts are blocked on the page at `page`.
+pub fn Blocking.counts_for(b: Blocking, page: str) -> bool {
+    if !b.on || b.list.is_empty() { return false }
+    let host = host_in(page)
+    !host.is_empty() && !b.except.any({ site => is_under(host, site) })
+}
+
+/// Whether the page at `page`, the one in the window, doesn't get what `req` asks for.
+pub fn Blocking.refuses(mut b: Blocking, req: Request, page: str) -> bool {
+    if req.dest is .Document || !(req.url.starts_with("http") || req.url.starts_with("ws")) || !b.counts_for(page) { return false }
+    let (host, site) = (host_in(req.url), host_in(page))
+    let third = site_of(host) != site_of(site)
+    b.read_rules()
+    let ask = BlockAsk { url: lower(req.url), host, site, kind: kind_of(req.dest), party: if third { 1u32 } else { 2u32 } }
+    // A site whose own name is on the list still works when somebody goes there.
+    if !(third && b.names("hosts", ask.host)) && !b.any_fits(false, ask) { return false }
+    !b.any_fits(true, ask)
+}
+
+/// The styles that hide what is left of adverts on pages of `host`.
+pub fn Blocking.styles(b: Blocking, host: str) -> str {
+    let (shown, out): (Set<str>, Vec<str>) = (Set.new(), [])
+    let (from, to) = part_of(b.list, "sites")
+    for line in b.list[from..to].lines() {
+        let tab = line.find("\t") ?? continue
+        let shows = line.starts_with("@")
+        if !for_site(line[if shows { 1u64 } else { 0u64 }..tab].replace(",", "|"), host) { continue }
+        if shows { let _ = shown.insert(own(line[tab + 1..])) } else { out.push(own(line[tab + 1..])) }
+    }
+    let (from, to) = part_of(b.list, "hide")
+    if !b.names("plain", host) { for line in b.list[from..to].lines() { out.push(own(line)) } }
+    out.retain { s => !shown.contains(s) }
+    if out.is_empty() { return "" }
+    // One rule for each: a selector that can't be read then spoils no other.
+    "${std.text.join(out, "{display:none!important}\n")}{display:none!important}"
+}

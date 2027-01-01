@@ -58,7 +58,7 @@ priv fn spent(spec: Speculation) -> (u64, u64, u64) {
 }
 
 priv fn speculate(mut h: Host, move req: net.Request, declared: bool = false) {
-    if req.url.starts_with("blob:") { return }
+    if req.url.starts_with("blob:") || is_advert(mut h, req) { return }
     let (files, pictures, links) = spent(h.view.spec)
     if declared { if links >= LINK_LIMIT { return } }
     else if req.dest is .Image { if pictures >= PICTURE_LIMIT { return } }

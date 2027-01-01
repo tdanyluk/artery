@@ -288,6 +288,7 @@ priv fn serve_assignment(q: Crew, out: std.sync.Sink<Vec<u8>>, mut line: Line, m
     }
     let live = boot.waker.is_some()
     let io = net.Handle.make(move tx, move events, move boot)
+    first_blocking(mut io, config)
     let mode = std.sys.Env.var("BLOOD_JS_JIT") ?? ""
     let strips = q.draws.sink()
     defer strips.release()
