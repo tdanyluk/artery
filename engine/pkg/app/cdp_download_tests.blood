@@ -6,6 +6,7 @@ test "download name handles quoted semicolons and prefers UTF-8 over fallback" {
     assert disposition_name("attachment; filename*=utf-8''%ff; filename=abc") == "abc"
     assert safe_name("../hi\\there") == ".._hi_there"
     assert safe_name("..") == "download"
+    assert safe_name("bill\u{202E}fdp.exe") == "bill_fdp.exe" && safe_name("a.txt:b.exe") == "a.txt_b.exe" && safe_name("a.exe. .") == "a.exe"
 }
 
 test "download save never overwrites a file of the same name" {

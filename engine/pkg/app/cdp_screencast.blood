@@ -9,6 +9,10 @@ priv struct Cast {
     /// The scrollbars of boxes too.
     bars: bool = false
     stays: bool = false
+    /// Through memory the client sees too: shared.blood.
+    shared: bool = false
+    /// There was no memory for that, and the client knows.
+    lost: bool = false
     quality: u32
     /// Pictures are scaled down to fit, 0 for any size.
     width: f64 = 0.0
@@ -39,7 +43,7 @@ priv fn cast_command(mut c: Cdp, session: u32, method: str, v: std.json.Value) -
             c.casts.retain { x => x.session != session }
             if c.casts.len() >= 16 { fail cdp_fail("Too many screencasts") }
             c.casts.push(Cast {
-                session, jpeg: format == "jpeg", parts: j_bool(v, "parts", false), bars: j_bool(v, "bars", false), stays: j_bool(v, "stay", false), quality: std.f64.clamp(j_num(v, "quality", 80.0), 1.0, 100.0).to_u32()
+                session, jpeg: format == "jpeg", parts: j_bool(v, "parts", false), bars: j_bool(v, "bars", false), stays: j_bool(v, "stay", false), shared: j_bool(v, "shared", false), quality: std.f64.clamp(j_num(v, "quality", 80.0), 1.0, 100.0).to_u32()
                 width: j_num(v, "maxWidth", 0.0), height: j_num(v, "maxHeight", 0.0)
                 every: std.f64.max(1.0, j_num(v, "everyNthFrame", 1.0)).to_u64(), most: std.f64.clamp(j_num(v, "maxFramesInFlight", 2.0), 1.0, 60.0).to_u64()
             })
@@ -59,7 +63,7 @@ priv fn page_marks(mut p: web.Page) -> u64 {
 }
 
 /// Take the pictures that are due. Returns when to look again, `std.u64.MAX` when nobody watches.
-priv fn cast_tick(mut c: Cdp, mut p: web.Page) -> u64 needs { std.tasks.Tasks } {
+priv fn cast_tick(mut c: Cdp, mut p: web.Page) -> u64 needs { Shared, std.tasks.Tasks } {
     if c.casts.is_empty() { return std.u64.MAX }
     let now = std.perf.now_ns()
     if !c.frames[0].seen.commit { return now + CAST_GAP }
@@ -67,13 +71,14 @@ priv fn cast_tick(mut c: Cdp, mut p: web.Page) -> u64 needs { std.tasks.Tasks } 
     for i in 0..c.casts.len() {
         let x: view Cast = c.casts[i]
         if x.waiting >= x.most || now < x.at + CAST_GAP { continue }
+        if x.lost || x.shared && !c.shelf.has_room(2) { continue }
         if x.sent > 0 && x.marks == marks && now < x.at + CAST_LOOK { continue }
         cast_one(mut c, mut p, i, marks)
     }
     now + CAST_GAP
 }
 
-priv fn cast_one(mut c: Cdp, mut p: web.Page, i: u64, marks: u64) needs { std.tasks.Tasks } {
+priv fn cast_one(mut c: Cdp, mut p: web.Page, i: u64, marks: u64) needs { Shared, std.tasks.Tasks } {
     // A turn may have changed the DOM without reading geometry. The
     // renderer consumes an existing layout; don't paint the last one and
     // then mark the new version as seen.
@@ -90,14 +95,15 @@ priv fn cast_one(mut c: Cdp, mut p: web.Page, i: u64, marks: u64) needs { std.ta
     let parts = c.casts[i].parts && c.casts[i].every == 1
     p.host.o.bars = c.casts[i].bars
     let shot = try { if parts { cast_parts(mut p, clip, c.casts[i].sent == 0)? } else { screenshot(mut p, clip, false)? } }
-    let video = if shot is .Ok(m) { video_part(mut p, clip, m) } else { "" }
+    let video = if shot is .Ok(m) { video_part(mut p, clip, m) } else { VideoPart {} }
     p.host.o.video = .None
     p.host.o.scale = was
     c.casts[i].at = std.perf.now_ns()
     c.casts[i].marks = marks
     let pic = match move shot { .Ok(m) => move m, .Err(_) => return }
     let still = still_list(p)
-    let hash = std.bytes.load_u64_le(std.hash.blake3("$video$still"), 0)
+    let hash = std.bytes.load_u64_le(std.hash.blake3("${video.place}$still"), 0)
+    if video.open is .Some(open) { hash ^= std.bytes.load_u64_le(std.hash.blake3(open.px), 8) }
     let extra = ""
     if parts {
         let same = c.casts[i].sent > 0 && hash == c.casts[i].hash
@@ -108,16 +114,29 @@ priv fn cast_one(mut c: Cdp, mut p: web.Page, i: u64, marks: u64) needs { std.ta
         hash ^= std.bytes.load_u64_le(std.hash.blake3(pic.px), 0)
         if c.casts[i].sent > 0 && hash == c.casts[i].hash { return }
     }
-    let raster.Bitmap { w, h, px } = move pic
     c.casts[i].hash = hash
     c.casts[i].seen += 1
     if (c.casts[i].seen - 1) % c.casts[i].every != 0 { return }
-    let img = image.Image { w, h, pixels: move px }
-    let bytes = try { if c.casts[i].jpeg { image.jpeg_encode(img, c.casts[i].quality)? } else { image.png_encode(img)? } } catch { _ => { p.host.paint_cache.again = paint.Again {}; return } }
+    let session = c.casts[i].session
+    let VideoPart { place, open } = move video
+    let (data, over) = if c.casts[i].shared { c.shelf.lend_both(pic, open) } else { cast_text(c.casts[i], move pic, move open) } ?? {
+        p.host.paint_cache.again = paint.Again {}
+        c.casts[i].lost = c.casts[i].shared
+        if c.casts[i].lost { c.emit_to(session, "Page.screencastFailed", "{}") }
+        return
+    }
     c.casts[i].sent += 1
     c.casts[i].waiting += 1
-    let session = c.casts[i].session
     let at = p.host.io.now_ms() / 1000.0
-    let meta = "{\"offsetTop\":0,\"pageScaleFactor\":1,\"deviceWidth\":${num(size.w.to_f64())},\"deviceHeight\":${num(size.h.to_f64())},\"scrollOffsetX\":${num(clip.x.to_f64())},\"scrollOffsetY\":${num(clip.y.to_f64())},\"timestamp\":${num(at)},\"still\":[$still]$video$extra}"
-    c.emit_to(session, "Page.screencastFrame", "{\"data\":\"${std.enc.base64_str(bytes, .Standard)}\",\"metadata\":$meta,\"sessionId\":${c.casts[i].sent}}")
+    let video = if place.is_empty() { "" } else { "$place,\"open\":$over" }
+    let meta = "{\"offsetTop\":0,\"pageScaleFactor\":1,\"deviceWidth\":${num(size.w.to_f64())},\"deviceHeight\":${num(size.h.to_f64())},\"scrollOffsetX\":${num(clip.x.to_f64())},\"scrollOffsetY\":${num(clip.y.to_f64())},\"timestamp\":${num(at)},\"still\":$still$video$extra}"
+    c.emit_to(session, "Page.screencastFrame", "{$data,\"metadata\":$meta,\"sessionId\":${c.casts[i].sent}}")
+}
+
+/// The picture and what lies over its videos, as the texts of an event.
+priv fn cast_text(x: Cast, move pic: raster.Bitmap, move open: Option<raster.Bitmap>) -> Option<(str, str)> {
+    let raster.Bitmap { w, h, px } = move pic
+    let img = image.Image { w, h, pixels: move px }
+    let bytes = try { if x.jpeg { image.jpeg_encode(img, x.quality)? } else { image.png_encode(img)? } } catch { _ => return .None }
+    .Some(("\"data\":\"${std.enc.base64_str(bytes, .Standard)}\"", open_text(move open)))
 }

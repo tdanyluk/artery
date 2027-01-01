@@ -17,7 +17,7 @@ const LOAD_H: f32 = 48.0
 pub struct Load { guid: str, name: str, total: f64 = 0.0, got: f64 = 0.0, state: str = "inProgress", path: str = "" }
 
 /// What the window has to do with files, since only it may.
-pub struct FileWork { folder: str = "", show: str = "", mark: str = "", choose: Option<Choice> = .None, pdf: Option<Printed> = .None }
+pub struct FileWork { folder: str = "", show: str = "", mark: Vec<str> = [], choose: Option<Choice> = .None, pdf: Option<Printed> = .None }
 pub struct Choice { session: str, node: i64, many: bool }
 
 /// Tell the engine where files go. Without a folder there are no downloads.
@@ -40,7 +40,7 @@ pub fn App.load_moves(mut a: App, p: std.json.Value) {
     a.loads[i].got = field_num(p, "receivedBytes")
     a.loads[i].state = field_str(p, "state")
     a.loads[i].path = field_str(p, "filePath")
-    if a.loads[i].state == "completed" { a.files.mark = a.loads[i].path.clone() }
+    if a.loads[i].state == "completed" { a.files.mark.push(a.loads[i].path.clone()) }
     a.turned += 1
 }
 

@@ -1,0 +1,50 @@
+/// Ours: a code for what lies where on the page, for a client that puts pictures of it together that were made at
+/// different times. Two pictures fit at a row of the page if the code there is the same.
+namespace paint
+
+/// Each code is for so many points of the page's height.
+pub const ROW: f32 = 64.0
+priv const MOST_ROWS: u64 = 4_000
+
+/// From the top of the page down. 0 where no box begins. What stays in place on the screen and what is in boxes that
+/// scroll on their own doesn't count: it moves without the page changing.
+pub fn row_codes(t: layout.Tree, st: css.Styles) -> Vec<u32> {
+    let out: Vec<u32> = []
+    // Where each box lies, and whether it counts.
+    let places: Vec<(f32, f32, bool)> = Vec.filled(t.boxes.len(), (0.0, 0.0, false))
+    let loose: Vec<bool> = Vec.filled(t.boxes.len(), false)
+    for pin in t.pins { if pin.box < loose.len() { loose[pin.box] = true } }
+    for i in 0..t.boxes.len() {
+        let b: view layout.LBox = t.boxes[i]
+        let from = b.origin.to_u64()
+        let (x, y, counts) = if b.origin == layout.NONE { (0.0f32, 0.0f32, true) } else if from < i { places[from] } else { place_of(t, b.origin) }
+        places[i] = (x + b.x, y + b.y, counts && !loose[i] && (i == 0 || !scrolls(b)))
+        if i == 0 || !counts || loose[i] || b.kind is .Inline | .Break | .WordBreak { continue }
+        let at = (y + b.y) / ROW
+        if !(at >= 0.0 && at < MOST_ROWS.to_f32()) { continue }
+        let row = at.to_u64()
+        while out.len() <= row { out.push(0) }
+        out[row] = stir_box(out[row], x + b.x, y + b.y, b.w, if b.first == layout.NONE { b.h } else { 0.0 })
+        if b.style < st.pool.len() { out[row] = mix_color(mix_color(out[row], st.pool[b.style].background), st.texts[st.pool[b.style].text].color) }
+    }
+    out
+}
+
+/// For the rare box that comes before the one it is placed in.
+priv fn place_of(t: layout.Tree, b: u32) -> (f32, f32, bool) { let r = t.page_rect(b); (r.x, r.y, true) }
+
+priv fn scrolls(b: layout.LBox) -> bool { b.scroll_x != 0.0 || b.scroll_y != 0.0 }
+
+priv fn stir_box(code: u32, x: f32, y: f32, w: f32, h: f32) -> u32 {
+    let n = code
+    for v in [x, y, w, h] { n = stir(n, (v * 2.0).round().to_i64()) }
+    n
+}
+
+priv fn mix_color(code: u32, c: base.Color) -> u32 { stir(code, c.r.to_i64() << 24 | c.g.to_i64() << 16 | c.b.to_i64() << 8 | c.a.to_i64()) }
+
+/// Never 0: that means there is nothing.
+priv fn stir(code: u32, v: i64) -> u32 {
+    let bits = (v & 0xFFFF_FFFFi64).to_u64()
+    std.num.max(((code.to_u64() ^ bits) * 16_777_619u64 & 0xFFFF_FFFFu64).to_u32(), 1u32)
+}

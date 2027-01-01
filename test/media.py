@@ -20,6 +20,9 @@ PLAYER = """<!doctype html><title>Player</title><style>body{margin:0;background:
 <video id=v width=480 height=270 src="/clip.mp4" muted loop autoplay></video>
 <div style="left:0;background:rgb(0,200,0)" onclick="document.title='Bar'"></div><div style="left:160px;background:rgba(255,0,0,.5)"></div>
 <script>v.onplaying=()=>{top.document.title='Playing'}</script>"""
+# Videos between rows of pixels, on white: nothing black may show around them while the page scrolls.
+EDGES = """<!doctype html><title>Edges</title><style>body{margin:0;height:6000px;background:#fff}video{position:absolute;left:40.3px;width:480.4px;height:270.3px;object-fit:fill}</style>
+<video style="top:130.3px" src="/clip.mp4" muted loop autoplay onplaying="document.title='Playing'"></video><video style="top:460.7px" src="/clip.mp4" muted loop autoplay></video>"""
 FRAME = "<!doctype html><title>Frame</title><body style='margin:0'><iframe src=/player style='position:absolute;left:100px;top:60px;width:480px;height:270px;border:0'></iframe>"
 
 class H(BaseHTTPRequestHandler):
@@ -27,8 +30,8 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/clip.mp4": return self.clip()
         if self.path.startswith("/say?"): LOG.append(unquote(self.path[5:]))
-        kind, body = ("application/json", json.dumps(LOG)) if self.path == "/log" else ("text/html", {"/": PAGE, "/player": PLAYER, "/frame": FRAME}.get(self.path, ""))
-        self.answer(200, kind, body.encode(), [("Set-Cookie", "key=secret; HttpOnly; SameSite=Lax; Path=/")] if self.path in ("/", "/player", "/frame") else [])
+        kind, body = ("application/json", json.dumps(LOG)) if self.path == "/log" else ("text/html", {"/": PAGE, "/player": PLAYER, "/edges": EDGES, "/frame": FRAME}.get(self.path, ""))
+        self.answer(200, kind, body.encode(), [("Set-Cookie", "key=secret; HttpOnly; SameSite=Lax; Path=/")] if self.path in ("/", "/player", "/edges", "/frame") else [])
     def clip(self):
         if "key=secret" not in self.headers.get("Cookie", ""): LOG.append("clip without its cookie"); return self.answer(403, "text/plain", b"")
         asked = self.headers.get("Range")

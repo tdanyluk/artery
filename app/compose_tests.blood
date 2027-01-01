@@ -39,7 +39,7 @@ test "the engine's list of still parts" {
 test "the small picture fills in where nothing else is" {
     let a = long_page()
     a.keep(piece(0.0, -1))
-    let _ = a.take_strips(Decoded { turn: a.p.scroll.turn, strip: SMALL, at_ms: 5_000, pics: [image.Image { w: 5, h: 500, pixels: Vec.filled(10_000, 3u8) }] })
+    let _ = a.take_strips(Cut { session: "S1", shot: lent(), there: true, turn: a.p.scroll.turn, strip: SMALL, at_ms: 5_000, pics: [image.Image { w: 5, h: 500, pixels: Vec.filled(10_000, 3u8) }] })
     a.p.scroll.shown = 50.0
     a.compose(10, 100)
     assert a.canvas[49 * 40] == 7u8 && a.canvas[50 * 40] == 3u8 && a.canvas[99 * 40 + 36] == 3u8

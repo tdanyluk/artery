@@ -55,6 +55,7 @@ pub fn Io.dispatch(mut io: Io, g: u32)
                 if io.conns[c].job == NONE && !io.conns[c].drain { pick = ci; break }
             }
         }
+        if pick != NONE && io.conns[pick.to_u64()].home && !io.home_job(j) { continue }
         if pick != NONE {
             io.groups[gi].waiting.remove(best) ?? 0
             io.jobs[j.to_u64()].conn = pick

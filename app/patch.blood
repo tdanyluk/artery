@@ -92,17 +92,8 @@ pub fn App.whole_frame(mut a: App, move pic: image.Image) -> Option<image.Image>
 }
 
 /// Ask for a whole picture, once.
-fn App.begin_again(mut a: App) {
+pub fn App.begin_again(mut a: App) {
     if a.p.frame_lost { return }
     a.p.frame_lost = true
     a.start_pictures()
-}
-
-/// The picture on screen as a hidden tab keeps it.
-pub fn App.pack(mut a: App) {
-    let n = a.p.scroll.pieces.len()
-    if n == 0 || a.p.scroll.pieces[n - 1].strip >= 0 { return }
-    let bytes = image.jpeg_encode(a.p.scroll.pieces[n - 1].pic, 90) catch { _ => return }
-    a.p.packed = std.enc.base64_str(bytes, .Standard)
-    a.p.packed_y = a.p.scroll.pieces[n - 1].y
 }

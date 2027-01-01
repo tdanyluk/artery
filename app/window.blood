@@ -13,7 +13,7 @@ pub enum Msg {
     BoxMenu { field: Typing, x: f32, y: f32 }
     HomeFromPage
     EditHome { change: ui.FieldChange }
-    AsChrome { on: bool }
+    Identity { who: Who }
     KeepTabs { on: bool }
     Encrypt { aws: bool }
     Allow { kind: Kind, on: bool }
@@ -216,7 +216,7 @@ fn App.on_choice(mut a: App, move msg: Msg) {
         .BoxMenu { field, x, y } => a.box_menu(field, x, y)
         .HomeFromPage => a.home_from_page()
         .EditHome { change } => { let _ = a.home.apply_change(change) }
-        .AsChrome { on } => a.changes.push(.AsChrome { on })
+        .Identity { who } => a.changes.push(.Identity { who })
         .KeepTabs { on } => a.changes.push(.KeepTabs { on })
         .Private => a.want_private = true
         .ClearCookies => a.clear_asks = true
@@ -246,5 +246,5 @@ pub fn App.looks(a: App) -> str {
     let page = "${a.p.loading}|${a.p.status}|${a.p.url}|${a.p.title}|${a.p.history_at}/${a.p.history_len}|${a.front}/${a.tabs.len()}|${a.p.trouble.is_some()}|${a.p.asks}${a.p.ask.is_some()}${a.p.answer.rev}:${a.p.answer.selection.anchor}:${a.p.answer.selection.caret}"
     let typed = "${a.address.rev}:${a.address.selection.anchor}:${a.address.selection.caret}|${a.name.rev}:${a.name.selection.anchor}:${a.name.selection.caret}|${a.home.rev}:${a.home.selection.anchor}:${a.home.selection.caret}"
     let open = "${a.loads_open}${a.clear_asks}${a.panel}${a.tasks.open}${a.favorites}${a.menu.is_some()}${a.renaming.is_some()}${a.find.open}${a.find.missing}${a.find.text.rev}:${a.find.text.selection.anchor}:${a.find.text.selection.caret}|${a.turned}|${a.bar_looks()}"
-    "$page|$typed|$open|${s.home}|${s.marks.len()}|${s.aws}${s.as_chrome}${s.photos}${s.audio}${s.video}${s.scripts}"
+    "$page|$typed|$open|${s.home}|${s.marks.len()}|${s.aws}${s.who.text()}${s.photos}${s.audio}${s.video}${s.scripts}"
 }

@@ -37,6 +37,41 @@ static void web_close(Source *s) {
 
 static int should_stop(void *quit) { return *(const volatile int *)quit; }
 
+// Whether a cookie, a line of `media.blood`, may go to `url`. FFmpeg itself doesn't know `secure`, and it takes
+// "other-example.com" for a part of "example.com".
+static int cookie_fits(const char *line, size_t n, const char *url) {
+    char text[4096], *domain;
+    const char *host = strstr(url, "://");
+    if (!host) return 0;
+    host += 3;
+    size_t end = strcspn(host, "/?#");
+    for (size_t i = 0; i < end; i++) if (host[i] == '@') { host += i + 1; end -= i + 1; i = (size_t)-1; }
+    size_t h = strcspn(host, ":/?#"), d;
+    if (n >= sizeof text) return 0;
+    memcpy(text, line, n); text[n] = 0;
+    if (!(domain = strstr(text, "; domain="))) return 0;
+    if (strstr(text, "; secure") && !starts(url, "https://")) return 0;
+    domain += 9;
+    int below = *domain == '.';     // Without the dot it's for that host only
+    d = strlen(domain += below);
+    if (h < d || !starts(host + h - d, domain)) return 0;
+    return h == d || (below && host[h - d - 1] == '.');
+}
+
+static void set_cookies(AVDictionary **o, const char *all, const char *url) {
+    size_t room = strlen(all) + 2, used = 0;
+    char *fit = malloc(room);
+    for (size_t n; fit && *all; all += n + (all[n] != 0)) {
+        n = strcspn(all, "\n");
+        if (!cookie_fits(all, n, url)) continue;
+        memcpy(fit + used, all, n);
+        fit[used + n] = '\n';
+        used += n + 1;
+    }
+    if (used) { fit[used - 1] = 0; ff.av_dict_set(o, "cookies", fit, 0); }
+    free(fit);
+}
+
 int source_open(Source **out, const char *url, AVDictionary **options, const Asker *who) {
     AVIOInterruptCB stop = { should_stop, (void *)who->quit };
     AVDictionary *none = NULL, **o = options ? options : &none;
@@ -44,12 +79,13 @@ int source_open(Source **out, const char *url, AVDictionary **options, const Ask
     if (!w) return AVERROR(ENOMEM);
     ff.av_dict_set(o, "user_agent", *who->agent ? who->agent : "Mozilla/5.0 Artery", 0);
     if (*who->referer) ff.av_dict_set(o, "referer", who->referer, 0);
-    if (*who->cookies) ff.av_dict_set(o, "cookies", who->cookies, 0);
+    set_cookies(o, who->cookies, url);
     ff.av_dict_set(o, "rw_timeout", "20000000", 0);
     ff.av_dict_set(o, "reconnect", "1", 0);
 #ifndef MEDIA_LOCAL_FILES
-    // Also after a redirect.
-    ff.av_dict_set(o, "protocol_whitelist", "http,https,tls,tcp,httpproxy", 0);
+    // Also after a redirect. One from a safe address to an unsafe one would show the cookies to everybody on the way.
+    int safe = starts(url, "https://") && *who->cookies;
+    ff.av_dict_set(o, "protocol_whitelist", safe ? "https,tls,tcp,httpproxy" : "http,https,tls,tcp,httpproxy", 0);
 #endif
     int e = ff.avio_open2(&w->io, url, AVIO_FLAG_READ, &stop, o);
     ff.av_dict_free(&none);

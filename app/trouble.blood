@@ -43,7 +43,9 @@ pub fn App.page_crashed(mut a: App) {
 }
 
 pub fn App.try_again(mut a: App) {
+    let blind = if a.p.trouble is .Some(t) { t.code == "ERR_SHARED_MEMORY" } else { false }
     a.p.trouble = .None
+    if blind { a.misses = 0; a.start_pictures(); return }
     if a.stopped { a.stopped = false; a.start_engine = true; a.ends_ms.clear(); a.p.status = "Starting the engine..."; return }
     if a.p.gone { a.renew(); a.want_page(); return }
     let url = a.p.url.clone()
@@ -55,8 +57,8 @@ fn App.renew(mut a: App) {
     a.end_media_of_page()
     let url = a.p.url.clone()
     let title = a.p.title.clone()
-    let packed = std.mem.replace(mut a.p.packed, "")
-    a.p = Tab { url: url.clone(), title, first_url: url, packed, packed_y: a.p.packed_y, zoom: a.p.zoom, status: a.p.status.clone() }
+    let last = std.mem.replace(mut a.p.last, [])
+    a.p = Tab { url: url.clone(), title, first_url: url, last: move last, last_y: a.p.last_y, hidden_ms: a.p.hidden_ms, zoom: a.p.zoom, status: a.p.status.clone() }
     a.new_page()
 }
 

@@ -1,5 +1,5 @@
 """Local test site. Pages report what happened to them, and /log returns the reports."""
-import json, sys, time
+import json, random, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LOG = []
@@ -45,9 +45,28 @@ def bands():
 
 # A list and a wide box that scroll by themselves, one that hides its bar, and a sticky line. The title says how far each is.
 FIND = """<!DOCTYPE html><title>at 0</title><body style="margin:20px;font:16px sans-serif"><div style="height:1500px">Some words to look through.</div>
-<p>First <b>needle</b> here</p><div style="height:1200px"></div><p>Another needle there</p><div style="height:900px"></div><script>
+<p>First <b>needle</b> here</p><button style="position:fixed;left:40px;top:200px;width:300px;height:60px" onclick="window.hit=1">Click me</button><div style="height:1200px"></div><p>Another needle there</p><div style="height:900px"></div><script>
 setInterval(() => { const s = getSelection(), n = String(s) == 'needle' ? (s.anchorNode.parentNode.localName == 'b' ? 1 : 2) : 0
-  document.title = 'at ' + Math.round(scrollY) + ' ' + (n ? 'needle ' + n : 'none') + ' wide ' + innerWidth }, 100)</script>"""
+  document.title = 'at ' + Math.round(scrollY) + ' ' + (n ? 'needle ' + n : 'none') + ' wide ' + innerWidth + (window.hit ? ' clicked' : '') }, 100)</script>"""
+KEEPS = "<!doctype html><title>?</title><script>document.title = localStorage.seen ? 'Seen before' : 'New here'; localStorage.seen = 1</script>"
+
+# What makes scrolling hard, all at once: a header that hides on the way down, text pushed down by pictures that come late,
+# scripts that keep the page busy, and comments that never end.
+def hard():
+    # No two stories look alike, or the film test takes one for the next.
+    some, words = random.Random(1), "river stone window garden letter market winter silver bridge morning paper island yellow travel quiet engine forest story".split()
+    def story(n): return f"<article><h3>Story {n}</h3><div class=late style='--c:{some.randrange(360)}'></div><p>{' '.join(some.choices(words, k=70))}</p></article>"
+    rows = "".join(map(story, range(80)))
+    return f"""<!doctype html><title>Hard</title><style>body{{margin:0;font:16px sans-serif;background:#fff}}article{{margin:0 260px 24px}}
+header{{position:fixed;top:0;left:0;right:0;height:56px;background:#246;color:#fff;transition:transform .2s;z-index:2}}header.off{{transform:translateY(-100%)}}
+#see{{position:fixed;inset:0;pointer-events:none;opacity:0;background:#000}}.late.in{{height:120px;background:repeating-linear-gradient(calc(var(--c,40)*1deg),hsl(var(--c,40) 80% 70%) 0 30px,#fc8 30px 55px)}}</style>
+<header id=bar>Artery</header><div id=see></div><main id=all>{rows}</main><script>
+let last = 0, n = 0; const W = {json.dumps(words)}, said = n => [...Array(40).keys()].map(i => W[(n * 7 + i * i * (n + 3)) % W.length]).join(' '); const late = [...document.querySelectorAll('.late')];
+addEventListener('scroll', () => {{ bar.className = scrollY > last ? 'off' : ''; last = scrollY;
+  if (scrollY + innerHeight > document.documentElement.scrollHeight - 1500) for (let i = 0; i < 20; i++) {{ const p = document.createElement('article'); p.innerHTML = '<h3>Comment ' + ++n + '</h3><p>' + said(n) + '</p>'; all.append(p) }} }});
+setInterval(() => {{ const x = late.shift(); if (x) x.className = 'late in' }}, 150);
+setInterval(() => {{ const end = performance.now() + 60; while (performance.now() < end); }}, 180);</script>"""
+
 BOXES = """<!doctype html><title>0 0 0</title><style>body{margin:0;font:16px sans-serif;background:#fff}
 .box{position:absolute;left:40px;overflow:auto;border:1px solid #aaa}#a{top:20px;width:400px;height:200px}
 #b{top:250px;width:400px;height:80px}#b div{width:1600px;height:40px;background:linear-gradient(90deg,#fc8,#8cf)}
@@ -86,6 +105,8 @@ class H(BaseHTTPRequestHandler):
         elif self.path in ("/bar?light", "/bar?dark"): body = bar(self.path.endswith("dark"))
         elif self.path == "/boxes": body = BOXES
         elif self.path == "/find": body = FIND
+        elif self.path == "/keeps": body = KEEPS
+        elif self.path == "/hard": body = hard()
         elif self.path == "/empty": body = "<!doctype html><title>Nothing</title><script>onclick = () => document.title = 'Heard it'</script>"
         elif self.path == "/asks": body = ASKS
         elif self.path == "/files": body = FILES

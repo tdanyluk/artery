@@ -53,11 +53,17 @@ priv fn suggested_name(head: net.Head, url: str, hint: str) -> str {
     safe_name(percent_decoded(path[at..]))
 }
 
-/// A server must not choose the directory.
+/// A server must not choose the directory. Marks that turn the direction of writing would show "exe.pdf" for a name that
+/// ends in "fdp.exe"; Windows takes what follows a colon for a hidden part of the file, and drops dots at the end.
 priv fn safe_name(s: str) -> str {
     let out = ""
-    for c in s.chars() { if out.len() >= 220 { break }; if c < 32 || c == '/' || c == '\\' || c == 127 { out.push("_") } else { out.push_scalar(c) } }
+    for c in s.chars() {
+        if out.len() >= 220 { break }
+        let turns = c == 0x061C || c == 0x200E || c == 0x200F || c >= 0x202A && c <= 0x202E || c >= 0x2066 && c <= 0x2069
+        if c < 32 || c == 127 || turns || c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|' { out.push("_") } else { out.push_scalar(c) }
+    }
     let t = out.trim()
+    while t.ends_with(".") || t.ends_with(" ") { t = t[..t.len() - 1].clone() }
     if t is "" | "." | ".." { "download" } else { t }
 }
 

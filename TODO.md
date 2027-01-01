@@ -1,88 +1,99 @@
 # To do
 
+Rewritten on 2027-01-01 around the design in `docs/design.md` (asked that day). **Three goals: correct, responsive, secure.** The engine stays close to the original Blood Browser where possible; working normally matters more.
+
+Rules for this work, from the user:
+- Like Chrome where in doubt. No strange workarounds, no second path beside shared memory.
+- Scrolling is always fast and correct, on all pages, also while loading and while scripts run. An empty spot is better than waiting.
+- No batch leaves the browser worse than `saved/2027-01-01-before-big-changes`.
+- Early versions get a quick check only. All tests, films, times and Linux come after batch 3; then the installer, `main`, GitHub, and the branch is deleted. Nothing is pushed before.
+- Time limits on tasks. One engine build or engine check at a time. Helpers work on separate files.
+
+## The plan
+
+- [ ] **Batch 1: one owner, safe files.** Window only.
+  - [ ] One Artery program for each profile: a second start opens a tab in the first. Private windows stay separate. Chrome has one program too; Chrome would open a second window, which comes later.
+  - [ ] All files of the profile are written beside the old one and then swapped in.
+  - [ ] Cookies and what pages store are saved when the window closes.
+  - [ ] "Open it again" closes the crashed page first; a strip that belongs to another tab is dropped.
+  - [ ] Tests: `test/one_profile.ps1` (two logins survive), closing 3 s after a login.
+- [ ] **Batch 2: smooth layers.** Window only.
+  - [ ] First a try of an hour: can the `ui` package move many pictures at 60 a second, also above the edge? If not, only the rows that changed are put together anew.
+  - [ ] Every piece of a page is uploaded once and then only moved (`app/layers.blood`); one function turns points into pixels everywhere.
+  - [ ] A thread for files; the loop waits for what comes first instead of 4 ms each.
+  - [ ] Tabs sleep when memory is short, like in Chrome.
+- [ ] **Batch 3: engine build A.**
+  - [ ] Drawing thread: scrolling stays sharp while scripts run. A test page with a busy script, a hiding header, shifting text and endless comments.
+  - [ ] Video as a see-through hole in the page, the video under it.
+  - [ ] Real cache files on disk (the engine's own cache switched on), at most 512 MB, nothing from private windows. The size is our own choice.
+  - [ ] `Blood.getProfile`: asked every 2 s, also keeps IndexedDB.
+  - [ ] Downloads go to disk in pieces; now they fail above 64 MB.
+  - [ ] Picture memory: 64 blocks for each page process instead of 8.
+  - [ ] What waits for a build already: Linux with AWS-LC, chatgpt.com if its cause is found.
+  - [ ] Then all tests, films and times on Windows and Linux, installer, `main`, GitHub.
+- [ ] **Batch 4:** video pictures converted off the window's thread; FFmpeg in a process of its own with few rights.
+- [ ] **Batch 5: engine build B, one network process.** A page gets only its own site's cookies. Owns the cache and the downloads.
+- [ ] **Batch 6: engine build C, sandbox** for page processes.
+- [ ] Until batch 6 the README and the installer keep the warning not to sign in to anything important.
+- Later, in no order: frames in processes of their own; `<video>` by the engine itself; less layout for each change; updates (a plan for the user first); screen readers and typing Chinese and Japanese; several windows of one program.
+
+## Other open entries
+
 - [ ] **Now, important,** asked on 2026-12-31, side by side with the Linux version. Shared code, built and tested on one system only:
-  - [ ] **While scrolling, lines overlap in a strange way.** Must never happen.
-  - [ ] **YouTube works fully, it is our demo piece:** it gets stuck while loading; scrolling past an edge has to work fully; then everything else a visitor uses.
-  - [ ] Some pictures don't load when scrolling down (perhaps try again a few times).
-  - [ ] Enter doesn't start a search on chatgpt.com.
-  - [ ] A page's own right-click menu always comes before ours, on every site. A right-click on a YouTube video has to open YouTube's menu (loop, copy the address, ...).
-  - [ ] A switch for scripts, next to those for photos, audio and video.
-  - [ ] Copy and Paste in a right-click menu for all input boxes and for text of the page. Not in the title bar any more.
+  - [ ] **While scrolling, lines overlap in a strange way.** Must never happen. The same work as the urgent entry at the top.
+  - [ ] **YouTube works fully, it is our demo piece:** it gets stuck while loading; scrolling past an edge has to work fully; then everything else a visitor uses. Done on 2027-01-01: its cookie dialog scrolls by itself and the page behind it stays still.
+  - [ ] Some pictures don't load when scrolling down (perhaps try again a few times). The engine tries again since 2027-01-01 (`e753dcd`); still to be looked at on real pages.
+  - [ ] Enter doesn't start a search on chatgpt.com. The cause so far is in the entry on `modulepreload` below.
+  - [ ] A page's own right-click menu always comes before ours, on every site. A right-click on a YouTube video has to open YouTube's menu (loop, copy the address, ...). Ours is built and tested; still to be looked at on a real YouTube video.
+  - [x] A switch for scripts, next to those for photos, audio and video. Done on 2026-12-31. On the branch `linux-window`, not on `main` yet.
+  - [x] Copy and Paste in a right-click menu for all input boxes and for text of the page. Not in the title bar any more. Done on 2026-12-31. On the branch `linux-window`, not on `main` yet.
 - [ ] **New name: Artery**, asked on 2027-01-01, with the user's own icon, and an installer. In the settings, the docs, PDFs and so on: "Artery (powered by Blood Browser)".
-- [ ] The icon is the home button too, and the window's colours are less red-only: turquoise from the icon beside it. Asked on 2027-01-01. Chosen: design 3, quiet grey with turquoise for the star, the loading line and the switches.
-- [ ] Security audit of the browser, above all the code that connects the engine to AWS-LC. Asked on 2027-01-01; runs in the background, findings first, fixes after.
-- [ ] chatgpt.com: a script asked for with `modulepreload` that failed once stays failed (`loader_modules.blood`), so Enter sends nothing.
-- [ ] **Linux uses the same things as Windows where possible**, asked on 2027-01-01: AWS-LC for encryption, with the same choice in the settings, and FFmpeg for video and sound.
-- [ ] **Sign-in and private mode**, asked on 2026-12-31, after the current work (YouTube and Linux):
-  - [ ] 1. Remove the "Stay signed in" switch from the settings. Normal windows always keep cookies, so one stays signed in after a restart, like in other browsers. This also applies if the switch was saved as off.
-  - [ ] 2. A private mode, opened with an icon or link (toolbar or tab right-click menu) and Ctrl+Shift+N. It opens a separate, clearly marked window that starts without the saved cookies. When it closes, it leaves no cookies, open tabs or other traces on disk.
-  - [ ] 3. A "Clear cookies" button in the settings, which signs out everywhere. Ask before clearing.
-  - [ ] 4. On Linux, encrypt the saved cookie file, as on Windows.
-- [x] **Urgent:** the page's own buttons over a video (YouTube's player) can't be seen, also when they are see-through. Asked on 2026-12-31. Quick fix first: the engine paints a played video black and white and sends how much shows through (`paint/video.blood`, `cdp_video.blood`). Step 3 of the next item replaces it.
-- [ ] **telex.hu: half the memory of Edge**, a goal of its own, asked on 2026-12-31 ("take it seriously", "try to beat it 2x if possible").
-  - Measured after 30 s with the same window size (`.work/mem.mjs`): the page's own process 465 MB here, 298 MB in Edge; all processes 483 MB here without our window, 539 MB in Edge. Goal: about 150 MB for the page and 270 MB for all.
-  - Known: photos hardly matter (504 MB without them). Without scripts it's 164 MB, so styles, layout and the rest have to shrink too. A full cleanup frees only 6 MB: the data is in use. 161 MB of it belongs to scripts, of which about 24 MB objects and 28 MB long element addresses that a script of the site keeps.
-  - Found on 2026-12-31 with a map of who holds which block (`.work/prof/owners.py`), 550 MB: script cells 107 MB of which half free, script text 57 MB of which 10 in use (garbage was collected only when it was as large as everything together, code included), 38 MB syntax of large scripts kept for embedded pages that never came, styles 37 MB in half-empty lists, rules 36 MB, boxes 21 MB, embedded pages 45 to 70 MB (Edge keeps those in processes of their own).
-  - Next: measure again with the engine that has the fixes for these, then rules and boxes.
-  - Measured again on 2026-12-31, both the same way (`.work/trimtest.ps1`, `.work/edgemem.ps1`), all processes with their windows. Two numbers, not to be mixed up:
-    - Really in RAM: 568 MB here after 20 s, 200 MB once the page is at rest, 316 MB after scrolling again. Edge: 442 MB after 20 s, 534 MB after 48 s. So at rest less than half of Edge, as the window now gives back what nobody touches (`app/rest.blood`).
-    - Asked for: about 720 MB here, 594 to 679 MB in Edge. Here Edge still wins, and that is what counts when a PC runs short.
-    - With the engine of 20:55 about the same: 226 MB in RAM at rest, 331 MB after scrolling, 715 MB asked for. Packing the finished styles brought next to nothing.
-  - Next: 61 MB syntax trees of scripts, 39 MB style rules, 196 MB of the window, mostly the graphics driver.
-- [x] **Scrollbar for the whole page**, in the window only (`app/scrollbar.blood`), asked on 2026-12-31. No engine build.
-  - [x] Look, like Windows 11 and Chrome: laid over the right edge, takes no width. At rest a thin rounded handle, about 6 px wide, 3 px from the edge, no track, no arrows. Mouse within about 14 px of the edge: widens smoothly to about 10 px, with a faint track. Half see-through grey that shows on light and dark pages, stronger under the mouse, stronger again while dragging. Handle at least 32 px long. Fades out about 1 s after the last scroll or mouse move over the page, comes back with either. All sizes follow the screen's scale.
-  - [x] Dragging moves the page at once, with the rough picture until the sharp one comes, also when the mouse leaves the bar or the window. A click on the track moves one screen, holding repeats. Nothing on the bar reaches the page, everything beside it does. Hidden when the page fits and while a video is full screen. When the page grows while it loads, the handle doesn't jump during a drag. Each tab has its own state. Drawn again only when something on the bar changes.
-  - [x] Unit tests: size and place of the handle, dragging to both ends, very long pages, pages that don't scroll. Window test: drag to the middle and the end, click the track, and the page gets none of it. Pictures on a light and a dark page: at rest, under the mouse, dragging.
-- [x] A right-click on the icon opens a small menu with "Use current page as homepage" instead of doing it at once. The empty page gets a nicer look, and the homepage is shown by its name or short site name, never as a raw link. Asked on 2026-12-31. Window build only.
-- [x] **Scrollbars inside pages** (menus, chats, code blocks), with the next engine build, asked on 2026-12-31: the same look, painted by the engine, draggable. Respect `scrollbar-width` (auto, thin, none), `scrollbar-color` and `::-webkit-scrollbar { display: none }`. Sideways bars too, also for a page wider than the window.
+  - [ ] Still the old name: the pictures and the video in the README, the charts in `docs`, and `docs/artery-vs-chrome.pdf` (a new one is ready in `.work/artery.pdf`, to be looked at).
+  - [ ] Once the scrolling works: a new installer, everything on `main` and pushed to GitHub, the branch deleted.
+- [ ] Security audit of the browser, above all the code that connects the engine to AWS-LC. Asked on 2027-01-01; the review is done. Points 1 to 6 and 8 and the safe download names are fixed in the code of 2027-01-01 and tested by unit tests; 9 is batch 4. Cut-off answers and no check for revoked certificates stay as in Chrome.
+  Report of 2027-01-01 (reading only, nothing exploited). AWS-LC connection: sound, no way found to get a false certificate accepted. What was found, as it was before the fixes named above:
+    1. MEDIUM: two downloads that finish together: the first misses Windows' internet mark (`downloads.blood:43`, `file_work.blood:30`): one place for the path, make it a list.
+    2. LOW/MEDIUM: memory used after it was freed when a player with two feeds closes (`media_feed.c:270`): join all threads, then free.
+    3. HIGH/MEDIUM: a page can forge the player script's messages (`media_script.blood:18`, `media.blood:100`), so a foreign address goes out with cookies, or video covers the page: take page and frame from the engine; limit feed sizes.
+    4. Suspected: FFmpeg may send cookies to another host after a redirect, or without encryption (`media.blood:113`, `media_source.c:47`): test with two host names.
+    5. MEDIUM: any site can reach this PC and the home network (`--allow-private-networks` in `engine.blood:290`): only when the user went there.
+    6. LOW: another program can take the engine's port first (`engine.blood:255`): let the engine choose (`--port 0`) and read it.
+    7. LOW: cut-off answers without a length count as whole (`netio/conn.blood:640`); download names can hide their ending (`cdp_download.blood:56`); no check for revoked certificates.
+    8. Linux: `ca_only` 1 for the system's certificates in `tls_aws.blood`, 0 only for added files; hide AWS-LC's symbols.
+    9. Later: play videos in a process of its own with few rights.
+- [ ] Links can't be clicked while find in page (Ctrl+F) is open. Reported on 2027-01-01.
+- [ ] chatgpt.com: `application-presentation-runtime-….js`, asked for with `modulepreload`, can't be imported in our engine, while the same file under `?x=1` can. Enter therefore sends nothing. Cause not found yet; the 10,000 request limit is not it, next suspect `csp_request` in `loader.blood:193`. For testing this, several "hello" messages may be sent there (the user, 2027-01-01).
+- [ ] What pages store (localStorage) seems to be gone after a restart, so telex.hu asks about cookies every time. Found on 2027-01-01, to be confirmed.
+- [ ] Say what the small picture of the whole page costs the engine (ms), and whether a third of the size is right.
+- [ ] **Linux uses the same things as Windows where possible**, asked on 2027-01-01: AWS-LC for encryption, with the same choice in the settings, and FFmpeg for video and sound. FFmpeg is in. Left: AWS-LC (archive downloaded, `.work/dl-linux`), then a new engine for Linux and the tests there.
+- [ ] **Sign-in and private mode**, asked on 2026-12-31, after the current work (YouTube and Linux). Built and tested (`ccb6c09`), on the branch `linux-window`, not on `main` yet. Asked again on 2027-01-01: no option, just an icon or link to private mode, which is how it is:
+  - [x] 1. Remove the "Stay signed in" switch from the settings. Normal windows always keep cookies, so one stays signed in after a restart, like in other browsers. This also applies if the switch was saved as off.
+  - [x] 2. A private mode, opened with an icon or link (toolbar or tab right-click menu) and Ctrl+Shift+N. It opens a separate, clearly marked window that starts without the saved cookies. When it closes, it leaves no cookies, open tabs or other traces on disk.
+  - [x] 3. A "Clear cookies" button in the settings, which signs out everywhere. Ask before clearing.
+  - [x] 4. On Linux, encrypt the saved cookie file, as on Windows. Tested with a stand-in for the system keyring only.
+  - [ ] Try it with the real keyring on Linux (`linux/key_test.sh`); the user said yes to that.
 - [ ] **Again and again: our engine code almost like a plugin**, asked on 2026-12-31. Every now and then, best right before an engine build, do a round that moves our code out of the original engine files into files of our own and leaves only small hooks, so that newer engine versions are easy to merge. Only where that makes sense, not for the number alone. Scripts in `merge/` help with a merge: `permission.py` takes the AWS-LC permission out of about 300 original lines before it and puts it back after. Count before and after with `git diff --diff-filter=M --shortstat ce9af66 -- engine`. 2026-12-31, before the first round: 1,064 added, 443 removed.
 - [ ] **Closer to a browser for every day**, without very big engine changes, asked on 2026-12-31. How the parts fit together may change where that makes it more reliable. Engine changes stay moderate, no rewrites: at most 5,000 changed lines in files the original engine version has (pull request 303, `fc07dc5`), better far fewer. New code in files of its own doesn't count and has no limit, so put it there where that makes sense. On 2026-12-31: 1064 added and 443 removed. Count again with `git diff --diff-filter=M --shortstat ce9af66 -- engine`. After the video controls, the scrollbar and copy and paste. The engine already has the commands for the ones marked (E).
-  - [x] Downloads (E): to the Downloads folder, with progress, and never opened by themselves (a whole download is held in memory while it runs)
+  - [x] Downloads (E): to the Downloads folder, with progress, and never opened by themselves
+ (a whole download is held in memory while it runs)
   - [x] Questions from pages (E): alert, confirm, prompt, "leave this page?"
   - [x] Choosing a file to upload (E)
   - [x] A page that can't be opened says why, in plain words, with a button to try again; a crashed page too
   - [x] When the engine itself ends, start it again and open the tabs again
-  - [x] Tabs come back after a restart (a setting, off at first; `app/last_tabs.blood`)
+  - [x] Tabs come back after a restart
+ (a setting, off at first; `app/last_tabs.blood`)
   - [x] Zoom with Ctrl and + - 0, or Ctrl and the wheel. Each tab has its own
   - [x] Find in page with Ctrl+F
-  - [x] Print to PDF (E) (Ctrl+P, into the Downloads folder)
-  - [x] Staying signed in after a restart, only if the user turns it on (cookies are private data on the disk) (`app/signed_in.blood`: off at first, cookies encrypted by Windows for this user, only those with an end date)
+  - [x] Print to PDF (E)
+ (Ctrl+P, into the Downloads folder)
+  - [x] Staying signed in after a restart, only if the user turns it on (cookies are private data on the disk) (`app/signed_in.blood`: off at first, cookies encrypted by Windows for this user, only those with an end date) Replaced since: always on, without a switch.
   - [x] A fast installer, asked on 2026-12-31. After the next engine build, so it packs the newest version.
-- [ ] **telex.hu: four times as fast as Edge**, tried for on 2026-12-31 ("try to beat it 4x on speed"). Measure first in both, one after the other: until something shows, until loading ends, pictures per second while scrolling, processor time. Then the biggest first. Laying out and drawing only what changed is the first big step.
-  - Measured on 2026-12-31, two rounds, without a window (`.work/speed.mjs`): loaded after 2.3 and 2.9 s (Edge 3.8 and 3.6), processor 16 s in the first 15 s (Edge 16 to 17). Scrolling: 5 to 6 pictures a second (Edge 39).
-  - Of 12.7 s for a whole load, styles take 3.8 s, layout 1.0 s, drawing 0.3 s. 1.1 s of the styles is putting all style sheets into the index again each time a script adds one (38 times): `rebuild_sheets` in `engine/web`. Only single rules have a shortcut now (`append_rules`), whole sheets need one too.
-  - Two rounds later that day: the first large picture after 240 ms (Edge 820), the document after 595 ms (842), loaded after 2.6 s (5.9), scrolling 9 pictures a second (36).
-  - Opening the options of the cookie window took 6 s of work, Edge does it in half a second. The page sorts 1,763 names again at every step, and 39 % of the time went into comparing them: fixed in `engine/js/quick_collate.blood`. What it also did: the page swaps its text for a short one between two steps, we drew that, and the place it was scrolled to was lost. The rest is spread out: styles 11 %, JSON 10 %, the page's own script.
-  - With the engine of 20:55, two rounds each: the first large picture after 0.24 and 0.27 s (Edge 0.9 and 1.1), the document after 0.6 and 0.7 s (0.9 and 1.0), loaded after 1.8 and 1.9 s (5.9 and 9.0), so 3 to 4.7 times as fast. Scrolling 10 pictures a second (35), where Edge uses nearly twice the processor. Nearly half of that work is drawing now, an eighth of the whole is blurring what lies behind something see-through (`backdrop`).
-- [ ] **Lay out and draw only what changed**, asked on 2026-12-31. For the engine build after the video controls.
-  - Now: every new picture is drawn whole (telex.hu 179 ms, YouTube 265 ms, Wikipedia 43 ms), and while a large page loads the whole page is laid out again (telex.hu 65 ms per picture, about a second per complete layout).
-  - First find out what the engine can already reuse: `layout/update.blood` keeps boxes (`Retained`), `css.Styles.local_edit` marks one changed subtree, `paint.Cache` keeps the scene.
-  - Layout: count how often a change ends in a complete layout and why, then widen the cases that don't.
-  - Drawing: compare the new scene with the last one, draw only the rectangle that differs into the kept picture, and tell the window that rectangle. Fits the shared memory plan, whose slots can keep the last picture.
-- [ ] **Page pictures through shared memory** instead of JPEG, base64 and JSON over the local connection. Asked on 2026-12-31. The engine stays a process of its own, and commands and events stay on the connection. All engine changes in one build, with the memory limits, checked for mistakes before.
-  - [ ] 0. Measure first (about a minute): telex.hu, Wikipedia and a YouTube video, ms per picture for drawing, comparing (hash), JPEG, base64/JSON, sending, decoding, upload. **If everything except drawing and upload is under about 15%, stop and tell the user before building anything.**
-  - [ ] 1. Engine: `"shared": true` for `Page.startScreencast`; without it nothing changes. One block per tab with 3 slots, so the engine never writes what the window reads. Premultiplied RGBA at the window's real pixel size; another size gets a new block with a new name. The event `screencastFrame` comes without `data`, but with block name, slot, width, height, row length, picture number, changed area, and the scroll and still-parts metadata. The window's acknowledgement names the slot it is done with, only then may it be used again. No free slot: skip the picture, never wait. Find out which process draws and which one talks to the window; the one that draws writes straight into the block.
-  - [ ] 2. Security: random names nobody can guess, access for the current user only, read-only for the window. The window checks width, height, row length and slot against the block's real size before it reads, because a page process could be taken over.
-  - [ ] 3. Video: a see-through hole where a video shows that the window plays, with the page's controls drawn over it in the normal order. The window puts the video under it: result = page + video * (1 - page alpha). Replaces the mask and the list of boxes. Posters show until the video has a picture. Also in frames.
-  - [ ] 4. Window: map the block, copy the picture (or upload it directly), acknowledge at once. Upload only the changed area if the UI library allows it. When shared memory fails, use JPEG and say so in the log.
-  - [ ] 5. Strips for scrolling (`Page.captureScreenshot`) the same way, once the main picture works.
-  - [ ] 6. Windows first (`CreateFileMapping`, `MapViewOfFile`). The system calls in one small file, so Linux (`memfd` or `shm_open`) can come later.
-  - [ ] 7. Tests: right pixels; blending with half see-through controls; another size while pictures come; a closed tab and a crashed page leave no memory behind; the fallback works; wrong sizes are refused. Then all window tests, and a table of speed, processor use and memory before and after.
-- [x] **Before a release:** the task manager shows only the script data of a tab, so the tabs don't add up to the total. The engine has to name the process of each tab (`Blood.processes`; the window handles it already), then a tab shows its full memory. Asked on 2026-12-31. Done on 2026-12-31: each tab has its own process there, and the numbers are those of Windows.
-- [x] **Before a release:** debug scrolling, asked on 2026-12-31: long real pages up and down, slow and fast. Known: a side bar on Wikipedia shows twice for a moment when scrolling up quickly, and one test window stopped answering the scroll test on 2026-12-30. Done on 2026-12-31: the strips no longer hold what stays in place. Filmed on Wikipedia for 10 s and measured in six ways of scrolling (`test/scroll.ps1`): the side bar is never there twice, nothing torn, no jumps back. The window that stopped answering is still an item of its own below.
-- [x] Going from one heavy site to the next left the page white: pieces of the next page that came while the old one said goodbye (`pagehide`) were thrown away. Fixed in `cdp_nav.blood` and `win_popup.blood`; tests `test/leave.mjs` and `test/next_site.ps1`. Installed on 2026-12-31.
-- [x] Task manager (from the title bar's right-click menu and the settings): memory, processor use and load time of every tab. The same menu switches photos, audio and video. Test: `test/menus.ps1`.
-- [x] Settings and favorites laid out anew: labels on the left, checkboxes; the star inside the address bar, a favorites button with a list to open, rename and remove. Tests: `test/marks.ps1`, `switches.ps1`.
-- [x] A right-click menu on pages and tabs, without Inspect. Test: `test/menus.ps1`.
-- [x] A PDF with all results of the comparison and charts, when the measuring is finished (asked on 2026-12-31).
 - [ ] Engine: with eight big pages at once some fail with "network worker could not initialize page": the network part does not answer `BeginPage` within 2 s (`engine/pkg/netio/worker_io.blood`, `next_page`). 4 of 50 pages on 2026-12-31, none in Chrome. Tried on 2026-12-31: with a limit of 10 s it fails after 10 s, so the network thread never answers at all; a longer limit is no cure. Repeat with `.work/perpage.mjs … many` (1 to 3 of 50 pages).
 - [ ] Engine: CNN takes 5.2 s of one core, Chrome's window 1.6 s. 3.8 of 6.5 s are styles computed again while scripts run, over 2 s of that because of changed attributes ("why attr | beside").
 - [ ] Window: it kept 796 MB with ten tabs when FFmpeg was there, 208 MB in an earlier run without it. Suspect: a video on GitHub's homepage.
 - [ ] Compare times the way Blood Browser does (`test/times.mjs start|small-on|small-off|big-on|big-off`), with the charger plugged in and no other Artery open: their small pages and our big ones, photos on and off, a line for the engine alone. Then the ten tabs again with the engine-only column, and the results into the README.
-- [x] `test/telex.ps1` still ends with the cookie window open, though refusing works by hand after a few seconds. Done on 2026-12-31: a click before the partner list has loaded does nothing, so the test clicks again.
 - [ ] GitHub's engine build fails: the compiler there refuses 24 definitions that the local build accepts.
-- [ ] Linux: the window needs wgpu-native v29 (15 MB), font headers (1.2 MB) and an engine for Linux, all downloads: ask first. WSL Ubuntu first, then a small Debian without a Vulkan driver.
-- [x] Settings: switches for photos, audio and video. Test: `test/switches.ps1`.
+- [ ] Linux: the window needs wgpu-native v29 (15 MB), font headers (1.2 MB) and an engine for Linux, all downloaded; the user approved every download needed to make Linux the same as Windows (2027-01-01). WSL Ubuntu first, then a small Debian without a Vulkan driver.
 - [ ] Test in WSL (Linux), Ubuntu only. The user allowed WSL for this on 2026-12-30; other systems there stay untouched. The compiler on Windows can write Linux code (`--target x86_64-unknown-linux-gnu --emit ir`), a tiny program needs only the C library then. `app/media_linux.c` is written, not compiled yet.
   - [ ] Test that it is the same on Linux as on Windows, asked on 2026-12-31: the same checks on both, pictures side by side, and a list of what differs. The user allowed the downloads (about 30 MB) that day.
   - Use a current Ubuntu version, asked on 2026-12-31: a second one; the older one stays untouched.
@@ -92,10 +103,85 @@
   - A picture of a large page takes about a second while it loads (telex.hu), as the whole page is laid out again. The window asks for fewer then (`app/pace.blood`), which is only half a cure.
   - Memory: names in functions that never run are kept, about 7 bytes per byte of script; script text is held twice.
 - [ ] An address typed one second after opening a tab was lost once, while YouTube played and the PC was on battery.
-- [x] Scrolling up quickly on Wikipedia shows its side bar twice for a moment (a bar that stays in place is drawn into a strip). Done on 2026-12-31, see above.
 - [ ] See-through pictures over a video can't be blended with it; YouTube's channel sign is left out for that reason.
-- [x] `test/telex.ps1` waits 25 s for the cookie window, too short on battery. Six quick clicks on telex.hu aren't measured with the newest window. Done on 2026-12-31: a click in the moment when the next page has nothing on it is lost, as in Chrome; the test now asks that the next click works.
 - [ ] Try HLS video on a real page. A smaller FFmpeg, its files take 122 MB (needs a download: ask first).
+- [ ] Find out why one test window stopped responding to the scroll test on 2026-12-30 (seen once, not reproduced in 153 bursts of scrolling).
+- [ ] YouTube in the real window took 1.6 s in one round and 12.5 s in the two others (`test/windows.mjs`, recorded pages, new tab). Find out why.
+
+## Earlier notes, now part of the plan
+
+Kept for their details. The scrolling fix and the pictures through shared memory in them are built and in the saved version.
+
+- [ ] **URGENT: scrolling tears badly (lines shifted against each other, worse than without vsync) and is slow** in the Artery installer of 2027-01-01 01:50. The rule: **scrolling must always be fast and correct, even while a page loads or runs scripts.** Test on telex.hu and on YouTube with a music clip and lots of comments, from the first moment of loading on.
+  - Rules, asked on 2027-01-01: for **all** pages, not only telex.hu; rather show a picture that hasn't loaded, or an empty spot, than let scrolling stop; also while loading and while scripts run. Tested on telex.hu and a YouTube music clip with lots of comments.
+  - Found with a film of the window: a hidden or see-through header was held in place (torn lines), then the window took the page for one that can't slide and waited for the engine at every turn (slow); parts of the page weren't fetched while the wheel turned.
+  - [ ] Engine: only what is really painted stays in place (`paint/still.blood`), a code for every 64 points of the page (`paint/rows.blood`). Window: `rows.blood`, `ahead.blood`, never waits.
+  - [ ] A test page of our own with all of it: a header that hides, text that shifts while loading, busy scripts, endless comments.
+- [ ] **Together with the scrolling fix, in the same engine build (decided on 2027-01-01, as full images are needed): page pictures through shared memory** instead of JPEG, base64 and JSON over the local connection. Asked on 2026-12-31. Rules of 2027-01-01: full, uncompressed pictures; **no JPEG and no other second way**, neither for the page nor for the strips nor for the small picture: shared memory on Windows **and** Linux, each with its own proper means, no strange workarounds. When there is no memory for it, the window says so; when in doubt, do it like Chrome. The engine stays a process of its own, and commands and events stay on the connection. All engine changes in one build, with the memory limits, checked for mistakes before.
+  - [ ] 0. Measure first (about a minute): telex.hu, Wikipedia and a YouTube video, ms per picture for drawing, comparing (hash), JPEG, base64/JSON, sending, decoding, upload. Only for the comparison before and after: it is built whatever the numbers say (2027-01-01).
+  - [ ] 1. Engine: `"shared": true` for `Page.startScreencast`; without it nothing changes. One block per tab with 3 slots, so the engine never writes what the window reads. Premultiplied RGBA at the window's real pixel size; another size gets a new block with a new name. The event `screencastFrame` comes without `data`, but with block name, slot, width, height, row length, picture number, changed area, and the scroll and still-parts metadata. The window's acknowledgement names the slot it is done with, only then may it be used again. No free slot: skip the picture, never wait. Find out which process draws and which one talks to the window; the one that draws writes straight into the block.
+  - [ ] 2. Security: random names nobody can guess, access for the current user only, read-only for the window. The window checks width, height, row length and slot against the block's real size before it reads, because a page process could be taken over.
+  - [ ] 3. Video: a see-through hole where a video shows that the window plays, with the page's controls drawn over it in the normal order. The window puts the video under it: result = page + video * (1 - page alpha). Replaces the mask and the list of boxes. Posters show until the video has a picture. Also in frames.
+  - [ ] 4. Window: map the block, copy the picture (or upload it directly), acknowledge at once. Upload only the changed area if the UI library allows it. When it fails, the window shows a clear message.
+  - [ ] 5. Strips for scrolling (`Page.captureScreenshot`) the same way, and the small picture of the whole page too.
+  - [ ] 6. Windows (`CreateFileMapping`, `MapViewOfFile`) and Linux (a sealed `memfd`, opened through `/proc`), each in one small file.
+  - [ ] 7. Tests: right pixels; blending with half see-through controls; another size while pictures come; a closed tab and a crashed page leave no memory behind; a clear message without memory; wrong sizes are refused. Then all window tests, and a table of speed, processor use and memory before and after.
+- [ ] **Files are replaced safely**, asked on 2027-01-01, before the next release. Settings, cookies, open tabs and what pages store are written straight over the old file, so a crash or power cut at the wrong moment can destroy them (`main.blood`, `signed_in.blood`, `last_tabs.blood`, `stores.blood`). Write a new file beside it, then swap it in, in one place for all of them. Small, window only.
+- [ ] **Two open windows overwrite each other's data**, asked on 2027-01-01. Each has its own copy of the cookies and of what pages store, and the last one to write wins, so a login can disappear. One owner for the data, or one program for all normal windows. Test: sign in to different sites in two windows, close both, both logins are there.
+- [ ] **Lay out and draw only what changed**, asked on 2026-12-31. For the engine build after the video controls.
+  - Now: every new picture is drawn whole (telex.hu 179 ms, YouTube 265 ms, Wikipedia 43 ms), and while a large page loads the whole page is laid out again (telex.hu 65 ms per picture, about a second per complete layout).
+  - First find out what the engine can already reuse: `layout/update.blood` keeps boxes (`Retained`), `css.Styles.local_edit` marks one changed subtree, `paint.Cache` keeps the scene.
+  - Layout: count how often a change ends in a complete layout and why, then widen the cases that don't.
+  - Drawing: compare the new scene with the last one, draw only the rectangle that differs into the kept picture, and tell the window that rectangle. Fits the shared memory plan, whose slots can keep the last picture.
+- [ ] **Better design of the browser: all of this**, asked on 2027-01-01, after the current batch (scrolling and shared memory). Line counts are quick guesses. Only changed lines in original engine files count toward the limit of 5,000; new code goes into files of its own. In this order, rendering and scrolling first (asked on 2027-01-01):
+  - [ ] 1. Saved paint list: complete, and safe to hand to another thread. First check whether the scene in `paint.Cache` can be used for it; likely trouble: pictures, fonts, scrolling boxes.
+    - Looked up on 2027-01-01 (reading only): all painting goes through `paint.Device` (`paint/display.blood`), which can already record (`Draw`, for PDFs). The scene in `paint.Cache` only borrows from the page, so it can't go to another thread; the recorded list can. To record for the screen it still lacks: blending and fixed strokes, glyph masks (`text.blood`), tiles (`background.blood`), coloured glyphs, patterns (`servers.blood`), `copy_backdrop` (`render.blood`). Pictures go in by number, with a store of their own that both threads read.
+  - [ ] 2. **Drawing thread:** draws strips from that list, also while scripts run, so that scrolling never waits for a script. With 1 about 1,000-2,000 changed, 2,000-4,000 new. What a script is still changing, and pages that handle the wheel themselves, can still wait, as in Chrome.
+  - [ ] 3. Redraw only what changed: the entry "Lay out and draw only what changed" above. About 300-800 changed, 500-1,200 new.
+    - Looked up on 2027-01-01: for the picture on screen this is there (`paint/again.blood` draws only the parts that differ). Left: the walk over the whole page before it, and layout.
+  - [ ] 4. Window: put the picture together on the GPU when there is one. Strips stay there as textures and are only moved. Through wgpu, not Vulkan directly, so that Windows and Linux share the code; without a GPU as today. First check whether Blood's UI library can keep and move several textures. Drawing the page itself (text, shapes) stays on the processor for now. It should also end that a small change copies the whole picture, about 7 MB at a normal window size (`moved` in `patch.blood`).
+  - [ ] 5. Video as a see-through hole in the page with the video under it, so that nothing is painted twice: step 3 of the shared memory entry at the top. About 100-200 changed, 100-200 new.
+  - [ ] 6. Window: messages and saving files on threads of their own, so that a slow disk or a large message never makes it stutter. 300-500 lines.
+  - [ ] 7. **One network process for all pages**, like Chrome (asked on 2027-01-01). Now every page process gets the whole cookie list (`share_cookies` in `cdp_storage.blood`) and seems to do its own networking, so a page that is taken over could read the logins of other sites. The network process keeps the cookies and gives a page only what its site may use. The sandbox needs it, and it may cure "network worker could not initialize page". About 1,500-3,000 lines in all; how many of them change original files is not known yet.
+  - [ ] 8. Sandbox for page processes, on Windows and Linux: no files, no network, few system rights, like Chrome. Looked at on 2027-01-01: on Windows they only end together with the engine (`win_roots.c`), on Linux there are a few limits (`worker_limits` in `worker.blood`); nothing found that blocks files or the network. After the network process. About 50-150 changed lines, 250-650 new.
+  - [ ] 9. Disk cache in the network process, shared by all tabs and kept after a restart (asked on 2027-01-01). Now in memory only, up to 64 MB, apparently for each page process. The engine has a `cache_dir` setting that the window does not use: look at that first. Private windows write nothing to the disk.
+  - [ ] 10. Downloads go to the disk piece by piece instead of being held whole in memory and passed on as text. About 50-100 changed, 100-200 new.
+  - [ ] 11. Video data (MediaSource, YouTube) through shared memory instead of base64 in JSON. About 50-100 changed, 150-300 new.
+  - [ ] 12. FFmpeg in a locked-down process of its own (also number 9 of the security audit). Window only, 400-800 lines.
+  - [ ] 13. The engine provides `<video>` and `<audio>` itself and talks to the window directly, in place of our script in every page, which pages can see, change or break. Best together with the video steps above. Size not guessed yet.
+  - [ ] 14. A process of its own for frames from other sites, like Chrome. They appear to share the process and the script engine of the page around them (to be confirmed), so a frame that breaks out could reach that page's data. A large redesign, after the network process and the sandbox.
+  - [ ] 15. IndexedDB kept after a restart, like localStorage: locked on the disk, cleared with the cookies, nothing from private windows.
+  - [ ] 16. Automatic updates, so that security fixes reach people quickly. First a plan to show the user: where updates come from, how they are signed.
+  - [ ] 17. Check screen readers, and typing Chinese and Japanese: nothing found for them in the window's code; see first what Blood's UI library does.
+  - Helpers, said on 2027-01-01: Opus 5.6 (high) may be started where needed; Fable for what is extra difficult, mostly planning, **on that day only**.
+  - Testing, said on 2027-01-01: early versions get a quick check only (it starts, shows pages, scrolls right, unit tests). All tests, films and time comparisons come once the big refactors are done; the installer and the push to `main` after those.
+  - Measure scrolling briefly before and after each step, on telex.hu and on YouTube with lots of comments, also while they load.
+
+## Done
+
+- [x] **Black lines over videos while scrolling**, reported on 2027-01-01. The video was rounded to another row of pixels than the page around it (`media_rects` in `app/media.blood`). Test: `test/edges.ps1`, 7 of 83 pictures with a line before, 0 of 74 after. Built on 2027-01-01, in the next installer.
+- [x] A link that opened no new tab in some runs of `test/tabs.ps1`, found on 2027-01-01. Not the browser: the PC's own pointer crossed the window while the test held the button, which is a drag. The test clicks in one go now.
+- [x] **The overall design of the browser is reviewed**, not only single bugs, asked on 2027-01-01. Three goals: **correct, responsive, secure**. The engine stays close to the original Blood Browser where possible. Then this list is rewritten around the design, and it is built. Done on 2027-01-01: `docs/design.md`.
+- [x] A good version saved before the big changes, asked on 2027-01-01: `saved/2027-01-01-before-big-changes`, git tag `artery-2027-01-01-before-big-changes`. The one before it: `saved/2027-01-01-0315`.
+- [x] The icon is the home button too, and the window's colours are less red-only: turquoise from the icon beside it. Asked on 2027-01-01. Chosen: design 3, quiet grey with turquoise for the star, the loading line and the switches. Done on 2027-01-01.
+- [x] **Urgent:** the page's own buttons over a video (YouTube's player) can't be seen, also when they are see-through. Asked on 2026-12-31. Quick fix first: the engine paints a played video black and white and sends how much shows through (`paint/video.blood`, `cdp_video.blood`). Step 3 of the next item replaces it.
+- [x] **Scrollbar for the whole page**, in the window only (`app/scrollbar.blood`), asked on 2026-12-31. No engine build.
+  - [x] Look, like Windows 11 and Chrome: laid over the right edge, takes no width. At rest a thin rounded handle, about 6 px wide, 3 px from the edge, no track, no arrows. Mouse within about 14 px of the edge: widens smoothly to about 10 px, with a faint track. Half see-through grey that shows on light and dark pages, stronger under the mouse, stronger again while dragging. Handle at least 32 px long. Fades out about 1 s after the last scroll or mouse move over the page, comes back with either. All sizes follow the screen's scale.
+  - [x] Dragging moves the page at once, with the rough picture until the sharp one comes, also when the mouse leaves the bar or the window. A click on the track moves one screen, holding repeats. Nothing on the bar reaches the page, everything beside it does. Hidden when the page fits and while a video is full screen. When the page grows while it loads, the handle doesn't jump during a drag. Each tab has its own state. Drawn again only when something on the bar changes.
+  - [x] Unit tests: size and place of the handle, dragging to both ends, very long pages, pages that don't scroll. Window test: drag to the middle and the end, click the track, and the page gets none of it. Pictures on a light and a dark page: at rest, under the mouse, dragging.
+- [x] A right-click on the icon opens a small menu with "Use current page as homepage" instead of doing it at once. The empty page gets a nicer look, and the homepage is shown by its name or short site name, never as a raw link. Asked on 2026-12-31. Window build only.
+- [x] **Scrollbars inside pages** (menus, chats, code blocks), with the next engine build, asked on 2026-12-31: the same look, painted by the engine, draggable. Respect `scrollbar-width` (auto, thin, none), `scrollbar-color` and `::-webkit-scrollbar { display: none }`. Sideways bars too, also for a page wider than the window.
+- [x] **Before a release:** the task manager shows only the script data of a tab, so the tabs don't add up to the total. The engine has to name the process of each tab (`Blood.processes`; the window handles it already), then a tab shows its full memory. Asked on 2026-12-31. Done on 2026-12-31: each tab has its own process there, and the numbers are those of Windows.
+- [x] **Before a release:** debug scrolling, asked on 2026-12-31: long real pages up and down, slow and fast. Known: a side bar on Wikipedia shows twice for a moment when scrolling up quickly, and one test window stopped answering the scroll test on 2026-12-30. Done on 2026-12-31: the strips no longer hold what stays in place. Filmed on Wikipedia for 10 s and measured in six ways of scrolling (`test/scroll.ps1`): the side bar is never there twice, nothing torn, no jumps back. The window that stopped answering is still an item of its own below.
+- [x] Going from one heavy site to the next left the page white: pieces of the next page that came while the old one said goodbye (`pagehide`) were thrown away. Fixed in `cdp_nav.blood` and `win_popup.blood`; tests `test/leave.mjs` and `test/next_site.ps1`. Installed on 2026-12-31.
+- [x] Task manager (from the title bar's right-click menu and the settings): memory, processor use and load time of every tab. The same menu switches photos, audio and video. Test: `test/menus.ps1`.
+- [x] Settings and favorites laid out anew: labels on the left, checkboxes; the star inside the address bar, a favorites button with a list to open, rename and remove. Tests: `test/marks.ps1`, `switches.ps1`.
+- [x] A right-click menu on pages and tabs, without Inspect. Test: `test/menus.ps1`.
+- [x] A PDF with all results of the comparison and charts, when the measuring is finished (asked on 2026-12-31).
+- [x] `test/telex.ps1` still ends with the cookie window open, though refusing works by hand after a few seconds. Done on 2026-12-31: a click before the partner list has loaded does nothing, so the test clicks again.
+- [x] Settings: switches for photos, audio and video. Test: `test/switches.ps1`.
+- [x] Scrolling up quickly on Wikipedia shows its side bar twice for a moment (a bar that stays in place is drawn into a strip). Done on 2026-12-31, see above.
+- [x] `test/telex.ps1` waits 25 s for the cookie window, too short on battery. Six quick clicks on telex.hu aren't measured with the newest window. Done on 2026-12-31: a click in the moment when the next page has nothing on it is lost, as in Chrome; the test now asks that the next click works.
 - [x] YouTube plays (`MediaSource` in the window), 2026-12-30. Test: `test/pieces.ps1`.
 - [x] Memory with 10 tabs: 4,985 MB at first, now 2,563 MB, Chrome 2,175 MB. With the six sites that are the same for both 2,007 against 1,542 MB. Hidden tabs rest (`test/rest.mjs`).
 - [x] AWS-LC, TLS 1.2 and 1.3, on by default, with the built-in code as the other choice in the settings.
@@ -105,7 +191,6 @@
 - [x] Build strategies measured, see `BUILD.md`. The biggest group of functions that call each other has 1,463 members, below the limit of 4,096, so `REPLAY_RING_LIMIT` stays as it is.
 - [x] Bookmarks (star, bar, Ctrl+D) and the settings panel: built, tested and installed on 2026-12-30.
 - [x] Bring the window's code within the guidelines in CLAUDE.md (functions up to 30 lines, files up to 400). Done on 2026-12-31.
-- [ ] Find out why one test window stopped responding to the scroll test on 2026-12-30 (seen once, not reproduced in 153 bursts of scrolling).
+- [x] Three buttons for the browser identifier: Artery (the default), Blood Browser and Chrome, with the full text in small letters below. Always the system it really runs on. Asked on 2027-01-01. Done on 2027-01-01 (`.work/identity.patch`), tested on Windows; on Linux with its next build.
 - [x] Later: a setting for the browser identifier (user agent) that pages see. Default: the engine's own, as now. The other choice: the one the Chrome installed on this PC sends. Asked on 2026-12-31. Done on 2026-12-31.
 - [x] The homepage setting: a field to type the address in, with "Use this page" beside it. Asked on 2026-12-31. Done on 2026-12-31.
-- [ ] YouTube in the real window took 1.6 s in one round and 12.5 s in the two others (`test/windows.mjs`, recorded pages, new tab). Find out why.

@@ -9,7 +9,7 @@ priv const AWS_ROOTS: str = "AWS-LC could not load the trusted certificates, so 
 /// "aws-lc", "builtin", or what was asked for when it is neither. AWS-LC is the default where the program has it.
 pub fn tls_choice(asked: str) -> str {
     if !asked.is_empty() { return net.own(asked) }
-    if std.os.target() is .Windows { "aws-lc" } else { "builtin" }
+    if std.os.target() is .Windows | .Linux { "aws-lc" } else { "builtin" }
 }
 
 /// The choice in words, for `doctor`.
@@ -151,7 +151,7 @@ priv fn aws_system_roots(client: u64) -> bool needs { std.sys.TlsRoots, awstls.N
     let source = std.sys.TlsRoots.system_roots() ?? return true
     match source {
         std.sys.RootSource.Pem { bytes } => {
-            for der in pem_certificates(bytes.view_of()) { let _ = awstls.Native.anchor(client, der.view_of(), 0) }
+            for der in pem_certificates(bytes.view_of()) { let _ = awstls.Native.anchor(client, der.view_of(), 1) }
         }
         std.sys.RootSource.Der { certs, ca_only, denied } => {
             for der in denied { if awstls.Native.deny(client, der.view_of()) != 1 { return false } }
@@ -164,6 +164,7 @@ priv fn aws_system_roots(client: u64) -> bool needs { std.sys.TlsRoots, awstls.N
 
 /// Who encrypts, and whom to trust beside the system's roots, from the environment.
 pub fn tls_settings(mut c: Config) needs { std.sys.Env } {
+    if std.sys.Env.var("BLOOD_BROWSER_GUARD_PRIVATE") == .Some("1") { c.guard_private = true }
     if c.tls.is_empty() { c.tls = std.sys.Env.var("BLOOD_BROWSER_TLS") ?? "" }
     if c.ca_files.is_empty() && std.sys.Env.var("BLOOD_BROWSER_CA_FILE") is .Some(path) {
         if !path.is_empty() { c.ca_files.push(path.clone()) }

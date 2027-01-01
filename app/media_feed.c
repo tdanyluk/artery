@@ -4,6 +4,8 @@
 #include "media_player.h"
 
 #define BUFFER 32768
+// What the page's script keeps to by itself is less. A page that gets around it must not fill the memory.
+#define MOST_BYTES ((size_t)512 << 20)
 
 typedef struct Chunk { struct Chunk *next; size_t n, used; unsigned ticket; int fresh; double offset; unsigned char data[]; } Chunk;
 
@@ -16,6 +18,7 @@ struct Feed {
     unsigned ticket, told;  // The newest that was done, and the newest the window knows of
     int has[2];             // It has pictures, sound
     int known, broken;
+    size_t queued;          // Bytes in the chunks
 };
 
 static Feed *feed_of(Player *p, unsigned number) { return number < FEEDS ? p->feeds[number] : NULL; }
@@ -26,6 +29,7 @@ static void used_up(Feed *f) {
     if (c->ticket) f->ticket = c->ticket;
     f->first = c->next;
     if (!f->first) f->last = NULL;
+    f->queued -= c->n;
     free(c);
 }
 
@@ -173,6 +177,10 @@ int feed_give(Player *p, unsigned number, unsigned ticket, int fresh, double off
     *c = (Chunk){ NULL, n, 0, ticket, fresh, offset };
     memcpy(c->data, data, n);
     sys_lock(&p->lock);
+    size_t held = p->stores[0].bytes + p->stores[1].bytes;
+    for (int i = 0; i < FEEDS; i++) if (p->feeds[i]) held += p->feeds[i]->queued;
+    if (n > MOST_BYTES || held > MOST_BYTES - n) { sys_unlock(&p->lock); free(c); return -1; }
+    f->queued += n;
     if (f->last) f->last->next = c; else f->first = c;
     f->last = c;
     p->fed_all = 0;
@@ -266,12 +274,12 @@ int feed_packet(Player *p, AVPacket *to, int *sound) {
 
 void feed_seek(Player *p, double to) { for (int i = 0; i < 2; i++) store_seek(&p->stores[i], to); }
 
-// The player is over, and its decoders are.
+// The player is over, and its decoders are. Each thread may look at what another feed named, so all of them end first.
 void feed_free(Player *p) {
+    for (int i = 0; i < FEEDS; i++) if (p->feeds[i]) sys_join(p->feeds[i]->thread);
     for (int i = 0; i < FEEDS; i++) {
         Feed *f = p->feeds[i];
         if (!f) continue;
-        sys_join(f->thread);
         while (f->first) used_up(f);
         feed_close(&f->named);
         free(f);

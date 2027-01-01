@@ -257,7 +257,7 @@ priv fn reply(mut f: Front, peer: u64, id: i64, sid: str, r: Result<str, CdpErro
 priv fn front_method(method: str) -> bool {
     method.starts_with("Target.") || method.starts_with("Browser.") || method.starts_with("SystemInfo.") || method == "Blood.processes"
         || method is "Page.bringToFront" | "Emulation.getScreenInfos" | "Emulation.addScreen" | "Emulation.removeScreen"
-        || method is "Storage.getCookies" | "Storage.setCookies" | "Storage.clearCookies"
+        || method is "Storage.getCookies" | "Storage.setCookies" | "Storage.clearCookies" | "Blood.getStorage" | "Blood.setStorage"
         || method is "Network.getCookies" | "Network.getAllCookies" | "Network.setCookie" | "Network.setCookies"
         || method is "Network.deleteCookies" | "Network.clearBrowserCookies"
 }
@@ -574,7 +574,7 @@ priv fn front_command(mut f: Front, s: u32, method: str, params: std.json.Value)
         }
         "Target.setRemoteLocations" | "Target.autoAttachRelated" => "{}"
 
-        _ if method.starts_with("Storage.") || method.starts_with("Network.") => storage_command(mut f, s, method, params)?
+        _ if method.starts_with("Storage.") || method.starts_with("Network.") || method is "Blood.getStorage" | "Blood.setStorage" => storage_command(mut f, s, method, params)?
         // The browser itself has nothing to say in these domains, but libraries turn them on for every session.
         "Security.setIgnoreCertificateErrors" => {
             // A private client's browser is its visible contexts only.

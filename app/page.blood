@@ -42,6 +42,8 @@ pub struct App {
     quit: bool = false
     /// The engine answers. It is to be started, or it waits for a click: trouble.blood. When it ended lately.
     connected: bool = false
+    /// Pictures in a row that weren't there: shared.blood.
+    misses: u64 = 0
     start_engine: bool = false
     stopped: bool = false
     ends_ms: Vec<u64> = []
@@ -58,6 +60,8 @@ pub struct App {
     kept: str = ""
     kept_ms: u64 = 0
     jar: Jar = Jar {}
+    /// What pages store: stores.blood.
+    stores: Stores = Stores {}
     /// This is a private window, and one is to be opened: private.blood.
     private: bool = false
     want_private: bool = false
@@ -72,7 +76,7 @@ pub struct App {
     name: ui.TextField = ui.TextField {}
     /// The homepage as it is typed in the settings.
     home: ui.TextField = ui.TextField {}
-    /// The version of the installed Chrome, "" without one.
+    /// The version of the Chrome that can be imitated.
     chrome: str = ""
     /// The menu that is open, and where one was asked for.
     menu: Option<Menu> = .None

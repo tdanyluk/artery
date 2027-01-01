@@ -84,9 +84,29 @@ test "the first page takes the place of the empty one" {
 
 test "every picture is acknowledged" {
     let a = ready()
-    a.receive("{\"method\":\"Page.screencastFrame\",\"sessionId\":\"S1\",\"params\":{\"data\":\"QUJD\",\"sessionId\":7}}")
-    assert a.p.frame == "QUJD"
+    a.receive("{\"method\":\"Page.screencastFrame\",\"sessionId\":\"S1\",\"params\":{\"shared\":{\"name\":\"ab\",\"size\":64,\"w\":2,\"h\":2,\"row\":8},\"metadata\":{},\"sessionId\":7}}")
+    assert a.p.frames.len() == 1 && a.p.frames[0].no == 7
     assert a.outbox[0].contains("Page.screencastFrameAck") && a.outbox[0].contains("\"sessionId\":7")
+}
+
+test "a picture nobody will look at is given back" {
+    let a = ready()
+    a.receive("{\"method\":\"Page.screencastFrame\",\"sessionId\":\"S1\",\"params\":{\"shared\":{\"name\":\"ab\",\"size\":64,\"w\":2,\"h\":2,\"row\":8},\"metadata\":{},\"sessionId\":7}}")
+    a.new_page()
+    let n = a.outbox.len()
+    assert a.p.frames.is_empty() && a.outbox[n - 1].contains("Page.releasePicture") && a.outbox[n - 1].contains("\"ab\"")
+}
+
+fn shot_of(w: str, h: str, row: str, size: str) -> bool {
+    let v = std.json.Value.parse("{\"shared\":{\"name\":\"ab\",\"size\":$size,\"w\":$w,\"h\":$h,\"row\":$row}}") catch { _ => return false }
+    shot_in(v, "shared").is_some()
+}
+
+test "a picture that doesn't fit its memory is refused" {
+    assert shot_of("10", "5", "40", "200") && shot_of("10", "5", "64", "320")
+    assert !shot_of("10", "5", "40", "199") && !shot_of("10", "5", "39", "200") && !shot_of("0", "5", "40", "200")
+    assert !shot_of("-1", "5", "40", "200") && !shot_of("40000", "1", "160000", "160000") && !shot_of("10", "5", "1e300", "200")
+    assert !shot_of("10", "5", "40", "1e300")
 }
 
 fn move_to(mut a: App, x: f32) { let e = event(.Move, ui.Mods {}); e.x = x; a.page_input(e) }

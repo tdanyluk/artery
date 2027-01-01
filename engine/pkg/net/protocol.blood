@@ -363,6 +363,8 @@ pub struct Config {
     pub tls: str = ""
     /// Allow loopback, private, link-local and other non-public addresses.
     pub allow_private: bool = true
+    /// Ours: with `allow_private`, only pages that are themselves on this computer or network may ask for something there.
+    pub guard_private: bool = false
     pub allow_file: bool = true
     pub http2: bool = true
     pub block: Vec<Dest> = []

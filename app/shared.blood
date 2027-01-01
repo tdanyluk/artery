@@ -1,0 +1,64 @@
+/// The engine's pictures of a page. They lie in memory that the page's process lends to this window, as whole pixels:
+/// nothing is packed, and nothing is lost. A page's process could be taken over, so what it says about a picture is
+/// checked before the picture is read.
+namespace artery
+
+shareable extern service Pictures {
+    fn read(name: [u8], size: u64, row: u64, w: u32, h: u32, mut out: [u8]) -> i32 = "artery_shared_read";
+    fn tidy() = "artery_shared_tidy";
+}
+
+/// The longest side of a picture, and the largest block.
+const MOST_SIDE: f64 = 32_768.0
+const MOST_BYTES: f64 = 1_073_741_824.0
+/// So many pictures in a row that aren't there are a fault. A few are normal: the page's process may just have ended.
+const MOST_MISSES: u64 = 5
+
+/// A lent picture: its block's name and size, its own size in pixels, and the bytes from one row to the next.
+pub struct Shot { name: str, size: u64, w: u32, h: u32, row: u64 }
+
+/// The one under `key`. `None` when there is none, or when it can't be right.
+pub fn shot_in(v: std.json.Value, key: str) -> Option<Shot> {
+    let s = v.get_view(key)?
+    let (size, w, h, row) = (field_num(s, "size"), field_num(s, "w"), field_num(s, "h"), field_num(s, "row"))
+    if !(w >= 1.0 && h >= 1.0 && w <= MOST_SIDE && h <= MOST_SIDE && size <= MOST_BYTES) { return .None }
+    if !(row >= w * 4.0 && row * h <= size) { return .None }
+    .Some(Shot { name: field_str(s, "name"), size: size.to_u64(), w: w.to_u32(), h: h.to_u32(), row: row.to_u64() })
+}
+
+/// A copy of its pixels.
+pub fn Shot.read(s: Shot) -> Option<image.Image> needs { Pictures } {
+    let pixels: Vec<u8> = Vec.filled(s.w.to_u64() * s.h.to_u64() * 4, 0u8)
+    if Pictures.read(s.name, s.size, s.row, s.w, s.h, mut pixels) != 1 { return .None }
+    .Some(image.Image { w: s.w, h: s.h, pixels: move pixels })
+}
+
+/// The page may use the picture's memory again. `session`: the page it came from.
+pub fn App.give_back(mut a: App, session: str, s: Shot) {
+    a.command(ID_REST, session, "Page.releasePicture", "{\"name\":${std.json.encode(s.name)}}")
+}
+
+/// Give back what came for the current tab and nobody will look at.
+pub fn App.drop_pictures(mut a: App) {
+    let session = a.p.session.clone()
+    for f in std.mem.replace(mut a.p.frames, []) { a.drop_frame(f) }
+    if std.mem.replace(mut a.p.scroll.data, .None) is .Some(s) { a.give_back(session, s) }
+}
+
+pub fn App.drop_frame(mut a: App, f: Frame) {
+    let session = a.p.session.clone()
+    if f.shot is .Some(s) { a.give_back(session, s) }
+    if f.veil is .Some(v) { if v.shot is .Some(s) { a.give_back(session, s) } }
+}
+
+/// Count pictures that weren't there.
+pub fn App.picture_read(mut a: App, there: bool) {
+    a.misses = if there { 0 } else { a.misses + 1 }
+    if a.misses == MOST_MISSES { a.no_pictures() }
+}
+
+/// There is no other way to show a page, so say so.
+pub fn App.no_pictures(mut a: App) {
+    a.p.status = "The page can't be shown"
+    a.p.trouble = .Some(Trouble { title: "The page can't be shown", why: "There is no shared memory for its pictures. The computer may be out of memory: close other programs or tabs.", code: "ERR_SHARED_MEMORY" })
+}

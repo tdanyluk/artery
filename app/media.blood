@@ -46,7 +46,11 @@ pub struct Player {
 /// What an element asked for, as JSON.
 pub struct MediaAsk { session: str, ctx: u64, text: str }
 
+/// A page or frame as the engine tells of it. What a script says about itself can be made up.
+pub struct World { ctx: u64, origin: str, top: bool }
+
 /// An element that waits for the cookies of its address: the question's number, and the cookies once they came.
+/// `page`: whose cookies may go along, nobody's when empty.
 pub struct Opening { id: u64, ask: MediaAsk, element: u64, page: str, cookies: Option<str> = .None }
 
 /// Put the script into every page of the current tab, and listen to it.
@@ -63,17 +67,35 @@ pub fn App.start_media(mut a: App) {
 pub fn App.media_event(mut a: App, method: str, session: str, p: std.json.Value) {
     let ctx = field_num(p, "executionContextId").to_u64()
     match method {
+        "Runtime.executionContextCreated" => if p.get_view("context") is .Some(c) { a.world_came(c) }
         "Runtime.bindingCalled" => {
             if field_str(p, "name") == "_${a.media_name}" { a.asks.push(MediaAsk { session: session.clone(), ctx, text: field_str(p, "payload") }) }
         }
         "Runtime.executionContextDestroyed" | "Runtime.executionContextsCleared" => {
             let all = method == "Runtime.executionContextsCleared"
+            a.p.worlds.retain { x => !(all || x.ctx == ctx) }
             a.asks.retain { x => x.session != session || !(all || x.ctx == ctx) }
             a.opening.retain { x => x.ask.session != session || !(all || x.ask.ctx == ctx) }
             for i in 0..a.media.len() { if a.media[i].session == session && (all || a.media[i].ctx == ctx) { a.media[i].gone = true } }
         }
         _ => {}
     }
+}
+
+fn App.world_came(mut a: App, c: std.json.Value) {
+    let more = c.get_view("auxData") ?? return
+    a.p.worlds.push(World { ctx: field_num(c, "id").to_u64(), origin: field_str(c, "origin"), top: field_str(more, "frameId") == a.p.target })
+}
+
+/// The origin of the page or frame that asks, and whether it's the page itself or a frame of the same site. `None` when
+/// the engine never told of it.
+fn App.asker(a: App, ask: MediaAsk) -> Option<(str, bool)> {
+    let i = a.find_tab({ t => t.session == ask.session })?
+    let worlds: view Vec<World> = if i == a.at { a.p.worlds } else { a.tabs[i].worlds }
+    let own = worlds.find_index({ w => w.ctx == ask.ctx })?
+    let origin = worlds[own].origin.clone()
+    let same = origin.starts_with("http") && worlds.any({ w => w.top && w.origin == origin })
+    .Some((origin, same))
 }
 
 /// Tell the element: event number, time, duration, picture size, ready state, end of what's loaded, error.
@@ -110,7 +132,8 @@ pub fn cookie_lines(list: std.json.Value, page: str) -> str {
             let bare = if domain.starts_with(".") { domain[1..].clone() } else { domain.clone() }
             let own = here == bare || here.ends_with(".$bare")
             if !own && field_str(items[i], "sameSite") != "None" { continue }
-            out.push(one_line("${field_str(items[i], "name")}=${field_str(items[i], "value")}; path=${field_str(items[i], "path")}; domain=$domain"))
+            let secure = if field_flag(items[i], "secure") { "; secure" } else { "" }
+            out.push(one_line("${field_str(items[i], "name")}=${field_str(items[i], "value")}; path=${field_str(items[i], "path")}$secure; domain=$domain"))
         }
     }
     std.text.join(out, "\n")
@@ -119,10 +142,11 @@ pub fn cookie_lines(list: std.json.Value, page: str) -> str {
 /// Ask the engine for the cookies first.
 fn App.ask_cookies(mut a: App, ask: MediaAsk, v: std.json.Value) {
     let url = field_str(v, "url")
+    let (origin, same) = a.asker(ask) ?? return
     a.next_id += 1
     let id = a.next_id
     a.command(id, ask.session, "Network.getCookies", "{\"urls\":[${std.json.encode(url)}]}")
-    a.opening.push(Opening { id, ask: MediaAsk { session: ask.session.clone(), ctx: ask.ctx, text: ask.text.clone() }, element: field_num(v, "id").to_u64(), page: field_str(v, "page") })
+    a.opening.push(Opening { id, ask: MediaAsk { session: ask.session.clone(), ctx: ask.ctx, text: ask.text.clone() }, element: field_num(v, "id").to_u64(), page: if same { origin } else { "" } })
 }
 
 /// The engine answered command `id`. After an error the address is opened without cookies.
@@ -156,8 +180,11 @@ fn App.is_opening(a: App, ask: MediaAsk) -> bool {
 
 fn App.open_player(mut a: App, ask: MediaAsk, v: std.json.Value, cookies: str) needs { Media } {
     let element = field_num(v, "id").to_u64()
+    let (origin, _) = a.asker(ask) ?? return
+    let from = one_line(field_str(v, "from"))
+    if !from.starts_with("$origin/") { from = "" }
     let lines = std.bytes.Bytes.new()
-    lines.push_str("${one_line(field_str(v, "url"))}\n${one_line(field_str(v, "agent"))}\n${one_line(field_str(v, "from"))}\n$cookies")
+    lines.push_str("${one_line(field_str(v, "url"))}\n${one_line(field_str(v, "agent"))}\n$from\n$cookies")
     let allowed = if field_flag(v, "video") { a.settings.video } else { a.settings.audio }
     let id = if allowed { Media.open(lines.view_of()) } else { 0u32 }
     if id == 0u32 {
@@ -191,6 +218,8 @@ fn App.media_ask(mut a: App, ask: MediaAsk) -> bool needs { Media, Feeds } {
     if what == "close" { a.media[i].gone = true; return false }
     if feed_ask(a.media[i].id, what, v) { return false }
     if what == "place" {
+        // Another site's frame must not put a picture over the page.
+        if !((a.asker(ask) ?? return false).1) { return false }
         let at: Vec<f32> = []
         if v.get_view("at") is .Some(list) { if list is .List { items } { for i in 0..items.len() { at.push((items[i].as_f64() ?? 0.0).to_f32()) } } }
         a.media[i].at = move at
@@ -259,17 +288,18 @@ fn App.hear_players(mut a: App) -> bool needs { Media, Feeds } {
 /// Whether a player has a place on the page on screen.
 pub fn App.media_on_page(a: App) -> bool { for i in 0..a.media.len() { if a.media_shows(i) { return true } }; false }
 
-/// The rectangles in pixels of the window's picture of the page, which starts at `top` points of the page.
+fn pixel(v: f32, scale: f32) -> i32 { (v * scale).round().to_i64().to_i32() }
+
+/// The rectangles in pixels of the window's picture of the page, which starts at `top` points of the page. Each edge is
+/// rounded on the page and then moved by whole pixels, as the engine and `App.offset` do it. Otherwise the video lies
+/// a pixel beside the black area that was painted for it, and that shows as a line.
 pub fn media_rects(at: Vec<f32>, top: f32, scale: f32) -> Vec<i32> {
     let out: Vec<i32> = []
+    let moved = pixel(top, scale)
     let i = 0u64
     while i + 3 < at.len() {
-        let x = (at[i] * scale).round()
-        let y = ((at[i + 1] - top) * scale).round()
-        out.push(x.to_i64().to_i32())
-        out.push(y.to_i64().to_i32())
-        out.push(((at[i] + at[i + 2]) * scale).round().to_i64().to_i32() - x.to_i64().to_i32())
-        out.push(((at[i + 1] - top + at[i + 3]) * scale).round().to_i64().to_i32() - y.to_i64().to_i32())
+        let (x, y) = (pixel(at[i], scale), pixel(at[i + 1], scale))
+        for n in [x, y - moved, pixel(at[i] + at[i + 2], scale) - x, pixel(at[i + 1] + at[i + 3], scale) - y] { out.push(n) }
         i += 4
     }
     move out
@@ -285,7 +315,7 @@ pub fn App.draw_media(mut a: App, w: u64, h: u64) needs { Media } {
         let controls = if a.media[i].controls { 1u32 } else { 0u32 }
         let none: Vec<u8> = []
         let open = none.view_of()
-        if a.p.veil is .Some(v) { if v.pic is .Some(p) { open = p.pixels.view_of() } }
+        if a.p.over is .Some(p) { open = p.pixels.view_of() }
         let _ = Media.draw(id, mut a.canvas.slice_mut(0, w * h * 4), w.to_u32(), h.to_u32(), rects.view_of(), open, controls)
     }
 }
@@ -296,6 +326,9 @@ pub fn end_media() needs { Media } { Media.quit() }
 test "a player's rectangles follow the page and the screen's scale" {
     let r = media_rects([10.0, 500.0, 320.0, 180.0, 10.0, 500.0, 320.0, 100.0], 400.0, 1.5)
     assert r == [15, 150, 480, 270, 15, 150, 480, 150]
+    // From row 84 to 764 of the page, scrolled by 0.6 of a row: as tall as before, and one whole row up.
+    let low = media_rects([0.0, 56.333, 10.0, 453.333], 0.4, 1.5)
+    assert low[1] == 83 && low[3] == 680
 }
 
 test "a page that goes takes its players and questions along" {

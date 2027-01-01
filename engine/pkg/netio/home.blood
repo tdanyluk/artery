@@ -1,0 +1,52 @@
+/// Ours: this computer and the network at home. A page from the internet may send the user there with a link, but not ask
+/// for anything there by itself: routers and programs often trust whoever can reach them. `Config.guard_private`.
+namespace net
+
+/// Whether the name alone says that it is at home. Nobody on the internet can have such a name.
+priv fn named_home(host: str) -> bool {
+    if host_ip(host) is .Some(ip) { return !is_public(ip) }
+    let name = bare_host(host)
+    if name.is_empty() { return false }
+    !name.contains(".") || name.ends_with(".localhost") || name.ends_with(".local") || name.ends_with(".lan") || name.ends_with(".home.arpa")
+}
+
+priv fn Io.is_home(io: Io, url: str) -> bool {
+    let u = (try std.url.parse(url)).ok() ?? return false
+    named_home(u.host) || io.homes.contains(u.host)
+}
+
+/// Whether whoever asks is at home too. Opening a page there is up to the user.
+priv fn Io.home_asks(io: Io, req: net.Request) -> bool {
+    if req.dest == .Document { return true }
+    if !req.top.is_empty() && !io.is_home(req.top) { return false }
+    if req.referrer.is_empty() { return !req.top.is_empty() }
+    io.is_home(req.referrer)
+}
+
+/// Whether job `j` may use a connection to somewhere at home. If not, it has failed.
+pub fn Io.home_job(mut io: Io, j: u32) -> bool needs { std.sys.Net, std.sys.Poll, awstls.Native } {
+    let ji = j.to_u64()
+    let host = io.jobs[ji].url.host.clone()
+    if io.home_asks(io.jobs[ji].req) {
+        if io.jobs[ji].req.dest == .Document { let _ = io.homes.insert(host) }
+        return true
+    }
+    io.job_fail(j, .Blocked, "$host is on this computer or its network, and the page isn't")
+    false
+}
+
+/// The name behind connection `ci` is at home. False when nobody who waits for it may go there: then it is closed.
+pub fn Io.home_open(mut io: Io, ci: u32) -> bool needs { std.sys.Net, std.sys.Poll, awstls.Native } {
+    let c = ci.to_u64()
+    if io.conns[c].ws != NONE {
+        if io.is_home(io.sockets[io.conns[c].ws.to_u64()].origin) { return true }
+        io.conn_fail(ci, .Blocked, "${io.conns[c].host} is on this computer or its network, and the page isn't")
+        return false
+    }
+    let g = io.conns[c].group
+    if g == NONE { return true }
+    for j in io.groups[g.to_u64()].waiting.clone() { let _ = io.home_job(j) }
+    if !io.groups[g.to_u64()].waiting.is_empty() { return true }
+    if io.conns[c].live { io.conn_shut(ci, false) }
+    false
+}

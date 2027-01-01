@@ -73,6 +73,20 @@ priv fn storage_command(mut f: Front, s: u32, method: str, params: std.json.Valu
             share_cookies(mut f, c)
             if single { "{\"success\":true}" } else { "{}" }
         }
+        // Ours: what pages keep in localStorage, for a client that saves it, and a number that moves when it changes. With
+        // that number as `since` it's left out while nothing did. Setting it concerns pages opened later.
+        "Blood.getStorage" => {
+            let c = context_of(f, s, params)?
+            let mark = f.contexts[c].storage_mark
+            if j_num(params, "since", -1.0) == mark.to_f64() { return "{\"mark\":$mark}" }
+            "{\"mark\":$mark,\"storage\":${stores_json(f.contexts[c].storage)}}"
+        }
+        "Blood.setStorage" => {
+            let c = context_of(f, s, params)?
+            f.contexts[c].storage = stores_of(j_at(params, "storage"))
+            f.contexts[c].storage_mark += 1
+            "{}"
+        }
         "Storage.clearCookies" | "Network.clearBrowserCookies" => {
             let c = context_of(f, s, params)?
             f.contexts[c].cookies = "[]"
@@ -158,8 +172,28 @@ priv fn storage_items_of(items: std.json.Value) -> Map<str,str> {
     out
 }
 
+/// Ours: all of it, as a list of origins with their items.
+priv fn stores_json(all: Map<str, Map<str,str>>) -> str {
+    let out: Vec<str> = []
+    all.for_each { origin, items => if !items.is_empty() { out.push("[${q(origin)},${storage_items_json(items)}]") } }
+    "[${std.text.join(out, ",")}]"
+}
+
+priv fn stores_of(list: std.json.Value) -> Map<str, Map<str,str>> {
+    let out: Map<str, Map<str,str>> = Map.new()
+    for i in 0..std.num.min(list.len(), 4096) {
+        let .Some(one) = list.at_view(i) else { continue }
+        if one.at_view(0) is .Some(o) && one.at_view(1) is .Some(items) {
+            let origin = o.as_str() ?? continue
+            if items.is_object() && origin_of(origin) == origin && origin != "://" { out.insert(base.own(origin), storage_items_of(items.to_owned())) }
+        }
+    }
+    out
+}
+
 /// Apply one key in place. Encode an origin only when launching or saving.
 priv fn merge_storage_change(mut context: Context, v: std.json.Value) -> Option<str> {
+    context.storage_mark += 1
     let origin = j_str(v,"origin")
     let key = storage_change_value(j_at(v,"key"))
     let value = storage_change_value(j_at(v,"value"))

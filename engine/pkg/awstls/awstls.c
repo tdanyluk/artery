@@ -37,7 +37,7 @@ typedef struct {
 
 _Static_assert(sizeof(awstls_info) == 64u, "awstls_info is 64 bytes in native.blood too");
 
-#if !(defined(_WIN32) && (defined(__x86_64__) || defined(_M_X64)))
+#if !((defined(_WIN32) || defined(__linux__)) && (defined(__x86_64__) || defined(_M_X64)))
 
 /* No library is vendored for this system: the caller says so and connects nowhere. */
 int32_t awstls_version(uint8_t *out, size_t cap) { (void)out; (void)cap; return 0; }

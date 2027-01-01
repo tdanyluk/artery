@@ -9,7 +9,7 @@ pub struct Settings {
     /// Who encrypts connections: AWS-LC, or Blood's own code.
     aws: bool = true
     /// Pages are told that this is the Chrome installed here.
-    as_chrome: bool = false
+    who: Who = .Artery
     /// The tabs of last time open again at the start.
     keep_tabs: bool = false
     /// What pages may load and play.
@@ -28,7 +28,7 @@ pub enum Change {
     Remove { url: str }
     Rename { url: str, title: str }
     Aws { on: bool }
-    AsChrome { on: bool }
+    Identity { who: Who }
     KeepTabs { on: bool }
     Allow { kind: Kind, on: bool }
 }
@@ -42,7 +42,7 @@ pub fn Settings.apply(mut s: Settings, change: Change) {
         .Home { url } => s.home = url.clone()
         .Add { url, title } => if !s.has(url) { s.marks.push(Mark { url: url.clone(), title: title.clone() }) }
         .Aws { on } => s.aws = on
-        .AsChrome { on } => s.as_chrome = on
+        .Identity { who } => s.who = who
         .KeepTabs { on } => s.keep_tabs = on
         .Allow { kind, on } => match kind { .Photos => s.photos = on, .Audio => s.audio = on, .Video => s.video = on, .Scripts => s.scripts = on }
         .Rename { url, title } => for i in 0..s.marks.len() { if s.marks[i].url == url { s.marks[i].title = title.clone() } }
@@ -54,7 +54,7 @@ pub fn Settings.text(s: Settings) -> str {
     let marks: Vec<str> = []
     for m in s.marks { marks.push("    {\"title\": ${std.json.encode(m.title)}, \"url\": ${std.json.encode(m.url)}}") }
     let list = if marks.is_empty() { "[]" } else { "[\n${std.text.join(marks, ",\n")}\n  ]" }
-    "{\n  \"home\": ${std.json.encode(s.home)},\n  \"encryption\": \"${if s.aws { "aws-lc" } else { "built-in" }}\",\n  \"identifier\": \"${if s.as_chrome { "chrome" } else { "own" }}\",\n  \"keep_tabs\": ${s.keep_tabs},\n  \"photos\": ${s.photos},\n  \"audio\": ${s.audio},\n  \"video\": ${s.video},\n  \"scripts\": ${s.scripts},\n  \"bookmarks\": $list\n}\n"
+    "{\n  \"home\": ${std.json.encode(s.home)},\n  \"encryption\": \"${if s.aws { "aws-lc" } else { "built-in" }}\",\n  \"identifier\": \"${s.who.text()}\",\n  \"keep_tabs\": ${s.keep_tabs},\n  \"photos\": ${s.photos},\n  \"audio\": ${s.audio},\n  \"video\": ${s.video},\n  \"scripts\": ${s.scripts},\n  \"bookmarks\": $list\n}\n"
 }
 
 fn unless_off(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(x) { x.as_bool() ?? true } else { true } }
@@ -67,7 +67,7 @@ pub fn settings_in(text: str) -> Option<Settings> {
     let home = field_str(v, "home")
     if is_page(home) { s.home = home }
     s.aws = field_str(v, "encryption") != "built-in"
-    s.as_chrome = field_str(v, "identifier") == "chrome"
+    s.who = who_in(field_str(v, "identifier"))
     s.keep_tabs = field_flag(v, "keep_tabs")
     s.photos = unless_off(v, "photos")
     s.audio = unless_off(v, "audio")

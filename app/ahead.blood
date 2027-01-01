@@ -1,0 +1,160 @@
+/// What the window asks the engine for ahead of time: strips of the page around the part on screen, and a small picture of
+/// all of it. So there is something to show wherever the page is scrolled to, however busy its scripts are.
+namespace artery
+
+/// Memory for strips: at 1800 by 1032 pixels, 6 of them. The small picture covers the rest.
+const TILE_BYTES: f32 = 48_000_000.0
+/// Strips drawn in one go.
+const TOGETHER: i64 = 2
+/// Each strip begins this much earlier, for what rounding leaves between two.
+const LEAD: f32 = 64.0
+/// The size of the small picture of the whole page, and the strip number that stands for it.
+const SMALL_PIXELS: f32 = 2_000_000.0
+pub const SMALL: i64 = -2
+/// How long a picture of a page that keeps changing is good for.
+const FRESH_MS: u64 = 4_000
+/// Stop waiting for an answer after this long: the page it was for may be gone.
+const PATIENCE_MS: u64 = 4_000
+
+/// How many strips fit in the memory set aside for them, and how many of those lie on the side of the page
+/// at `y`: most in the direction the page moves.
+fn App.room(a: App) -> i64 {
+    let bytes = a.page_w * a.scale * a.page_h * a.scale * 4.0
+    // One more for what is under the parts that stay in place.
+    std.num.max(5, std.num.min(60, (TILE_BYTES / std.f32.max(bytes, 1.0)).to_i64())) + if a.has_still() { 1i64 } else { 0i64 }
+}
+
+fn App.side(a: App, down: bool) -> i64 { if down == !a.p.scroll.up { a.room() * 2 / 3 } else { a.room() / 3 - 1 } }
+
+/// Whether strip `k` has to be drawn: 2 when it's missing, 1 when its picture is old, 0 when it's fine.
+fn App.need(a: App, k: i64) -> u32 {
+    let h = a.page_h
+    let y = k.to_f32() * h
+    if k < 0 || y >= a.p.scroll.length - 1.0 { return 0u32 }
+    let resting = a.now_ms > a.p.scroll.moved_ms + 300
+    // Bars that stay in place would be drawn into a strip the engine's window touches, and the frame shows that part anyway.
+    // Where the engine leaves them out, the strip shows what is under them, but it can wait until the page rests.
+    if !(a.has_still() && resting) && y < a.p.scroll.engine + h - 1.0 && y + h > a.p.scroll.engine + 1.0 && !(resting && !a.covers(a.p.scroll.target)) { return 0u32 }
+    for p in a.p.scroll.pieces {
+        // Too short: the rest no longer fitted, or the page has become longer.
+        if p.strip == k && p.y + p.h + 2.0 < std.f32.min(y + h, a.p.scroll.length) { return 2u32 }
+        if p.strip == k { return if p.at_ms < a.p.scroll.stale_ms || a.now_ms > p.at_ms + FRESH_MS && a.p.scroll.frames != a.p.scroll.frames_seen { 1u32 } else { 0u32 } }
+    }
+    2u32
+}
+
+/// The strips worth drawing next: the first one and how many. Nearest first, like a browser's tiles, and
+/// two at once, because the engine needs about as long for one as for two.
+pub fn App.next_strips(a: App) -> (i64, i64) {
+    let h = a.page_h
+    if a.p.scroll.fresh || a.p.scroll.stiff || a.strips_wait() || h < 1.0 || a.p.scroll.length <= h + 1.0 { return (0, 0) }
+    let here = (a.p.scroll.target / h).to_i64()
+    let ahead = a.side(true)
+    let back = a.side(false)
+    let resting = a.now_ms > a.p.scroll.moved_ms + 300
+    let again = resting && a.now_ms > a.p.scroll.strip_ms + 2_000
+    let old = -1i64
+    let old_step = 0i64
+    for away in 0..std.num.max(ahead, back) + 1 {
+        for turn in 0..2 {
+            let down = (turn == 0) == !a.p.scroll.up
+            if away > (if down { ahead } else { back }) { continue }
+            let step = if down { 1i64 } else { -1i64 }
+            let k = here + away * step
+            let state = a.need(k)
+            if state == 2u32 { return a.run_of(k, step, 2u32) }
+            if state == 1u32 && again && old < 0 && away <= 2 { old = k; old_step = step }
+        }
+    }
+    if old >= 0 { a.run_of(old, old_step, 1u32) } else { (0, 0) }
+}
+
+fn App.run_of(a: App, k: i64, step: i64, state: u32) -> (i64, i64) {
+    let n = 1i64
+    while n < TOGETHER && a.need(k + n * step) == state { n += 1 }
+    (if step > 0 { k } else { k - n + 1 }, n)
+}
+
+/// How much earlier than its place strip `k` begins.
+pub fn lead_of(k: i64, page_h: f32) -> f32 { if k <= 0 { 0.0 } else { std.f32.min(LEAD, page_h / 2.0) } }
+
+fn App.capture(mut a: App, strip: i64, y: f32, h: f32, scale: f32) {
+    let w = a.page_w
+    a.p.scroll.strip = strip
+    a.wait_for(ID_STRIP)
+    let session = a.p.session.clone()
+    a.command(ID_STRIP, session, "Page.captureScreenshot", "{\"shared\":true,\"withoutStill\":true,\"clip\":{\"x\":0,\"y\":$y,\"width\":$w,\"height\":$h,\"scale\":$scale}}")
+}
+
+fn App.ask_strips(mut a: App, k: i64, n: i64) {
+    let y = k.to_f32() * a.page_h
+    a.p.scroll.strip_ms = a.now_ms
+    a.p.scroll.frames_seen = a.p.scroll.frames
+    let h = std.f32.min(a.page_h * n.to_f32(), a.p.scroll.length - y)
+    let lead = lead_of(k, a.page_h)
+    a.capture(k, y - lead, h + lead, 1.0)
+}
+
+/// Whether to draw the small picture of the whole page, which fills in where there is no strip yet.
+fn App.wants_small(a: App, missing: bool) -> bool {
+    let s = a.p.scroll
+    if s.fresh || s.stiff || s.length <= a.page_h + 1.0 || s.length > 200_000.0 { return false }
+    if s.small_ms == 0 { return true }
+    if missing || a.now_ms < s.moved_ms + 300 { return false }
+    fits_to(s.small_rows, s.rows) < s.length && a.now_ms > s.small_ms + 1_500 || s.frames != s.small_frames && a.now_ms > s.small_ms + 30_000
+}
+
+fn App.ask_small(mut a: App) {
+    let length = a.p.scroll.length
+    let all = a.page_w * length * a.scale * a.scale
+    let scale = std.f32.min(1.0 / 3.0, std.f32.sqrt(SMALL_PIXELS / all))
+    a.p.scroll.small_ms = std.num.max(a.now_ms, 1)
+    a.p.scroll.small_frames = a.p.scroll.frames
+    a.capture(SMALL, 0.0, length, scale)
+}
+
+pub fn App.wait_for(mut a: App, id: u64) { a.p.waiting = id; a.p.waiting_ms = a.now_ms }
+
+/// Whether the page is about to be scrolled to where there is no sharp picture.
+fn App.runs_out(a: App) -> bool {
+    let to = a.p.scroll.target
+    let next = a.limit(if a.p.scroll.up { to - a.page_h } else { to + a.page_h })
+    !a.covers(to) || !a.covers(next)
+}
+
+/// While the wheel turns, it and the strips take turns. Otherwise there would be no new ones until it rests.
+fn App.strip_between(mut a: App) -> bool {
+    let first = std.mem.replace(mut a.p.scroll.wheeled, false)
+    if !first || !a.slides() || a.p.scroll.data.is_some() || !a.runs_out() { return false }
+    let (k, n) = a.next_strips()
+    if n > 0 { a.ask_strips(k, n) }
+    n > 0
+}
+
+/// Send at most one thing that can wait: wheel movement first, then the pointer, then a strip to draw.
+/// A busy page then never has a queue in front of a click.
+pub fn App.pump(mut a: App, now_ms: u64) {
+    a.now_ms = now_ms
+    if a.p.session.is_empty() { return }
+    a.next_picture()
+    if a.p.waiting != 0 {
+        if now_ms < a.p.waiting_ms + PATIENCE_MS { return }
+        a.p.waiting = 0
+        a.p.scroll.asks = 0
+        a.p.scroll.strip = -1
+    }
+    if a.p.scroll.dx != 0.0 || a.p.scroll.dy != 0.0 {
+        if a.strip_between() { return }
+        a.flush_wheel()
+        a.p.scroll.wheeled = true
+        return
+    }
+    if a.move_x.is_some() { a.flush_move(); return }
+    if a.p.scroll.fresh || a.p.scroll.data.is_some() { return }
+    if a.p.scroll.length == 0.0 && now_ms > a.p.scroll.asked_ms + 200 || a.p.scroll.frames != a.p.scroll.frames_seen && now_ms > a.p.scroll.asked_ms + 1_000 { a.ask_scroll(); return }
+    // Leave the engine free for the wheel while the page is moving, unless there is nothing to show.
+    if now_ms < a.p.scroll.moved_ms + 120 && !a.runs_out() { return }
+    if a.strips_rest() { return }
+    let (k, n) = a.next_strips()
+    if a.wants_small(n > 0) { a.ask_small() } else if n > 0 { a.ask_strips(k, n) }
+}

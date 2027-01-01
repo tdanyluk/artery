@@ -52,7 +52,8 @@ priv fn capture_background(mut p: web.Page, v: std.json.Value, alpha: bool) -> s
                 let h = std.num.max((m.h.to_f64() * scale).round().to_u32(), 1)
                 return finish_shot(alpha, format, v, quality, smaller(m, w, h))?
             }
-            finish_shot(alpha, format, v, quality, move m)?
+            let out = finish_shot(alpha, format, v, quality, move m)?
+            if p.host.o.without_still { "{${page_rows(p)},${out[1..]}" } else { out }
         }
         .Err(e) => fail cdp_fail("Unable to capture screenshot: ${e.message}")
     }

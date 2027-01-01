@@ -1,0 +1,85 @@
+/// Whether pictures of the page that were made at different times fit together.
+///
+/// A page changes while it's shown: a late picture or an advert pushes the text down. An older picture beside a newer
+/// one would then cut lines and show some twice. So the engine sends a code for every 64 points of the page's height
+/// with each picture, made of what lies where. The codes of two pictures tell down to where they fit.
+namespace artery
+
+/// One code is for so many points.
+const ROW: f32 = 64.0
+/// So many different codes in a row are more than something that changed in its own place.
+const MANY_ROWS: u64 = 6
+const ALL_OF_IT: f32 = 1.0e9
+
+/// The page when a picture was made. No codes: nothing is known.
+pub struct Rows { codes: Vec<u32> = [], length: f32 = 0.0 }
+
+/// Those that came with a picture.
+pub fn rows_in(v: std.json.Value) -> Rows {
+    let bytes: buf<u8> = std.buf.new<u8>()
+    let _ = std.enc.base64_decode(field_str(v, "rows"), .Standard, mut bytes) catch { _ => return Rows {} }
+    let out = Rows { length: field_num(v, "length").to_f32() }
+    for i in 0..bytes.len() / 4 { out.codes.push(std.bytes.load_u32_le(bytes.view_of(), i * 4)) }
+    out
+}
+
+fn Rows.at(r: Rows, i: u64) -> u32 { if i < r.codes.len() { r.codes[i] } else { 0u32 } }
+
+/// Down to where pictures of `old` and `new` fit, in points. A change that leaves what comes after it in its place
+/// doesn't count: nothing is torn there.
+pub fn fits_to(old: Rows, new: Rows) -> f32 {
+    if old.codes.is_empty() || new.codes.is_empty() { return ALL_OF_IT }
+    let (from, off) = (0u64, 0u64)
+    for i in 0..std.num.max(old.codes.len(), new.codes.len()) {
+        let (a, b) = (old.at(i), new.at(i))
+        if a == b { if a != 0u32 { off = 0 }; continue }
+        if off == 0 { from = i }
+        off += 1
+        if off >= MANY_ROWS { break }
+    }
+    if off == 0 { ALL_OF_IT } else { from.to_f32() * ROW }
+}
+
+/// Keep only as much of the picture as fits the page as it is now. False when nothing is left.
+fn Piece.fit(mut p: Piece, now: Rows) -> bool {
+    p.h = std.f32.min(p.h, fits_to(p.rows, now) - p.y)
+    p.h >= 1.0
+}
+
+/// A new picture came. What no longer fits goes: the newest frame tells how the page is. False when `p` is of no use.
+fn App.agree_on(mut a: App, mut p: Piece) -> bool {
+    if p.strip >= 0 {
+        let whole = p.h
+        let fits = p.fit(a.p.scroll.rows)
+        if !fits || p.h < whole { a.p.scroll.refused_ms = a.now_ms }
+        return fits
+    }
+    a.p.scroll.rows = p.rows.clone()
+    let i = a.p.scroll.pieces.len()
+    while i > 0 {
+        i -= 1
+        if !a.p.scroll.pieces[i].fit(p.rows) { let _ = try a.p.scroll.pieces.remove(i) }
+    }
+    true
+}
+
+/// The page is about to look different from the frame on screen. Ask for strips again when that has come.
+pub fn App.strips_wait(a: App) -> bool { a.p.scroll.refused_ms > 0 && a.now_ms < a.p.scroll.refused_ms + 125 }
+
+/// The colour at the page's edges, for where there is no picture yet.
+pub fn paper_of(pic: image.Image) -> [u8; 4] {
+    let out: [u8; 4] = [255u8; 4]
+    let (w, h) = (pic.w.to_u64(), pic.h.to_u64())
+    if w < 8 || h < 32 { return out }
+    let most = 0u64
+    for i in 0u64..16 {
+        let at = (h * (2 * i + 1) / 32 * w + (if i % 2 == 0 { 2u64 } else { w - 3 })) * 4
+        let same = 0u64
+        for k in 0u64..16 {
+            let q = (h * (2 * k + 1) / 32 * w + (if k % 2 == 0 { 2u64 } else { w - 3 })) * 4
+            if pic.pixels[at] == pic.pixels[q] && pic.pixels[at + 1] == pic.pixels[q + 1] && pic.pixels[at + 2] == pic.pixels[q + 2] { same += 1 }
+        }
+        if same > most { most = same; for c in 0u64..3 { out[c] = pic.pixels[at + c] } }
+    }
+    out
+}

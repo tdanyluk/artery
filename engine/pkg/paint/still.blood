@@ -12,17 +12,66 @@ priv const MOST_OF_SCREEN: f32 = 0.45
 priv const MANY: u64 = 16
 priv const EVERYWHERE: f32 = 1.0e9
 
-/// In tree order. `scroll` is where the page is, and the boxes are pinned for it.
-pub fn still_parts(t: layout.Tree, st: css.Styles, scroll: base.Point) -> Vec<Still> {
+/// What of them can be seen, in tree order, and whether something see-through lies over most of the screen: then a
+/// picture of the page can't be slid. `scroll` is where the page is, and the boxes are pinned for it.
+pub fn still_parts(t: layout.Tree, st: css.Styles, scroll: base.Point) -> (Vec<Still>, bool) {
     let out: Vec<Still> = []
+    let veiled = false
     let screen = rect(0.0, 0.0, t.viewport.w, t.viewport.h)
+    for pin in pinned(t, scroll) {
+        for (shown, solid) in painted(t, st, pin.box) {
+            let area = shown.offset(0.0 - scroll.x, 0.0 - scroll.y)
+            let seen = area.intersect(screen)
+            if seen.w <= 0.0 || seen.h <= 0.0 { continue }
+            if !solid && seen.w * seen.h > MOST_OF_SCREEN * screen.w * screen.h { veiled = true; continue }
+            if out.len() < MANY { out.push(Still { box: pin.box, area, from: pin.from, to: pin.to }) }
+        }
+    }
+    (out, veiled)
+}
+
+/// Where the box `top` and what is in it put anything on the page, transforms included, and whether nothing shows
+/// through there. A box may have a place and still be empty, see-through or moved out of sight.
+priv fn painted(t: layout.Tree, st: css.Styles, top: u32) -> Vec<(base.Rect, bool)> {
+    let out: Vec<(base.Rect, bool)> = []
+    let todo: Vec<u32> = [top]
+    while (try todo.pop()).ok() is .Some(b) {
+        if b >= t.boxes.len() || t.boxes[b].style >= st.pool.len() { continue }
+        let s: view css.ComputedStyle = st.pool[t.boxes[b].style]
+        if s.opacity == 0.0 { continue }
+        let kid = t.boxes[b].first
+        while kid != layout.NONE && kid < t.boxes.len() { todo.push(kid); kid = t.boxes[kid].next }
+        if !(st.texts[s.text].visibility is .Visible) || !has_ink(t, s, b) { continue }
+        let at = b
+        while at != top && t.boxes[at].kind is .Text | .Inline | .Break | .WordBreak && t.boxes[at].parent < t.boxes.len() { at = t.boxes[at].parent }
+        let area = transformed_bounds(t, st, at)
+        let inside = false
+        for (r, _) in out { if r.union(area) == r { inside = true } }
+        if area.is_empty() || inside { continue }
+        if out.len() >= MANY { out[0] = (out[0].0.union(area), false); continue }
+        out.push((area, s.opacity == 1.0 && (s.background.a == 255 || t.boxes[b].kind is .Replaced)))
+    }
+    out
+}
+
+priv fn has_ink(t: layout.Tree, s: css.ComputedStyle, b: u32) -> bool {
+    let x: view layout.LBox = t.boxes[b]
+    match x.kind {
+        .Text => x.text_to > x.text_from
+        .Replaced | .Marker => true
+        .Inline | .Break | .WordBreak => false
+        _ => has_background(s) || !s.box_shadows.is_empty() || s.border.any({ e => e.width > 0.0 && e.color.a > 0 })
+    }
+}
+
+/// All pinned boxes that stay in place now, `area` being their layout box. Also those out of sight: they belong to the
+/// screen, not to the page under it.
+priv fn pinned(t: layout.Tree, scroll: base.Point) -> Vec<Still> {
+    let out: Vec<Still> = []
     for pin in t.pins {
-        if pin.port != 0 || pin.box >= t.boxes.len() || out.len() >= MANY { continue }
+        if pin.port != 0 || pin.box >= t.boxes.len() { continue }
         let b: view layout.LBox = t.boxes[pin.box]
-        if b.style >= st.pool.len() || st.pool[b.style].opacity == 0.0 { continue }
         let area = t.page_rect(pin.box).offset(0.0 - scroll.x, 0.0 - scroll.y)
-        let seen = area.intersect(screen)
-        if seen.w <= 0.0 || seen.h <= 0.0 || seen.w * seen.h > MOST_OF_SCREEN * screen.w * screen.h { continue }
         if pin.fixed { out.push(Still { box: pin.box, area, from: 0.0 - EVERYWHERE, to: EVERYWHERE }); continue }
         let moved = b.y - pin.y
         let (least, most) = sticky_room(t, pin)

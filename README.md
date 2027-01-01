@@ -19,19 +19,19 @@ Start `dist\Artery.exe`, or pass an address: `dist\Artery.exe example.com`. To i
 
 **This is a prototype. Don't sign in to anything with it.** Encryption goes through AWS-LC, Amazon's widely used library, but nobody has checked the rest of the browser for security.
 
-Video and sound play, also on YouTube. Downloads go into your Downloads folder, and pages can ask for files to upload. You stay signed in after a restart: the cookies are kept encrypted, on Windows for your account, on Linux with a key in the desktop's keyring. "Clear cookies" in the settings signs you out everywhere. The settings can also bring back the tabs of last time.
+Video and sound play, also on YouTube. Downloads go into your Downloads folder, and pages can ask for files to upload. You stay signed in after a restart: the cookies, and what pages store, are kept encrypted, on Windows for your account, on Linux with a key in the desktop's keyring. "Clear cookies" in the settings signs you out everywhere. The settings can also bring back the tabs of last time.
 
 A private window (Ctrl+Shift+N, or right-click a tab) is purple. It starts signed out and leaves no cookies and tabs behind. What you download and add to the favorites stays.
 
 The Artery icon opens your homepage. Right-click it to make the page you are on the homepage; the star in the address bar adds it to the favorites. The ribbon button lists the favorites, to open, rename or remove them. All of it is kept in `settings.json` next to the program.
 
-Right-click the title bar for the task manager, which shows memory, processor use and load time, and to switch photos, audio and video off or on. The settings have the same, and a field for the homepage. There you can also choose what pages are told this browser is: Blood Browser's own identifier, or that of the Chrome on this PC. Right-click a page, a link or a tab for its own menu.
+Right-click the title bar for the task manager, which shows memory, processor use and load time, and to switch photos, audio and video off or on. The settings have the same, and a field for the homepage. There you can also choose what pages are told this browser is: Artery, Blood Browser or Chrome. The settings show the full identifier, which always names the system it runs on, Windows or Linux. Right-click a page, a link or a tab for its own menu.
 
 ## How it works
 
 - `app/` is the window, written in Blood with its official `ui`, `http` (WebSocket) and `image` packages.
 - `engine/` is Blood Browser with the unmerged Windows port (pull request 303, commit `fc07dc5`). Our own code is in files of its own as far as possible, so newer versions of the engine can be merged later. `git diff --diff-filter=M --shortstat ce9af66 -- engine` counts the original lines we changed.
-- The window starts `engine\blood-browser.exe serve --cdp` on a free local port with a random token, shows the pictures it streams, and sends mouse and keyboard input back.
+- The window starts `engine\blood-browser.exe serve --cdp` with a random token, on a local port that the engine picks. Commands and input go over that connection. The pictures of a page are whole, unpacked pixels in memory that the page's process lends to the window, as in Chrome: nothing is lost, and there is no JPEG.
 - Scrolling doesn't wait for the engine: the window keeps the page as tiles, nearest first, and a small picture of the whole page fills in where a tile isn't ready. Headers and side bars that stay in place are left out of the tiles; the engine lists them with every picture, and the window keeps them still.
 
 ## Speed and memory against Chrome

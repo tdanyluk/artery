@@ -9,6 +9,11 @@ if [ "$1" = window ]; then
   mkdir -p $app/ffmpeg; cp -u $root/.work/linux/ffmpeg/* $app/ffmpeg/ 2>/dev/null || echo 'no FFmpeg (linux/libraries.sh): no video and sound'
   libs="$app/libwgpu_native.so -lfontconfig -lharfbuzz -lfreetype -ldbus-1 -lxcb -lxkbcommon -lwayland-client"
 fi
+if [ "$1" = engine ]; then
+  # AWS-LC (engine/tools/vendor-awslc-linux.sh). Its names stay inside the program.
+  aws=$root/engine/pkg/awstls/vendor/linux-x64/lib
+  libs="$aws/libanomaly_awslc_ssl.a $aws/libanomaly_awslc_crypto.a -Wl,--exclude-libs,ALL"
+fi
 # Over the Windows drive the linker needs minutes to read them, a copy seconds.
 for old in $parts/*.o; do [ -e "$root/.work/linux/obj-$1/${old##*/}" ] || rm -f "$old"; done
 cp -u $root/.work/linux/obj-$1/*.o $parts/

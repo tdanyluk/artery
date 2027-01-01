@@ -140,7 +140,7 @@ test "a preload with nothing to run makes its named world only when it is to run
     let _ = p.set_content("", "about:blank")
     for (now, worlds) in [(false, 0u64), (true, 1u64), (true, 1u64)] {
         let v = std.json.Value.parse("{\"source\":\"\",\"worldName\":\"utility\",\"runImmediately\":$now}")?
-        provide { std.sys.Host, std.tasks.PoolTasks } {
+        provide { Shared, std.sys.Host, std.tasks.PoolTasks } {
             let _ = page_command(mut c, mut p, 1, 1, "Page.addScriptToEvaluateOnNewDocument", v)?
         }
         assert c.worlds.len() == worlds

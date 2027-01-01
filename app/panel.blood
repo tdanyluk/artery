@@ -46,25 +46,28 @@ fn draw_loading(a: App, mut v: ui.View<Msg>) {
 
 fn draw_encryption(a: App, mut v: ui.View<Msg>) {
     let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
-    // AWS-LC comes with the Windows version only.
-    let both = std.path.host_flavor() is .Windows
     setting(mut v, "tls", "Encryption") { mut v =>
-        if both { choice(mut v, "aws", "AWS-LC", a.settings.aws, .Encrypt { aws: true }) }
-        choice(mut v, "own", "Built-in", !both || !a.settings.aws, .Encrypt { aws: false })
+        choice(mut v, "aws", "AWS-LC", a.settings.aws, .Encrypt { aws: true })
+        choice(mut v, "own", "Built-in", !a.settings.aws, .Encrypt { aws: false })
     }
-    let when = if both { " A change applies the next time Artery starts." } else { "" }
+    let when = " A change applies the next time Artery starts."
     setting(mut v, "tlsnote", "") { mut v => v.label_styled("The built-in code has not been audited.$when", dim) }
 }
 
 fn draw_identity(a: App, mut v: ui.View<Msg>) {
     let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+    let small = v.style(ui.Style { color: .Some(rgb(C_DIM)), font: ui.Font.sized(11.0, 0u8) })
+    let who = a.settings.who
     setting(mut v, "identity", "Tell pages this is") { mut v =>
-        choice(mut v, "own", "Blood Browser", !a.settings.as_chrome, .AsChrome { on: false })
-        if a.chrome.is_empty() { v.label_styled("Chrome isn't installed here.", dim) } else {
-            choice(mut v, "chrome", "Chrome ${a.chrome[..a.chrome.find(".") ?? a.chrome.len()]}", a.settings.as_chrome, .AsChrome { on: true })
-        }
+        choice(mut v, "artery", "Artery", who is .Artery, .Identity { who: .Artery })
+        choice(mut v, "engine", "Blood Browser", who is .Engine, .Identity { who: .Engine })
+        choice(mut v, "chrome", "Chrome ${a.chrome[..a.chrome.find(".") ?? a.chrome.len()]}", who is .Chrome, .Identity { who: .Chrome })
+        v.label_styled("If a site misbehaves, try another.", dim)
     }
-    setting(mut v, "identitynote", "") { mut v => v.label_styled("Blood Browser says it is Chrome on Linux. If a site misbehaves, try the other and reload.", dim) }
+    v.row("identifier", ui.Box { w: .Fixed(FORM_W), h: .Fixed(34.0), gap: 8.0 }) { mut v =>
+        v.row("name", ui.Box { w: .Fixed(NAMES_W) }) { mut _v => }
+        v.text_box("agent", agent_of(who, a.chrome, on_windows()), .Fill, .Fixed(34.0), small)
+    }
 }
 
 fn setting(mut v: ui.View<Msg>, key: str, name: str, body: |mut ui.View<Msg>| -> ()) {

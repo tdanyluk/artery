@@ -1,0 +1,42 @@
+namespace artery
+
+fn page_of(move codes: Vec<u32>) -> Rows { let n = codes.len().to_f32(); Rows { codes: move codes, length: n * 64.0 } }
+
+test "down to where two pictures of a page fit" {
+    let was = page_of([1u32, 2u32, 0u32, 3u32, 4u32, 5u32])
+    assert fits_to(was, was) > 1.0e8
+    // Something changed in its own place, or the page only got longer.
+    assert fits_to(was, page_of([1u32, 9u32, 0u32, 3u32, 4u32, 5u32])) > 1.0e8
+    assert fits_to(was, page_of([1u32, 2u32, 0u32, 3u32, 4u32, 5u32, 6u32, 7u32])) == 384.0
+    // All below has shifted.
+    assert fits_to(was, page_of([1u32, 2u32, 0u32, 8u32, 8u32, 8u32])) == 192.0
+    // A large part is another, although the end is the same.
+    assert fits_to(page_of([1u32, 2u32, 2u32, 2u32, 2u32, 2u32, 2u32, 5u32]), page_of([1u32, 3u32, 3u32, 3u32, 3u32, 3u32, 3u32, 5u32])) == 64.0
+    assert fits_to(was, Rows {}) > 1.0e8
+}
+
+test "the codes that come with a picture" {
+    let v = std.json.Value.parse("{\"length\":128.5,\"rows\":\"AQAAAAIBAAA=\"}") catch { _ => { assert false; return } }
+    let r = rows_in(v)
+    assert r.length == 128.5 && r.codes == [1u32, 258u32]
+}
+
+test "a shifted page lets go of what was under the change" {
+    let a = long_page()
+    let before = page_of([1u32, 2u32, 3u32, 4u32, 5u32, 6u32, 7u32, 8u32])
+    a.keep(Piece { rows: before.clone(), ..piece(0.0, -1) })
+    a.keep(Piece { rows: before.clone(), ..piece(100.0, 1) })
+    a.keep(Piece { rows: before.clone(), ..piece(300.0, 3) })
+    assert a.p.scroll.pieces.len() == 3
+    // From 128 on everything has moved.
+    let after = page_of([1u32, 2u32, 9u32, 9u32, 9u32, 9u32, 9u32, 9u32])
+    a.keep(Piece { rows: after.clone(), ..piece(0.0, -1) })
+    assert a.covers(20.0) && !a.covers(40.0) && a.p.scroll.pieces.len() == 2
+    // Strip 1 is too short now, so it's asked for again.
+    assert a.need(1) == 2u32
+    // One of the page as it was comes late: only what fits of it is taken.
+    a.keep(Piece { rows: before.clone(), ..piece(300.0, 3) })
+    assert a.p.scroll.pieces.len() == 2 && a.strips_wait()
+    a.keep(Piece { rows: move after, ..piece(100.0, 1) })
+    assert a.covers(100.0)
+}

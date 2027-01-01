@@ -47,6 +47,8 @@ pub struct Conn {
     /// The name whose addresses this connection waits for.
     asking: str = ""
     addrs: Vec<std.sys.IpAddr> = []
+    /// On this computer or its network, with `Config.guard_private`: home.blood.
+    home: bool = false
     next_addr: u64 = 0
     /// Sockets still connecting, by attempt number. An empty vector is one that failed.
     dials: Vec<Vec<std.os.Fd>>
@@ -228,6 +230,8 @@ pub fn Io.conn_resolved(mut io: Io, ci: u32, addrs: Vec<std.sys.IpAddr>) needs {
         if open.is_empty() { io.conn_fail(ci, .Blocked, "${io.conns[c].host} is on a private network (${addrs[0].text()})"); return }
         list = move open
     }
+    io.conns[c].home = io.config.guard_private && io.conns[c].via == .Direct && list.any({ a => !is_public(a) })
+    if io.conns[c].home && !io.home_open(ci) { return }
     io.conns[c].addrs = move list
     io.conns[c].stage = .Dialing
     io.conn_dial(ci)

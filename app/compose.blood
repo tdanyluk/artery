@@ -33,10 +33,10 @@ pub fn App.has_still(a: App) -> bool {
     n > 0 && !a.p.scroll.pieces[n - 1].still.is_empty()
 }
 
-/// Copy `pic` into a picture of `w` by `h` pixels, its first row at `top`.
-pub fn blit(mut out: Vec<u8>, w: u64, h: u64, pic: image.Image, top: i64) {
+/// Copy the first `rows` rows of `pic` into a picture of `w` by `h` pixels, from row `top` on.
+pub fn blit(mut out: Vec<u8>, w: u64, h: u64, pic: image.Image, top: i64, most: u64) {
     let pw = pic.w.to_u64()
-    let ph = pic.h.to_u64()
+    let ph = std.num.min(pic.h.to_u64(), most)
     let skip = if top < 0 { (-top).to_u64() } else { 0u64 }
     let at = if top > 0 { top.to_u64() } else { 0u64 }
     if skip >= ph || at >= h { return }
@@ -50,7 +50,7 @@ pub fn blit(mut out: Vec<u8>, w: u64, h: u64, pic: image.Image, top: i64) {
 @derive(Copy)
 struct Part { x: i64, y: i64, w: i64, h: i64 }
 
-/// Fill the part `p` of `out` from the small picture. Row 0 of `out` is row `top` of the page's `length` rows.
+/// Fill the part `p` of `out` from the small picture. Row 0 of `out` is row `top` of the `length` rows it was made of.
 pub fn enlarge(mut out: Vec<u8>, w: u64, h: u64, p: Part, pic: image.Image, top: i64, length: u64) {
     let (pw, ph) = (pic.w.to_u64(), pic.h.to_u64())
     if pw == 0 || ph == 0 || length == 0 { return }
@@ -101,7 +101,7 @@ fn copy_part(mut out: Vec<u8>, w: i64, h: i64, x: i64, y: i64, pixels: [u8], fro
 pub fn App.compose(mut a: App, w: u64, h: u64) {
     let bare = !a.covers(a.p.scroll.shown)
     let slid = a.has_still() && a.offset(a.p.scroll.pieces.len() - 1) != 0
-    if a.canvas.len() != w * h * 4 { a.canvas = Vec.filled(w * h * 4, 255u8) } else if bare { std.slice.fill(mut a.canvas.slice_mut(0, w * h * 4), 255u8) }
+    if a.canvas.len() != w * h * 4 { a.canvas = Vec.filled(w * h * 4, 255u8) } else if bare { a.fill_paper() }
     if !a.p.scroll.small.is_empty() {
         if bare { a.draw_small(w, h, Part { x: 0, y: 0, w: w.to_i64(), h: h.to_i64() }) } else if slid { a.draw_small_under(w, h) }
     }
@@ -109,10 +109,25 @@ pub fn App.compose(mut a: App, w: u64, h: u64) {
     if slid { a.draw_still(w.to_i64(), h.to_i64()) }
 }
 
-/// Fill `p` with what the small picture has there.
+fn App.fill_paper(mut a: App) {
+    let c = a.p.scroll.paper
+    if c[0] == c[1] && c[1] == c[2] { std.slice.fill(mut a.canvas.slice_mut(0, a.canvas.len()), c[0]); return }
+    for i in 0..a.canvas.len() { a.canvas[i] = c[i % 4] }
+}
+
+/// Fill `p` with what the small picture has there. The page may have changed since it was made: then what was below the
+/// change is shown as far down as the page has grown.
 fn App.draw_small(mut a: App, w: u64, h: u64, p: Part) {
-    let top = (a.p.scroll.shown * a.scale).round().to_i64()
-    enlarge(mut a.canvas, w, h, p, a.p.scroll.small[0], top, (a.p.scroll.length * a.scale).round().to_u64())
+    let s: view Scroll = a.p.scroll
+    let top = (s.shown * a.scale).round().to_i64()
+    let was = if s.small_rows.length > 0.0 { s.small_rows.length } else { s.length }
+    let rows = (was * a.scale).round().to_u64()
+    let change = (std.f32.min(fits_to(s.small_rows, s.rows), 1.0e7) * a.scale).round().to_i64() - top
+    let grown = ((s.length - was) * a.scale).round().to_i64()
+    let above = Part { h: std.num.min(p.h, change - p.y), ..p }
+    if above.h > 0 { enlarge(mut a.canvas, w, h, above, a.p.scroll.small[0], top, rows) }
+    let from = std.num.max(p.y, change + std.num.max(grown, 0))
+    if from < p.y + p.h { enlarge(mut a.canvas, w, h, Part { y: from, h: p.y + p.h - from, ..p }, a.p.scroll.small[0], top - grown, rows) }
 }
 
 /// The same where frames that slid leave something out.
@@ -145,7 +160,7 @@ fn App.draw_piece(mut a: App, i: u64, w: u64, h: u64) {
             under.push((p, move was))
         }
     }
-    blit(mut a.canvas, w, h, a.p.scroll.pieces[i].pic, at)
+    blit(mut a.canvas, w, h, a.p.scroll.pieces[i].pic, at, (a.p.scroll.pieces[i].h * a.scale).round().to_u64())
     for (p, was) in under { copy_part(mut a.canvas, w.to_i64(), h.to_i64(), p.x, p.y, was.view_of(), p.w, p.h, Part { x: 0, y: 0, w: p.w, h: p.h }) }
 }
 

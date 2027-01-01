@@ -25,21 +25,25 @@ pub struct Tab {
     /// The answer that has to come before anything else that can wait is sent. 0 for none.
     waiting: u64 = 0
     waiting_ms: u64 = 0
-    /// The newest picture of the page, as base64 JPEG, and where the page was scrolled to in it.
-    frame: str = ""
+    /// The pictures of the page that came and aren't shown yet, oldest first.
+    frames: Vec<Frame> = []
     /// An empty picture of a page that is still coming, and when the first one came: blank.blood.
     blank: Vec<image.Image> = []
     blank_ms: u64 = 0
+    /// What came with the picture that was taken in last: where the page was scrolled to in it, and so on.
     frame_y: f32 = 0.0
     frame_still: Vec<Still> = []
+    frame_rows: Rows = Rows {}
+    frame_veiled: bool = false
     /// What lies over the videos in it: veil.blood.
     veil: Option<Veil> = .None
-    /// The picture that was shown last, still packed: all that a hidden tab keeps to come back with.
-    packed: str = ""
-    packed_y: f32 = 0.0
-    /// What the frame that came changes, its number, and the number of the one on screen: patch.blood.
+    over: Option<image.Image> = .None
+    /// The picture a hidden tab was left with, to come back with, where the page was in it, and since when it's hidden.
+    last: Vec<image.Image> = []
+    last_y: f32 = 0.0
+    hidden_ms: u64 = 0
+    /// What the frame that came changes, and the number of the one on screen: patch.blood.
     patch: Option<Patch> = .None
-    next_no: u64 = 0
     frame_no: u64 = 0
     /// A whole one has been asked for.
     frame_lost: bool = false
@@ -54,6 +58,8 @@ pub struct Tab {
     answer_new: bool = false
     asks: u32 = 0
     hushed: bool = false
+    /// Its pages and frames: media.blood.
+    worlds: Vec<World> = []
     scroll: Scroll = Scroll {}
     pace: Pace = Pace {}
     work: Work = Work {}
@@ -94,7 +100,7 @@ pub fn App.new_tab(mut a: App) {
 
 pub fn App.start_pictures(mut a: App) {
     a.send_size()
-    a.page_command("Page.startScreencast", "{\"format\":\"jpeg\",\"quality\":90,\"maxFramesInFlight\":2,\"parts\":true,\"stay\":true,\"bars\":true}")
+    a.page_command("Page.startScreencast", "{\"shared\":true,\"maxFramesInFlight\":2,\"parts\":true,\"stay\":true,\"bars\":true}")
     a.p.pace.pictures.clear()
 }
 
@@ -104,7 +110,7 @@ pub fn App.show_tab(mut a: App, i: u64) {
     a.enter(front)
     a.page_command("Page.stopScreencast", "{}")
     a.rest(true)
-    a.pack()
+    a.put_away()
     a.p.scroll.pieces.clear()
     a.p.scroll.small.clear()
     a.new_page()
@@ -112,7 +118,7 @@ pub fn App.show_tab(mut a: App, i: u64) {
     a.enter(i)
     a.new_page()
     a.buttons = 0u32
-    a.unpack()
+    a.bring_out()
     a.want_page()
     a.rest(false)
     a.start_pictures()
@@ -131,17 +137,36 @@ pub fn App.rest(mut a: App, on: bool) {
     a.page_command("Page.setWebLifecycleState", "{\"state\":\"$state\"}")
 }
 
-/// Show the picture the tab was left with until the engine sends a new one, if it still has the right width.
-fn App.unpack(mut a: App) {
-    if a.p.packed.is_empty() { return }
-    let y = a.p.packed_y
-    if move decode(a.p.packed) is .Some(pic) {
-        if (pic.w.to_f32() - a.page_w * a.scale).abs() > 2.0 { return }
-        let h = pic.h.to_f32() / a.scale
-        a.p.scroll.shown = y
-        a.p.scroll.target = y
-        a.p.scroll.pieces = [Piece { y, h, strip: -1, at_ms: a.now_ms, pic: move pic }]
+/// Hidden tabs that keep their last picture, like Chrome's. The others come back with the engine's first one.
+const MOST_KEPT: u64 = 5
+
+/// Keep the picture on screen for when the tab, which is now hidden, comes back.
+pub fn App.put_away(mut a: App) {
+    a.p.hidden_ms = a.now_ms
+    let n = a.p.scroll.pieces.len()
+    if n == 0 || a.p.scroll.pieces[n - 1].strip >= 0 { return }
+    let Piece { y, pic, .. } = try { a.p.scroll.pieces.pop()? } catch { _ => return }
+    a.p.last = [move pic]
+    a.p.last_y = y
+    let oldest = a.at
+    let kept: u64 = 1
+    for i in 0..a.tabs.len() {
+        if i == a.at || a.tabs[i].last.is_empty() { continue }
+        kept += 1
+        if oldest == a.at || a.tabs[i].hidden_ms < a.tabs[oldest].hidden_ms { oldest = i }
     }
+    if kept > MOST_KEPT { a.tabs[oldest].last.clear() }
+}
+
+/// Show the picture the tab was left with until the engine sends a new one, if it still has the right width.
+fn App.bring_out(mut a: App) {
+    let pic = try { a.p.last.pop()? } catch { _ => return }
+    if (pic.w.to_f32() - a.page_w * a.scale).abs() > 2.0 { return }
+    let h = pic.h.to_f32() / a.scale
+    let y = a.p.last_y
+    a.p.scroll.shown = y
+    a.p.scroll.target = y
+    a.p.scroll.pieces = [Piece { y, h, strip: -1, at_ms: a.now_ms, pic: move pic }]
 }
 
 /// `tell` is false when the engine already closed the page itself.

@@ -3,22 +3,20 @@ namespace artery
 
 const MS: u64 = 1_000_000
 
-/// Take in the pictures that came. False if there were none. Strips are decoded by a thread of their own,
+/// Take in the pictures that came. False if there were none. Strips are cut by a thread of their own,
 /// so that sliding never waits for them.
-fn take_pictures(mut a: App, mut work: Option<std.sys.Thread<Decoded>>) -> bool needs { std.sys.Threads } {
-    let any = false
-    if !a.p.frame.is_empty() {
-        any = a.take_picture()
-    } else if a.take_blank() { any = true }
+fn take_pictures(mut a: App, mut work: Option<std.sys.Thread<Cut>>) -> bool needs { std.sys.Threads, Pictures } {
+    let any = if a.p.frames.is_empty() { a.take_blank() } else { a.take_pictures() }
     let ready = if work is .Some(t) { t.is_finished() } else { false }
     if ready { if move std.mem.replace(mut work, .None) is .Some(t) { if a.take_strips(std.sys.Thread.join(move t)) { any = true } } }
-    if work.is_none() && !a.p.scroll.data.is_empty() {
+    if work.is_none() && a.p.scroll.data.is_some() {
+        let shot = move std.mem.replace(mut a.p.scroll.data, .None) ?? return any
         let strip = a.p.scroll.data_strip
         let at_ms = if strip == SMALL { a.p.scroll.small_ms } else { a.p.scroll.strip_ms }
-        let todo = Undecoded { data: std.mem.replace(mut a.p.scroll.data, ""), turn: a.p.scroll.turn, strip, at_ms, strip_px: a.page_h * a.scale, lead_px: lead_of(1, a.page_h) * a.scale }
-        match move std.sys.Thread.spawn(move todo, std.sys.Thread.Options {}, decode_strips) {
+        let todo = Uncut { session: a.p.session.clone(), shot: move shot, turn: a.p.scroll.turn, strip, at_ms, strip_px: a.page_h * a.scale, lead_px: lead_of(1, a.page_h) * a.scale, rows: a.p.scroll.data_rows.clone() }
+        match move std.sys.Thread.spawn(move todo, std.sys.Thread.Options {}, cut_strips) {
             .Ok(t) => { if move std.mem.replace(mut work, .Some(move t)) is .Some(old) { let _ = std.sys.Thread.join(move old) } }
-            .Err(e) => { let std.sys.Thread.SpawnError { arg, .. } = move e; if a.take_strips(decode_strips(move arg)) { any = true } }
+            .Err(e) => { let std.sys.Thread.SpawnError { arg, .. } = move e; if a.take_strips(cut_strips(move arg)) { any = true } }
         }
     }
     any
@@ -67,7 +65,7 @@ fn save_changes(mut a: App) needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
     std.sys.Fs.write(settings_path(), std.bytes.Bytes.into_vec(move bytes)) catch { _ => { a.p.status = "Not saved: settings.json can't be written."; return } }
     let old = std.mem.replace(mut a.settings, move s)
     if old.photos != a.settings.photos || old.scripts != a.settings.scripts { a.limit_all() }
-    if old.as_chrome != a.settings.as_chrome { a.identify_all() }
+    if old.who.text() != a.settings.who.text() { a.identify_all() }
 }
 
 /// Entries chosen in the menu of the title bar.
@@ -124,7 +122,9 @@ fn exchange(mut a: App, mut conn: http.WsConn, wait_ns: u64) -> bool
 }
 
 struct Link {
-    port: u16
+    /// Where the engine tells its port, and the port, 0 until then.
+    folder: str
+    port: u16 = 0
     token: str
     /// The engine is gone or never came. Don't try again.
     lost: bool
@@ -133,7 +133,7 @@ struct Link {
 
 /// One turn of the engine connection: connect if there is none yet, otherwise exchange messages.
 fn tend(mut a: App, mut link: Link, move conn: Option<http.WsConn>) -> Option<http.WsConn>
-    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     if move conn is .Some(c) {
         let live = move c
         if exchange(mut a, mut live, 4 * MS) { return .Some(move live) }
@@ -143,16 +143,17 @@ fn tend(mut a: App, mut link: Link, move conn: Option<http.WsConn>) -> Option<ht
         return .None
     }
     if link.lost { return .None }
-    let fresh = connect(link.port, link.token) catch {
-        _ => {
-            if std.sys.Clock.now() > link.give_up { link.lost = true; a.engine_missing("It was started but doesn't answer.") }
-            return .None
-        }
+    if link.port == 0 { link.port = told_port(link.folder) }
+    let fresh: Option<http.WsConn> = if link.port == 0 { .None } else { try { .Some(connect(link.port, link.token)?) } catch { _ => .None } }
+    let .Some(fresh) = move fresh else {
+        if std.sys.Clock.now() > link.give_up { link.lost = true; a.engine_missing("It was started but doesn't answer.") }
+        return .None
     }
     a.command(100, "", "Target.setDiscoverTargets", "{\"discover\":true}")
     a.connected = true
     a.allow_downloads()
     a.fill_jar()
+    a.fill_stores()
     a.want_page()
     .Some(move fresh)
 }
@@ -164,6 +165,7 @@ fn begin(first: str, private: bool) -> App needs { Files, std.sys.Host } {
     a.chrome = chrome_version()
     a.files.folder = downloads_folder()
     start_jar(mut a)
+    start_stores(mut a)
     // Pages must not guess the name their players listen to. Without one there is no sound or video.
     a.media_name = random_token() catch { _ => "" }
     let back = a.settings.keep_tabs && !private && a.bring_back(read_last_tabs(), first.is_empty())
@@ -196,10 +198,10 @@ fn launch(mut a: App) -> (Link, Option<std.sys.IoChild>) needs { std.sys.Host } 
     let exe = engine_path()
     // Without a secret token the engine must not run at all.
     let token = random_token() catch { _ => "" }
-    let port = free_port() catch { _ => 0u16 }
-    let child: Option<std.sys.IoChild> = if token.is_empty() || port == 0 { .None } else { try { .Some(start_engine(exe, port, token, a.settings.aws)?) } catch { _ => .None } }
+    let folder = port_folder(random_token() catch { _ => "" })
+    let child: Option<std.sys.IoChild> = if token.is_empty() || folder.ends_with("-") { .None } else { try { .Some(start_engine(exe, folder, token, a.settings.aws)?) } catch { _ => .None } }
     if child.is_none() { a.engine_missing("It couldn't be started. It belongs here: $exe") }
-    let link = Link { port, token, lost: child.is_none(), give_up: std.sys.Clock.now() + 20_000 * MS }
+    let link = Link { folder, token, lost: child.is_none(), give_up: std.sys.Clock.now() + 20_000 * MS }
     (move link, move child)
 }
 
@@ -214,8 +216,8 @@ fn launch_again(mut a: App, mut link: Link, mut child: Option<std.sys.IoChild>) 
 struct Seen { title: str = "", status: str = "", at: u64 }
 
 /// Take in what changed since the last turn, and show it.
-fn refresh(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut work: Option<std.sys.Thread<Decoded>>, mut seen: Seen, played: bool)
-    needs { std.sys.Threads, std.sys.Host, Caption, Media, ui.WindowHost } {
+fn refresh(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut work: Option<std.sys.Thread<Cut>>, mut seen: Seen, played: bool)
+    needs { std.sys.Threads, Pictures, std.sys.Host, Caption, Media, ui.WindowHost } {
     let line = a.looks()
     let came = take_pictures(mut a, mut work)
     let tick = std.sys.Clock.now()
@@ -230,7 +232,7 @@ fn refresh(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut work: Option
 }
 
 /// What else is due now and then.
-fn tend_rest(mut a: App) needs { Files, Caption, Processes, std.sys.Host } {
+fn tend_rest(mut a: App) needs { Files, Pictures, Caption, Processes, std.sys.Host } {
     a.tend_bar()
     a.tidy()
     a.tend_rest_memory()
@@ -239,8 +241,11 @@ fn tend_rest(mut a: App) needs { Files, Caption, Processes, std.sys.Host } {
     tend_last_tabs(mut a, false)
     a.ask_jar()
     tend_jar(mut a)
+    a.ask_stores()
+    tend_stores(mut a)
     tend_private(mut a)
     a.tend_tasks()
+    Pictures.tidy()
 }
 
 /// The next picture of the window, if it needs one.
@@ -250,14 +255,14 @@ fn show(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) needs { ui.WindowHo
     if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut w, kind, w.wants_frame()) }
 }
 
-fn wind_down(mut a: App, move work: Option<std.sys.Thread<Decoded>>, move conn: Option<http.WsConn>) needs { std.sys.Threads, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Fs, http.HostLookup, tls.Tls } {
+fn wind_down(mut a: App, move work: Option<std.sys.Thread<Cut>>, move conn: Option<http.WsConn>) needs { std.sys.Threads, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Fs, http.HostLookup, tls.Tls } {
     // Whoever closes the last tab wants none back, but the one before is still known.
     if !a.quit { tend_last_tabs(mut a, true) }
     if move work is .Some(t) { let _ = std.sys.Thread.join(move t) }
     if move conn is .Some(c) { http.WsConn.abort(move c) }
 }
 
-fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Files, Caption, Processes, Media, Feeds, ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
+fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Pictures, Files, Caption, Processes, Media, Feeds, ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
     let sh = ui.Window.open(1200.0, 800.0, "Artery", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
     if !sh.is_open() { std.sys.Stdio.eprintln("artery: could not open a window"); return 2 }
     defer sh.close()
@@ -274,7 +279,7 @@ fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Files, Caption, Proces
     let w = ui.Scene.open<Msg>(64, 1200.0, 800.0)
     let ev = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
     let text = ui.OutlineText {}
-    let work: Option<std.sys.Thread<Decoded>> = .None
+    let work: Option<std.sys.Thread<Cut>> = .None
     let open = true
     let seen = Seen { at: std.sys.Clock.now() }
     while open {
@@ -301,5 +306,5 @@ fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Files, Caption, Proces
 }
 
 pub fn main() -> u8 {
-    provide { Files, Caption, Processes, Media, Feeds, std.sys.Host, std.sys.Threads.Live, ui.WindowHost, http.DnsLookup, tls.Disabled } { run(std.sys.Env.arg(0) ?? "", std.sys.Env.arg(1) ?? "") }
+    provide { Files, Pictures, Caption, Processes, Media, Feeds, std.sys.Host, std.sys.Threads.Live, ui.WindowHost, http.DnsLookup, tls.Disabled } { run(std.sys.Env.arg(0) ?? "", std.sys.Env.arg(1) ?? "") }
 }

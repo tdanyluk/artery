@@ -17,6 +17,7 @@ try {
   [W]::Shot($h, "$Shots\find.png")
   [W]::Key($h, 13)
   Wait-Title 'Enter again finds the next one' 'at [1-9]* needle 2*' 6
+  [W]::Click($h, 190, 320); Wait-Title 'the page hears a click while the box is open' '*clicked' 4
   [W]::Key($h, 27); Start-Sleep -Milliseconds 400
   [Keys2]::Ctrl($h, 0x6B)
   Wait-Title 'Ctrl and + makes the page larger' '*wide 1091*' 6

@@ -1,21 +1,16 @@
-/// Turns the pictures of strips into pixels, on a thread of its own.
+/// Reads the pictures of strips and cuts them, on a thread of its own.
 namespace artery
 
-/// What the picture thread gets, and what it makes of it.
-pub struct Undecoded { data: str, turn: u64, strip: i64, at_ms: u64, strip_px: f32, lead_px: f32 }
-pub struct Decoded { turn: u64, strip: i64, at_ms: u64, pics: Vec<image.Image> }
+/// What the picture thread gets, and what it makes of it. `session`: the page whose picture it is.
+pub struct Uncut { session: str, shot: Shot, turn: u64, strip: i64, at_ms: u64, strip_px: f32, lead_px: f32, rows: Rows }
+pub struct Cut { session: str, shot: Shot, there: bool = false, turn: u64, strip: i64, at_ms: u64, pics: Vec<image.Image>, rows: Rows = Rows {} }
 
-pub fn decode(data: str) -> Option<image.Image> {
-    let bytes: buf<u8> = std.buf.new<u8>()
-    let _ = std.enc.base64_decode(data, .Standard, mut bytes) catch { _ => return .None }
-    .Some(image.decode(bytes.view_of(), image.Caps.default()) catch { _ => return .None })
-}
-
-/// Decode a picture and cut it into strips. Each begins `lead_px` earlier than its place, so the rows there are in two
+/// Read a picture and cut it into strips. Each begins `lead_px` earlier than its place, so the rows there are in two
 /// of them; the first strip of a page has none before it.
-pub fn decode_strips(move u: Undecoded) -> Decoded {
-    let out = Decoded { turn: u.turn, strip: u.strip, at_ms: u.at_ms, pics: [] }
-    let pic = decode(u.data) ?? return move out
+pub fn cut_strips(move u: Uncut) -> Cut needs { Pictures } {
+    let out = Cut { session: u.session.clone(), shot: u.shot.clone(), turn: u.turn, strip: u.strip, at_ms: u.at_ms, pics: [], rows: u.rows.clone() }
+    let pic = move u.shot.read() ?? return move out
+    out.there = true
     if u.strip == SMALL { out.pics.push(move pic); return move out }
     let first = if u.strip == 0 { 0.0f32 } else { u.lead_px }
     let row = pic.w.to_u64() * 4
@@ -35,17 +30,23 @@ pub fn decode_strips(move u: Undecoded) -> Decoded {
 }
 
 /// Take in what the picture thread made, unless the page changed meanwhile.
-pub fn App.take_strips(mut a: App, move d: Decoded) -> bool {
+pub fn App.take_strips(mut a: App, move d: Cut) -> bool {
+    a.give_back(d.session, d.shot)
+    a.picture_read(d.there)
     if d.turn != a.p.scroll.turn || a.p.scroll.fresh || a.p.scroll.pieces.is_empty() { return false }
     let bare = !a.covers(a.p.scroll.shown)
-    if d.strip == SMALL { a.p.scroll.small = std.mem.replace(mut d.pics, []); return bare }
+    if d.strip == SMALL {
+        a.p.scroll.small = std.mem.replace(mut d.pics, [])
+        a.p.scroll.small_rows = d.rows.clone()
+        return bare
+    }
     let k = d.strip
     while !d.pics.is_empty() {
         let pic = d.pics.remove(0) catch { _ => return bare }
         // Only a strip of today's width fits.
         if (pic.w.to_f32() - a.page_w * a.scale).abs() < 2.0 {
             let h = pic.h.to_f32() / a.scale
-            a.keep(Piece { y: k.to_f32() * a.page_h - lead_of(k, a.page_h), h, strip: k, at_ms: d.at_ms, pic: move pic })
+            a.keep(Piece { y: k.to_f32() * a.page_h - lead_of(k, a.page_h), h, strip: k, at_ms: d.at_ms, pic: move pic, rows: d.rows.clone() })
         }
         k += 1
     }

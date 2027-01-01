@@ -12,6 +12,8 @@ fn long_page() -> App {
     a
 }
 
+fn lent() -> Shot { Shot { name: "ab", size: 16, w: 2, h: 2, row: 8 } }
+
 fn piece(y: f32, strip: i64) -> Piece { Piece { y, h: 100.0, strip, at_ms: 5_000, pic: image.Image { w: 10, h: 100, pixels: Vec.filled(4000, 7u8) } } }
 
 fn wheel(mut a: App, dy: f32) { a.page_input(event(.Wheel { dx: 0.0, dy, precise: false }, ui.Mods {})) }
@@ -83,13 +85,13 @@ test "strips of an earlier page are dropped" {
     let a = long_page()
     a.keep(piece(0.0, -1))
     let turn = a.p.scroll.turn
-    assert a.take_strips(Decoded { turn, strip: 3, at_ms: 5_000, pics: nines(2) })
+    assert a.take_strips(Cut { session: "S1", shot: lent(), there: true, turn, strip: 3, at_ms: 5_000, pics: nines(2) })
     assert a.covers(300.0) && a.covers(400.0) && !a.covers(450.0)
     a.new_page()
     a.start_page(0.0)
     a.p.scroll.length = 1000.0
     a.keep(piece(0.0, -1))
-    assert !a.take_strips(Decoded { turn, strip: 3, at_ms: 5_000, pics: nines(2) })
+    assert !a.take_strips(Cut { session: "S1", shot: lent(), there: true, turn, strip: 3, at_ms: 5_000, pics: nines(2) })
     assert !a.covers(300.0)
 }
 

@@ -147,3 +147,22 @@ test "a right-click on the home icon opens its menu" {
     a.pick(.UseHome)
     assert a.menu.is_none() && a.changes.len() == 1 && a.changes[0] is .Home { url } && url == "https://a.test/x"
 }
+
+fn world_text(ctx: u64, origin: str, frame: str) -> str {
+    "{\"method\":\"Runtime.executionContextCreated\",\"sessionId\":\"S1\",\"params\":{\"context\":{\"id\":$ctx,\"origin\":\"$origin\",\"auxData\":{\"frameId\":\"$frame\"}}}}"
+}
+
+test "whose page asks comes from the engine, not from the page" {
+    let a = ready()
+    a.p.target = "T"
+    a.receive(world_text(1, "https://a.test", "T"))
+    a.receive(world_text(2, "https://a.test", "F"))
+    a.receive(world_text(3, "https://b.test", "G"))
+    let said = "{\"do\":\"open\",\"id\":1,\"url\":\"https://bank.test/x\",\"page\":\"https://bank.test/\"}"
+    let v = std.json.Value.parse(said) catch { _ => { assert false; return } }
+    for ctx in [1u64, 2u64, 3u64, 4u64] { a.ask_cookies(MediaAsk { session: "S1", ctx, text: said.clone() }, v) }
+    // The page and a frame of its own site, then another site's frame; one the engine never told of gets nothing.
+    assert a.opening.len() == 3 && a.opening[0].page == "https://a.test" && a.opening[1].page == "https://a.test" && a.opening[2].page.is_empty()
+    a.receive("{\"method\":\"Runtime.executionContextsCleared\",\"sessionId\":\"S1\",\"params\":{}}")
+    assert a.p.worlds.is_empty() && a.opening.is_empty()
+}

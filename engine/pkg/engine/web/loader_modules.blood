@@ -168,9 +168,25 @@ priv fn module_address(h: Host, from: str, name: str) -> Option<str> {
 }
 
 priv fn import_request(mut h: Host, url: str, json: bool) -> u32 {
+    let known = h.view.scripts.modules.contains(url)
     let ix = module_dependency(mut h, url, json)
-    if ix != NO_SLOT { h.view.scripts.items[ix].importing = true }
+    if ix == NO_SLOT { return ix }
+    h.view.scripts.items[ix].importing = true
+    if known { modules_again(mut h, ix) }
     ix
+}
+
+/// Ours: an import asks again for what didn't arrive the last time, for `root` and for what it needs. Otherwise one
+/// request that was lost or called off would break the module for as long as the page lives.
+priv fn modules_again(mut h: Host, root: u32) {
+    let .Some(order) = execution_order(h.view.scripts, root) else { return }
+    for k in order {
+        if !(h.view.scripts.items[k].state is .Failed) || h.view.scripts.items[k].fault.is_some() { continue }
+        h.view.scripts.items[k].state = .Loading
+        h.view.scripts.items[k].deps = []
+        let url = h.view.scripts.items[k].url.clone()
+        request_script(mut h, k, url, true)
+    }
 }
 
 // JS trees are transferred without copying. JSON is decoded but not parsed

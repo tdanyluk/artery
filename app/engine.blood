@@ -53,7 +53,7 @@ fn App.page_made(mut a: App, id: u64, v: std.json.Value) {
     a.start_media()
     if !a.settings.photos { a.limit_photos() }
     if !a.settings.scripts { a.limit_scripts() }
-    if a.settings.as_chrome { a.identify() }
+    a.identify()
     if a.at == a.front { a.start_pictures() } else { a.send_size(); a.rest(true) }
     if !a.p.first_url.is_empty() {
         let url = std.mem.replace(mut a.p.first_url, "")
@@ -96,13 +96,18 @@ fn App.answer(mut a: App, id: u64, r: std.json.Value) {
         ID_FIND => a.found(r)
         ID_PRINT => a.printed(r)
         ID_JAR => a.jar_came(r)
+        ID_STORES => a.stores_came(r)
         ID_USE => a.use_came(r)
         ID_PAGES => a.pages_came(r)
         ID_SCROLL => a.scroll_came(r)
         ID_STRIP => {
             // -1 when the page changed while it was drawn.
             a.p.scroll.data_strip = std.mem.replace(mut a.p.scroll.strip, -1)
-            a.p.scroll.data = if a.p.scroll.data_strip == -1 { "" } else { field_str(r, "data") }
+            if move shot_in(r, "shared") is .Some(s) {
+                let session = a.p.session.clone()
+                if a.p.scroll.data_strip == -1 { a.give_back(session, s) } else { a.p.scroll.data = .Some(move s) }
+            }
+            a.p.scroll.data_rows = rows_in(r)
         }
         _ => {}
     }
@@ -164,20 +169,21 @@ fn App.loaded(mut a: App) {
     a.p.scroll.stale_ms = a.now_ms
     a.jar.asked_ms = 0
     // The engine sends no picture of a page that looks the same as the one before, such as an empty one.
-    if a.at == a.front && a.p.scroll.pieces.is_empty() && a.p.frame.is_empty() { a.start_pictures() }
+    if a.at == a.front && a.p.scroll.pieces.is_empty() && a.p.frames.is_empty() { a.start_pictures() }
     a.ask_history()
 }
 
 fn App.event(mut a: App, method: str, session: str, p: std.json.Value) {
     match method {
         "Page.screencastFrame" => a.frame_came(p)
+        "Page.screencastFailed" => a.no_pictures()
         "Page.frameNavigated" => a.navigated(session, p)
         "Page.javascriptDialogOpening" => a.asked(p)
         "Page.fileChooserOpened" => a.wants_files(session, p)
         "Browser.downloadWillBegin" => a.load_starts(p)
         "Browser.downloadProgress" => a.load_moves(p)
         "Page.javascriptDialogClosed" => { a.p.ask = .None; a.touch() }
-        "Runtime.bindingCalled" | "Runtime.executionContextDestroyed" | "Runtime.executionContextsCleared" => a.media_event(method, session, p)
+        "Runtime.bindingCalled" | "Runtime.executionContextCreated" | "Runtime.executionContextDestroyed" | "Runtime.executionContextsCleared" => a.media_event(method, session, p)
         "Fetch.requestPaused" => a.refuse_photo(session, p)
         "Page.navigatedWithinDocument" => {
             if session == a.p.session { a.show_url(field_str(p, "url")); a.ask_history() }
@@ -190,18 +196,10 @@ fn App.event(mut a: App, method: str, session: str, p: std.json.Value) {
 
 fn App.frame_came(mut a: App, p: std.json.Value) {
     a.picture_came(field_num(p, "sessionId").to_u64())
-    if a.at != a.front { return }
-    if !a.p.frame.is_empty() { let _ = a.take_picture() }
-    a.p.frame = field_str(p, "data")
-    a.p.patch = .None
-    if p.get_view("metadata") is .Some(m) {
-        a.p.patch = patch_in(m)
-        a.p.next_no = field_num(p, "sessionId").to_u64()
-        let y = field_num(m, "scrollOffsetY").to_f32()
-        a.p.frame_still = stills_in(m)
-        a.p.veil = veil_in(m, y)
-        a.frame_at(y)
-    }
+    let f = frame_in(p, p.get_view("metadata") ?? return)
+    if a.at != a.front { a.drop_frame(f); return }
+    a.frame_at(f.y)
+    a.p.frames.push(move f)
 }
 
 /// What happens to whole pages: they come, go, and crash.
@@ -251,13 +249,33 @@ fn App.target_info(mut a: App, t: std.json.Value) {
     if a.find_tab({ x => x.target == opener }).is_some() { a.page_opened(id, if url.starts_with("http") { url } else { "" }) }
 }
 
-/// A port nobody is using right now.
-pub fn free_port() -> u16 needs { std.sys.Net } fails { std.sys.IoError } {
-    let addr = std.sys.SocketAddr.parse_ip("127.0.0.1", 0) ?? fail std.sys.IoError { kind: .Invalid, path: "127.0.0.1" }
-    let fd: std.os.Fd = std.sys.Net.listen(addr, std.sys.ListenOptions { backlog: 1 })?
-    let port = std.sys.Net.local_port(fd) catch { e => { std.sys.Net.close_quiet(move fd); fail e } }
-    std.sys.Net.close_quiet(move fd)
+/// The folder where the engine says which port it listens on. If this window chose the port, another program could take
+/// it first and would be told the token. `name` is one nobody can guess.
+pub fn port_folder(name: str) -> str needs { std.sys.Env } {
+    let temp = std.sys.Env.var("TEMP") ?? std.sys.Env.var("TMPDIR") ?? "/tmp"
+    std.path.join_in(std.path.host_flavor(), temp, "artery-$name")
+}
+
+/// The port, once the engine has written it down. 0 before.
+pub fn told_port(folder: str) -> u16 needs { std.sys.Fs } {
+    let path = std.path.join_in(std.path.host_flavor(), folder, "DevToolsActivePort")
+    let text = std.sys.Fs.read_text(path) catch { _ => return 0u16 }
+    let port = port_in(text)
+    if port != 0 {
+        std.sys.Fs.remove(path) catch { _ => {} }
+        std.sys.Fs.remove(folder) catch { _ => {} }
+    }
     port
+}
+
+fn port_in(text: str) -> u16 {
+    let end = text.find("\n") ?? return 0u16
+    let n = text[..end].trim().parse_u64() ?? 0
+    if n < 65_536 { n.to_u16() } else { 0u16 }
+}
+
+test "the port is on the first line" {
+    assert port_in("50123\n/devtools/browser/ab") == 50_123 && port_in("501") == 0 && port_in("x\n") == 0 && port_in("70000\n") == 0
 }
 
 pub fn random_token() -> str needs { std.sys.Random } fails { std.os.Errno } {
@@ -283,11 +301,11 @@ const ENGINE_ENV: [str; 14] = [
     "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "LANG",
 ]
 
-/// Start the engine on `port`. It ends with this program. The token keeps other
+/// Start the engine, which writes its port to `folder`. It ends with this program. The token keeps other
 /// programs and web pages on this computer from controlling it. `aws`: AWS-LC encrypts connections.
-pub fn start_engine(exe: str, port: u16, token: str, aws: bool) -> std.sys.IoChild needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+pub fn start_engine(exe: str, folder: str, token: str, aws: bool) -> std.sys.IoChild needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
     let cmd = std.sys.command(exe)
-    for x in ["serve", "--cdp", "--port", "$port", "--allow-private-networks"] { cmd.args.push(x.clone()) }
+    for x in ["serve", "--cdp", "--port", "0", "--user-data-dir=$folder", "--allow-private-networks"] { cmd.args.push(x.clone()) }
     let env: Vec<str> = []
     for name in ENGINE_ENV {
         if std.sys.Env.var(name) is .Some(value) { env.push("$name=$value") }
@@ -295,6 +313,8 @@ pub fn start_engine(exe: str, port: u16, token: str, aws: bool) -> std.sys.IoChi
     env.push("BLOOD_BROWSER_TOKEN=$token")
     // This window may save downloads and give a page the files that were chosen for it.
     env.push("BLOOD_BROWSER_CLIENT_FILES=1")
+    // This PC and the home network are only for pages the user opened there, not for what other sites ask for.
+    env.push("BLOOD_BROWSER_GUARD_PRIVATE=1")
     env.push("BLOOD_BROWSER_TLS=${if aws { "aws-lc" } else { "builtin" }}")
     cmd.env = .Some(env)
     let opts = std.sys.SpawnOptions.piped()

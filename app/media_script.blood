@@ -71,7 +71,7 @@ pub const MEDIA_SCRIPT: str = r#"
     s.id = ++last; s.open = true; s.net = 2;
     live.set(s.id, s);
     const el = s.el;
-    say(s, 'open', { url: ms ? 'feed:' : s.url, agent: navigator.userAgent, page: location.href, from: ms ? '' : from(s.url), video: el.localName === 'video', volume: el.volume, muted: el.muted, loop: el.loop, rate: s.rate, time: s.first, play: !s.paused });
+    say(s, 'open', { url: ms ? 'feed:' : s.url, agent: navigator.userAgent, from: ms ? '' : from(s.url), video: el.localName === 'video', volume: el.volume, muted: el.muted, loop: el.loop, rate: s.rate, time: s.first, play: !s.paused });
     fire(el, 'loadstart');
     if (ms) attach(s, ms);
     if (!timer) timer = setInterval(look, 200);

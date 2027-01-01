@@ -5,7 +5,6 @@ namespace artery
 
 pub const ID_JAR: u64 = 13
 const JAR_EVERY_MS: u64 = 10_000
-const JAR_ROOM: u64 = 4_194_304
 
 /// `text` is what the engine told last, `kept` what the file holds; both as a JSON list.
 /// `there`: the file was seen. `cleared`: answers that are still on their way tell of cookies that are gone.
@@ -33,6 +32,7 @@ fn App.jar_came(mut a: App, r: std.json.Value) {
 /// Sign out everywhere, also in the other windows: they do the same when they find the file gone.
 fn App.clear_cookies(mut a: App) {
     a.command(ID_REST, "", "Storage.clearCookies", "{}")
+    a.clear_stores()
     a.jar.text = ""
     a.jar.cleared = true
     a.jar.asked_ms = a.now_ms
@@ -106,7 +106,7 @@ test "cookies with an end date are kept until they are cleared" {
     assert a.outbox.len() == 2
     a.clear_cookies()
     a.jar_came(v)
-    assert a.jar.text.is_empty() && a.outbox.len() == 3
+    assert a.jar.text.is_empty() && a.outbox[2].contains("clearCookies")
     a.now_ms += JAR_EVERY_MS
     a.ask_jar()
     a.jar_came(v)

@@ -14,5 +14,7 @@ Package {
             lib_dirs: ["vendor/windows-x64/lib"]
             libs: ["anomaly_awslc_ssl", "anomaly_awslc_crypto", "ws2_32", "advapi32", "bcrypt", "user32"]
         }
+        // tools/vendor-awslc-linux.sh
+        linux: Link { include_dirs: ["vendor/linux-x64/include"], lib_dirs: ["vendor/linux-x64/lib"], libs: ["anomaly_awslc_ssl", "anomaly_awslc_crypto"] }
     }
 }

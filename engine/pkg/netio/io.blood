@@ -93,6 +93,8 @@ priv struct DnsWait { look: Lookup, fd: Vec<std.os.Fd>, live: bool, tx: std.byte
 
 pub linear struct Io {
     config: net.Config
+    /// Names on this computer or its network whose pages were opened: home.blood.
+    homes: Set<str> = Set.new()
     font_lock: Vec<std.os.Fd>
     font_owner: u64 = 0
     font_expiry: u64 = 0

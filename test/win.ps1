@@ -16,8 +16,9 @@ public static class W {
   public struct P { public int X, Y; } public struct R { public int L, T, Ri, B; }
   static IntPtr L(int x, int y) { return (IntPtr)(((y & 0xffff) << 16) | (x & 0xffff)); }
   static double S(IntPtr h) { return GetDpiForWindow(h) / 96.0; }
+  // Press and release go out together: if the PC's own pointer crosses the window in between, the page sees a drag.
   public static void Click(IntPtr h, double x, double y) { int a=(int)(x*S(h)), b=(int)(y*S(h));
-    PostMessageW(h,0x200,IntPtr.Zero,L(a,b)); PostMessageW(h,0x201,(IntPtr)1,L(a,b)); System.Threading.Thread.Sleep(60); PostMessageW(h,0x202,IntPtr.Zero,L(a,b)); }
+    PostMessageW(h,0x200,IntPtr.Zero,L(a,b)); PostMessageW(h,0x201,(IntPtr)1,L(a,b)); PostMessageW(h,0x202,IntPtr.Zero,L(a,b)); System.Threading.Thread.Sleep(60); }
   public static void RightClick(IntPtr h, double x, double y) { int a=(int)(x*S(h)), b=(int)(y*S(h));
     PostMessageW(h,0x200,IntPtr.Zero,L(a,b)); PostMessageW(h,0x204,(IntPtr)2,L(a,b)); System.Threading.Thread.Sleep(60); PostMessageW(h,0x205,IntPtr.Zero,L(a,b)); }
   public static void Mouse(IntPtr h, uint m, double x, double y) { PostMessageW(h, m, (IntPtr)(m == 0x202 ? 0 : m == 0x201 ? 1 : held), L((int)(x*S(h)), (int)(y*S(h)))); if (m == 0x201) held = 1; if (m == 0x202) held = 0; } static int held;

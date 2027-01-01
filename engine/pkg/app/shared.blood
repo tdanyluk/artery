@@ -1,0 +1,115 @@
+/// Ours: whole pictures for a client on the same PC, through memory that both can see, with nothing packed or lost.
+/// A client asks with `"shared":true`. It then gets, in place of `data`, `shared`: the block's name, its size, and the
+/// picture's width, height and bytes per row, RGBA. It hands a block back with `Page.releasePicture`; until then
+/// nobody writes to it. There is no second way: without such memory the command fails, and a screencast ends with
+/// `Page.screencastFailed`.
+namespace app
+
+shareable extern service Shared {
+    fn make(size: u64, mut name: [u8]) -> i32 = "blood_shared_make";
+    fn write(i: i32, from: [u8]) -> i32 = "blood_shared_write";
+    fn drop(i: i32) = "blood_shared_drop";
+}
+
+priv struct Block { no: i32, name: str, size: u64, lent: bool = false, used_ns: u64 = 0 }
+
+/// The blocks of a page.
+pub struct Shelf { blocks: Vec<Block> = [] }
+
+priv const MOST_BLOCKS: u64 = 8
+/// A block nobody used for so long is given back.
+priv const BLOCK_REST: u64 = 5_000_000_000
+
+/// Whether `n` pictures can be lent now. If not, they are skipped: a page never waits for its client.
+pub fn Shelf.has_room(s: Shelf, n: u64) -> bool {
+    let lent: u64 = 0
+    for b in s.blocks { if b.lent { lent += 1 } }
+    lent + n <= MOST_BLOCKS
+}
+
+priv fn shared_drop(no: i32) needs { Shared } { Shared.drop(no) }
+
+priv fn shared_make(size: u64) -> Option<Block> needs { Shared } {
+    let name: Vec<u8> = Vec.filled(32, 0u8)
+    let no = Shared.make(size, mut name)
+    if no < 0 { return .None }
+    while name.len() > 0 && name[name.len() - 1] == 0 { let _ = try name.pop() }
+    .Some(Block { no, name: std.text.from_utf8_lossy(name), size })
+}
+
+/// Give back what is free and too small or unused.
+pub fn Shelf.tidy(mut s: Shelf, need: u64) needs { Shared } {
+    let now = std.perf.now_ns()
+    let i: u64 = 0
+    while i < s.blocks.len() {
+        let b: view Block = s.blocks[i]
+        if b.lent || (now < b.used_ns + BLOCK_REST && (need == 0 || b.size >= need)) { i += 1; continue }
+        shared_drop(b.no)
+        let _ = try s.blocks.remove(i)
+    }
+}
+
+/// The smallest free block for so many bytes, made when there is none.
+pub fn Shelf.find(mut s: Shelf, need: u64) -> Option<u64> needs { Shared } {
+    let best: Option<u64> = .None
+    for i in 0..s.blocks.len() {
+        if s.blocks[i].lent || s.blocks[i].size < need { continue }
+        if best is .Some(k) { if s.blocks[k].size <= s.blocks[i].size { continue } }
+        best = .Some(i)
+    }
+    if best.is_some() { return best }
+    s.tidy(need)
+    if s.blocks.len() >= MOST_BLOCKS { return .None }
+    s.blocks.push(shared_make(need)?)
+    .Some(s.blocks.len() - 1)
+}
+
+/// Lend a picture. What to tell the client, as JSON, or nothing when that can't be done.
+pub fn Shelf.lend(mut s: Shelf, w: u32, h: u32, px: [u8]) -> Option<str> needs { Shared } {
+    let need = w.to_u64() * h.to_u64() * 4
+    if need == 0 || px.len() != need { return .None }
+    let i = s.find(need)?
+    let no = s.blocks[i].no
+    if Shared.write(no, px) != 1 { return .None }
+    s.blocks[i].lent = true
+    s.blocks[i].used_ns = std.perf.now_ns()
+    .Some("{\"name\":\"${s.blocks[i].name}\",\"size\":${s.blocks[i].size},\"w\":$w,\"h\":$h,\"row\":${w.to_u64() * 4}}")
+}
+
+/// Lend a frame and what lies over its videos, as the texts of an event. Both or none.
+pub fn Shelf.lend_both(mut s: Shelf, pic: raster.Bitmap, open: Option<raster.Bitmap>) -> Option<(str, str)> needs { Shared } {
+    let over = if open is .Some(o) { s.lend(o.w, o.h, o.px.view_of())? } else { "\"\"" }
+    let .Some(frame) = s.lend(pic.w, pic.h, pic.px.view_of()) else {
+        if open.is_some() { for b in mut s.blocks { if over.contains(b.name) { b.lent = false } } }
+        return .None
+    }
+    .Some(("\"shared\":$frame", over))
+}
+
+pub fn Shelf.release(mut s: Shelf, name: str) needs { Shared } {
+    for b in mut s.blocks { if b.name == name { b.lent = false } }
+    s.tidy(0)
+}
+
+/// A strip of the page, or all of it made smaller, for a client that slides pictures of it: `Page.captureScreenshot`
+/// with `"shared":true`.
+priv fn shared_shot(mut c: Cdp, mut p: web.Page, v: std.json.Value) -> str needs { Shared, std.tasks.Tasks } fails { CdpError } {
+    if !j_has(v, "clip") { fail cdp_params("A shared picture needs a clip") }
+    if !c.shelf.has_room(1) { fail cdp_fail("All shared pictures are lent") }
+    let k = j_at(v, "clip")
+    let clip = base.Rect { x: j_num(k, "x", 0.0).to_f32(), y: j_num(k, "y", 0.0).to_f32(), w: j_num(k, "width", 0.0).to_f32(), h: j_num(k, "height", 0.0).to_f32() }
+    let was = p.host.o.scale
+    p.host.o.scale = was * std.f64.clamp(j_num(k, "scale", 1.0), 0.01, 4.0).to_f32()
+    p.host.o.without_still = j_bool(v, "withoutStill", false)
+    p.host.o.video = .Some(base.BLACK)
+    let shot = try {
+        let area = p.screenshot_clip(web.ShotOptions { clip: .Some(clip), transparent: false })?
+        screenshot(mut p, area, false)?
+    }
+    p.host.o.scale = was
+    p.host.o.without_still = false
+    p.host.o.video = .None
+    let m = match move shot { .Ok(m) => move m, .Err(e) => fail cdp_fail("Unable to capture screenshot: ${e.message}") }
+    let lent = c.shelf.lend(m.w, m.h, m.px.view_of()) ?? fail cdp_fail("No shared memory for a picture")
+    "{${page_rows(p)},\"shared\":$lent}"
+}

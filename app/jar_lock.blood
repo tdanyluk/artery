@@ -11,7 +11,7 @@ fn lock_text(text: str) -> Vec<u8> needs { Files, std.sys.Random } {
         let nonce = std.sys.Random.bytes(NONCE) catch { _ => return [] }
         return lock_with(key, nonce, text)
     }
-    let room: Vec<u8> = Vec.filled(JAR_ROOM, 0u8)
+    let room: Vec<u8> = Vec.filled(text.len() + 4096, 0u8)
     let n = Files.seal(text, mut room)
     room.truncate(std.num.max(n, 0).to_u64())
     room
@@ -21,7 +21,7 @@ fn lock_text(text: str) -> Vec<u8> needs { Files, std.sys.Random } {
 fn unlock_text(sealed: [u8]) -> str needs { Files } {
     let key: Vec<u8> = Vec.filled(32, 0u8)
     if Files.key(mut key) == 32 { return unlock_with(key, sealed) }
-    let room: Vec<u8> = Vec.filled(JAR_ROOM, 0u8)
+    let room: Vec<u8> = Vec.filled(sealed.len() + 1, 0u8)
     let n = Files.open(sealed, mut room)
     text_in(move room, n)
 }

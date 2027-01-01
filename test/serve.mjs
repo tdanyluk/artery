@@ -73,6 +73,28 @@ try {
   await send('Page.navigate', { url: `${base}/anim` }); await until(`document.title==='Anim'`); await sleep(500);
   const from = frames; await sleep(3000); console.log(`INFO animation: ${((frames - from) / 3).toFixed(1)} pictures/s`);
   check('animation streams', frames - from > 5);
+
+  // Pictures in shared memory: never packed, and never more than there are blocks until one is given back.
+  await send('Page.stopScreencast'); await sleep(200);
+  const names = []; const plain = ws.onmessage;
+  let packed = 0;
+  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.method === 'Page.screencastFrame') { if (m.params.data) packed++; else names.push(m.params.shared); } plain(e); };
+  await send('Page.startScreencast', { shared: true, maxFramesInFlight: 2 }); await sleep(2000);
+  const size = names[0] ?? {};
+  check('shared pictures have their size', size.w === 1800 && size.h === 1089 && size.row === 7200 && size.size >= size.row * size.h && size.name?.length > 2, JSON.stringify(size));
+  check('they stop when all memory is lent', names.length > 1 && names.length <= 8 && packed === 0, `${names.length}`);
+  const before = names.length;
+  for (const x of names.splice(0)) await send('Page.releasePicture', { name: x.name });
+  await sleep(700); check('and go on when it is given back', names.length > 0, `${before} then ${names.length}`);
+  await send('Page.stopScreencast'); for (const x of names.splice(0)) await send('Page.releasePicture', { name: x.name });
+  const strip = await send('Page.captureScreenshot', { shared: true, clip: { x: 0, y: 0, width: 400, height: 300, scale: 1 } });
+  check('strips are shared too', !strip.data && strip.shared?.w === 600 && strip.shared?.h === 450 && 'rows' in strip, JSON.stringify(strip.shared));
+  ws.onmessage = plain;
+
+  await js('localStorage.setItem("seen", "yes")'); await sleep(300);
+  const kept = await send('Blood.getStorage', {}, '');
+  check('a client can keep localStorage', kept.storage?.some(([o, x]) => o === base && x.seen === 'yes'), JSON.stringify(kept).slice(0, 120));
+  check('and is told when nothing changed', !('storage' in await send('Blood.getStorage', { since: kept.mark }, '')));
   ws.close();
 } catch (e) { check('no errors', false, e.message); }
 engine.kill(); site.close(); site.closeAllConnections();

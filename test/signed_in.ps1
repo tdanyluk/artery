@@ -17,12 +17,15 @@ try {
   $file = "$folder\cookies.dat"; $there = Test-Path $file
   Check 'the cookies are kept' $there $file
   if ($there) { Check 'and cannot be read' ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($file)) -notmatch 'user|tester') "$((Get-Item $file).Length) bytes" }
+  Start-App "http://127.0.0.1:$Port/keeps"; Wait-Title 'a page stores something' 'New here*' 12; Start-Sleep 16; Close-App
+  $kept = "$file.pages"; Check 'which is kept, and cannot be read' ((Test-Path $kept) -and [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($kept)) -notmatch 'seen|127') $kept
+  Start-App "http://127.0.0.1:$Port/keeps"; Wait-Title 'and there after a restart' 'Seen before*' 12; Close-App
   Start-App "http://127.0.0.1:$Port/who"; Wait-Title 'after a restart the page knows us, without the cookie for one session' 'I am user=tester - *' 12
   Start-Sleep 1; [W]::Click($h, 1177, 61); Start-Sleep -Milliseconds 400; [W]::Click($h, 272, 622); Start-Sleep -Milliseconds 400; [W]::Shot($h, "$Shots\settings.png")
   Check 'clearing the cookies asks first' (Test-Path $file) $file
   [W]::Click($h, 595, 622); Start-Sleep -Milliseconds 400; Check 'Cancel keeps them' (Test-Path $file) $file
   [W]::Click($h, 272, 622); Start-Sleep -Milliseconds 400; [W]::Click($h, 520, 622); Start-Sleep -Milliseconds 700
-  Check 'Clear removes the file' (!(Test-Path $file)) $file
+  Check 'Clear removes the files' (!(Test-Path $file) -and !(Test-Path $kept)) $file
   [W]::Click($h, 101, 61); Wait-Title 'and the page no longer knows us' 'I am nobody*' 8
   Close-App; Start-App "http://127.0.0.1:$Port/who"; Wait-Title 'also after a restart' 'I am nobody*' 12; Close-App
 } finally {
