@@ -1,0 +1,24 @@
+namespace app
+
+test "every window of a process has its eight pictures, and a full shelf lends no more" {
+    provide { Shared } {
+        let shelves: Vec<Shelf> = [Shelf {}, Shelf {}, Shelf {}]
+        let px: Vec<u8> = Vec.filled(64, 7u8)
+        let names: Set<str> = Set.new()
+        for k in 0..shelves.len() {
+            for i in 0..8 {
+                let _ = i
+                let v = std.json.Value.parse(shelves[k].lend(4, 4, px)?)?
+                assert j_num(v, "size", 0.0) == 64.0 && names.insert(j_str(v, "name"))
+            }
+            assert !shelves[k].has_room(1) && shelves[k].lend(4, 4, px).is_none()
+        }
+        for name in names { for k in 0..shelves.len() { shelves[k].release(name) } }
+        for k in 0..shelves.len() {
+            assert shelves[k].has_room(8) && shelves[k].lend(4, 4, px).is_some()
+            for b in mut shelves[k].blocks { b.lent = false; b.used_ns = 0 }
+            shelves[k].tidy(0)
+            assert shelves[k].blocks.is_empty()
+        }
+    }
+}

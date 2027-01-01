@@ -1,12 +1,12 @@
-// Pictures of a page in memory that a client on the same PC maps: shared.blood. Pages have a process each, so a handful
-// of blocks is enough. Windows gives the memory back once neither side holds it, also after a crash.
+// Pictures of a page in memory that a client on the same PC maps: shared.blood. A window keeps 8 at most, and the windows
+// that scripts open live in one process. Windows gives the memory back once neither side holds it, also after a crash.
 #include <windows.h>
 #include <bcrypt.h>
 #include <sddl.h>
 #include <stdint.h>
 #include <string.h>
 
-enum { BLOCKS = 8, NAME = 32 };
+enum { BLOCKS = 64, NAME = 32 };
 static struct { HANDLE map; uint8_t *at; uint64_t size; } blocks[BLOCKS];
 
 // Makes a block with a name that nobody can guess, for this user only. Returns its number, or -1.
