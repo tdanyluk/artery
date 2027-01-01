@@ -162,10 +162,14 @@ unsigned artery_media_event(unsigned *id) {
     return *id = 0;
 }
 
-static void picture_size(const Player *p, double *w, double *h) {
+static void picture_size(Player *p, double *w, double *h) {
     if (!p->told_open || !p->video.codec) return;
     // The page changes the quality on the way.
-    if (p->feeding && p->shown && p->shown->width) { *w = p->shown->width; *h = p->shown->height; return; }
+    sys_lock(&p->lock);
+    const AVFrame *f = p->feeding ? p->shown.source : NULL;
+    if (f) { *w = f->width; *h = f->height; }
+    sys_unlock(&p->lock);
+    if (f) return;
     const AVCodecParameters *c = p->video.stream->codecpar;
     AVRational a = c->sample_aspect_ratio;
     *w = round(c->width * (a.num > 0 && a.den > 0 ? av_q2d(a) : 1));
@@ -209,13 +213,16 @@ int artery_media_fresh(unsigned id) {
     return p && player_fresh(*p);
 }
 
-// The width and height of its picture in the file. 1 when it has one.
+// It is shown in a place of w by h pixels, or not at all.
+void artery_media_room(unsigned id, unsigned w, unsigned h) {
+    Player **p = find(id);
+    if (p && w <= 32768 && h <= 32768) player_room(*p, (int)w, (int)h);
+}
+
+// The width and height of its newest picture. 1 when it has one.
 int artery_media_size(unsigned id, unsigned *out, size_t n) {
     Player **p = find(id);
-    if (!p || n < 2 || !(*p)->shown || (*p)->shown->width < 1 || (*p)->shown->height < 1) return 0;
-    out[0] = (unsigned)(*p)->shown->width;
-    out[1] = (unsigned)(*p)->shown->height;
-    return 1;
+    return p && n >= 2 && player_size(*p, out);
 }
 
 // Write its newest picture to `out`, as RGBA of w by h pixels.

@@ -189,6 +189,7 @@ void reader_run(void *arg) {
     AVPacket *packet = p->has_ffmpeg ? ff.av_packet_alloc() : NULL;
     int good = packet && (p->heard = ff.av_frame_alloc()) && open_media(p);
     if (good && p->video.codec) good = sys_thread(track_run, &p->video, &p->video.thread);
+    if (good && p->video.codec) good = sys_thread(painter_run, p, &p->painter);
     if (good && p->sound.codec) good = sys_thread(track_run, &p->sound, &p->sound.thread);
     sys_lock(&p->lock);
     p->opened = good;
@@ -200,6 +201,7 @@ void reader_run(void *arg) {
     sys_wake(&p->changed);
     sys_join(p->video.thread);
     sys_join(p->sound.thread);
+    sys_join(p->painter);
     if (packet) ff.av_packet_free(&packet);
     player_free(p);
 }

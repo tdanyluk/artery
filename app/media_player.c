@@ -69,14 +69,16 @@ int player_full(const Player *p) {
     return p->all_read || far_ahead(p) ? video && (sound || empty(&p->sound)) : sound && video && ahead > 1;
 }
 
+static int no_picture(const Player *p) { return !p->frame_count && !p->painting && !p->painted; }
+
 int player_starved(const Player *p) {
     if (p->all_read || far_ahead(p)) return 0;
-    return (empty(&p->sound) && p->queue.count < SOUND_RATE / 50) || (empty(&p->video) && p->frame_count == 0);
+    return (empty(&p->sound) && p->queue.count < SOUND_RATE / 50) || (empty(&p->video) && no_picture(p));
 }
 
 int player_finished(const Player *p) {
     if (!p->all_read || p->read_turn != p->turn) return 0;
-    int video = !p->video.codec || (p->video.done && p->frame_count == 0);
+    int video = !p->video.codec || (p->video.done && no_picture(p));
     int sound = !p->sound.codec || (p->sound.done && p->queue.count < HOP);
     return video && sound && player_clock(p) >= player_buffered(p) - 0.05;
 }
@@ -98,8 +100,8 @@ static void free_ffmpeg(Player *p) {
     ff.swr_free(&p->swr);
     ff.sws_free_context(&p->sws);
     ff.av_frame_free(&p->heard);
-    ff.av_frame_free(&p->shown);
-    ff.av_frame_free(&p->picture);
+    AVFrame **all[] = { &p->shown.source, &p->shown.picture, &p->next.source, &p->next.picture, &p->other, &p->spare };
+    for (int i = 0; i < 6; i++) ff.av_frame_free(all[i]);
 }
 
 void player_free(Player *p) {

@@ -26,11 +26,20 @@ fn App.screen(a: App) -> Part { Part { x: 0, y: 0, w: px(a.page_w, a.scale), h: 
 pub fn App.player_shows(a: App, i: u64) -> bool {
     if a.media[i].session != a.p.session { return false }
     if !a.media[i].at.is_empty() { return true }
-    let n = a.newest() ?? return false
+    a.film_room(i).0 > 0u32
+}
+
+/// How large the video of player `i` is shown, in pixels. Nothing when it isn't on the screen.
+pub fn App.film_room(a: App, i: u64) -> (u32, u32) {
+    let none = (0u32, 0u32)
+    if a.media[i].session != a.p.session { return none }
+    let n = a.newest() ?? return none
     for k in 0..a.p.scroll.pieces[n].holes.len() {
-        if a.player_of(a.p.scroll.pieces[n].holes[k]) == .Some(i) && !a.hole_now(n, k).1.and(a.screen()).is_empty() { return true }
+        if a.player_of(a.p.scroll.pieces[n].holes[k]) != .Some(i) { continue }
+        let (place, seen) = a.hole_now(n, k)
+        if !seen.and(a.screen()).is_empty() { return (std.num.max(place.w, 1).to_u32(), std.num.max(place.h, 1).to_u32()) }
     }
-    false
+    none
 }
 
 /// Forget the pictures of players that are gone: a new picture of the page came.
@@ -42,19 +51,18 @@ pub fn App.tend_films(mut a: App, mut sh: ui.Window) needs { ui.WindowHost, Medi
     let holes = a.p.scroll.pieces[n].holes.clone()
     a.films.retain { f => f.session == a.p.session && holes.any({ h => h.number == f.number && h.frame == f.frame }) }
     for k in 0..holes.len() {
-        let (place, seen) = a.hole_now(n, k)
-        if seen.and(a.screen()).is_empty() { continue }
-        if a.player_of(holes[k]) is .Some(i) { a.tend_film(mut sh, i, holes[k], place) }
+        if a.hole_now(n, k).1.and(a.screen()).is_empty() { continue }
+        if a.player_of(holes[k]) is .Some(i) { a.tend_film(mut sh, i, holes[k]) }
     }
 }
 
-/// Show the newest picture of player `i`, if it has a new one. No larger than it is or than its place.
-fn App.tend_film(mut a: App, mut sh: ui.Window, i: u64, h: Hole, place: Part) needs { ui.WindowHost, Media } {
+/// Show the newest picture of player `i`, if it has a new one. Its painter made it, media_draw.c.
+fn App.tend_film(mut a: App, mut sh: ui.Window, i: u64, h: Hole) needs { ui.WindowHost, Media } {
     let player = a.media[i].id
-    let own = [0u32; 2]
+    let size_of = [0u32; 2]
     let fresh = Media.fresh(player) == 1
-    if Media.size(player, mut own) != 1 { return }
-    let (w, height) = (std.num.min(place.w.to_u32(), own[0]), std.num.min(place.h.to_u32(), own[1]))
+    if Media.size(player, mut size_of) != 1 { return }
+    let (w, height) = (size_of[0], size_of[1])
     let at = a.film_of(h) ?? a.films.len()
     if at == a.films.len() { a.films.push(Film { player, session: a.p.session.clone(), frame: h.frame.clone(), number: h.number, pic: image.Image { w: 0, h: 0, pixels: [] } }) }
     let same = a.films[at].pic.w == w && a.films[at].pic.h == height

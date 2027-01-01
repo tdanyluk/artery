@@ -1,5 +1,5 @@
-// One playing file. Threads: a reader fetches packets, one decoder each makes pictures and sound of them, the
-// system's sound thread pulls the sound, and the window's thread gives orders and draws.
+// One playing file. Threads: a reader fetches packets, one decoder each makes pictures and sound of them, a
+// painter makes the pictures ready to show, the system's sound thread pulls the sound, and the window's thread gives orders.
 #pragma once
 #include "media_source.h"
 #include "media_feed.h"
@@ -23,6 +23,9 @@ typedef struct {
     double next;            // Where the next picture belongs when it doesn't say so itself
 } Track;
 
+// A decoded picture and what was painted of it.
+typedef struct { AVFrame *source, *picture; double at; int turn; } Film;
+
 struct Player {
     unsigned id;
     char *url;              // The first line of what the window sent; the others are in `who`
@@ -44,6 +47,12 @@ struct Player {
     AVFrame *frames[FRAMES];
     double frame_at[FRAMES];
     int frame_count, reached;   // `reached`: pictures have come to the place that was sought
+    // `next` is painted once `painted` is set, and waits for its time. `again`: `other` is `shown` in another size.
+    Film shown, next;
+    AVFrame *other;
+    int painted, painting, again, repainting;
+    int old;                // `shown.picture` is of an earlier picture than `shown.source`
+    int room_w, room_h;     // The place on the screen, 0 when it can't be seen
     int feeding, fed_all;   // The page hands the media over (media_feed.h), and has said that this was all
     Feed *feeds[FEEDS];
     Store stores[2];        // Pictures, sound
@@ -60,11 +69,14 @@ struct Player {
     float *samples;
     int samples_room;
 
-    // The window's own
-    SysSound *out;
-    AVFrame *shown, *picture;
+    // The painter's own
     SwsContext *sws;
-    int shown_turn, drawn;
+    AVFrame *spare;
+    void *painter;
+
+    // The window's own, as is `shown.picture`
+    SysSound *out;
+    int drawn;
     double volume, told_at, told_time, told_buffer;
     int muted, loop, playing, ended, ready, seeking, told_open, told_data, told_play, failed;
 };
@@ -88,5 +100,8 @@ void track_drop(Track *t);                  // Locked: forget the packets
 void frames_drop(Player *p);                // Locked
 
 // media_draw.c
+void painter_run(void *player);
+void player_room(Player *p, int w, int h);  // How large it is shown
 int player_fresh(Player *p);
+int player_size(const Player *p, unsigned *out);
 int player_picture(Player *p, unsigned char *out, int w, int h);

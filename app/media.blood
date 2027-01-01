@@ -9,6 +9,7 @@ extern service Media {
     fn event(mut id: u32) -> u32 = "artery_media_event";
     fn state(id: u32, mut out: [f64]) -> i32 = "artery_media_state";
     fn fresh(id: u32) -> i32 = "artery_media_fresh";
+    fn room(id: u32, w: u32, h: u32) = "artery_media_room";
     fn size(id: u32, mut out: [u32]) -> i32 = "artery_media_size";
     fn picture(id: u32, mut out: [u8], w: u32, h: u32) -> i32 = "artery_media_picture";
     fn quit() = "artery_media_quit";
@@ -249,7 +250,11 @@ pub fn App.tend_media(mut a: App) -> bool needs { Media, Feeds } {
     }
     if a.drop_players() { changed = true }
     if a.hear_players() { changed = true }
-    for i in 0..a.media.len() { if Media.fresh(a.media[i].id) == 1 && a.player_shows(i) { changed = true } }
+    for i in 0..a.media.len() {
+        let (w, h) = a.film_room(i)
+        Media.room(a.media[i].id, w, h)
+        if Media.fresh(a.media[i].id) == 1 && w > 0u32 { changed = true }
+    }
     changed
 }
 
