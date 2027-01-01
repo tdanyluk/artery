@@ -1,0 +1,72 @@
+/// Strips from the engine's own drawing thread. It works from a tape of the page around the view, which the page's thread
+/// writes down after a change. So strips come at once, also while a script holds up the page. They have a question of their
+/// own, as the one in `Tab.waiting` can take as long as the script. What isn't on the tape the page draws itself: ahead.blood.
+namespace artery
+
+pub const ID_PICTURES: u64 = 18
+pub const ID_APART: u64 = 19
+/// A new tape comes soon after the page has moved. Ask for what isn't on this one again after so long, so many times.
+const TAPE_MS: u64 = 60
+const TAPE_TRIES: u32 = 6
+/// For so long the page's thread has to draw what the other one can't.
+const HARD_MS: u64 = 1_500
+
+/// A strip, or `SMALL`, that the engine was asked for: from where on and how much of the page. -1: none.
+@derive(Copy)
+pub struct Asked { strip: i64 = -1, n: i64 = 0, y: f32 = 0.0, h: f32 = 0.0, at_ms: u64 = 0 }
+
+/// One that came, and isn't read from shared memory yet.
+pub struct Drawn { shot: Shot, asked: Asked, rows: Rows, holes: Vec<Hole> }
+
+/// `on`: the engine has such a thread. `hard`: strips it can't draw, until `hard_ms`.
+pub struct Apart { on: bool = false, asked: Asked = Asked {}, rest_ms: u64 = 0, tries: u32 = 0, hard: Vec<i64> = [], hard_ms: u64 = 0 }
+
+fn Asked.has(x: Asked, k: i64) -> bool { x.strip >= 0 && k >= x.strip && k < x.strip + x.n }
+
+/// Whether strip `k` is none for this thread: it is on its way, or the other thread's.
+fn App.not_mine(a: App, k: i64, apart: bool) -> bool {
+    let p: view Apart = a.p.scroll.apart
+    if a.p.scroll.asked.has(k) || p.asked.has(k) { return true }
+    p.on && p.hard.contains(k) == apart
+}
+
+/// Ask the drawing thread for the next strips, whatever the page is doing.
+fn App.pump_apart(mut a: App) {
+    if !a.p.scroll.apart.on { return }
+    if a.p.scroll.apart.hard_ms > 0 && a.now_ms > a.p.scroll.apart.hard_ms { a.p.scroll.apart.hard.clear(); a.p.scroll.apart.hard_ms = 0 }
+    if a.p.scroll.apart.asked.strip >= 0 && a.now_ms > a.p.scroll.apart.asked.at_ms + PATIENCE_MS { a.p.scroll.apart.asked = Asked {} }
+    if a.p.scroll.apart.asked.strip >= 0 || a.now_ms < a.p.scroll.apart.rest_ms || a.strips_come() { return }
+    let (k, n) = a.next_strips(true)
+    if n == 0 { return }
+    a.p.scroll.apart.asked = a.ask_strips(k, n)
+    a.capture(ID_APART, a.p.scroll.apart.asked, 1.0, ",\"fromList\":true")
+}
+
+/// The drawing thread answered: with strips, or with why there are none.
+fn App.apart_came(mut a: App, r: std.json.Value) {
+    let asked = std.mem.replace(mut a.p.scroll.apart.asked, Asked {})
+    if field_flag(r, "incomplete") { a.apart_failed(asked, field_str(r, "why")); return }
+    a.p.scroll.apart.tries = 0
+    a.drawn(asked, r)
+}
+
+/// Wait for the next tape, or leave it to the page's thread.
+fn App.apart_failed(mut a: App, asked: Asked, why: str) {
+    if asked.strip < 0 { return }
+    a.p.scroll.apart.tries += 1
+    a.p.scroll.apart.rest_ms = a.now_ms + TAPE_MS
+    if why != "missing" && a.p.scroll.apart.tries < TAPE_TRIES { return }
+    a.p.scroll.apart.tries = 0
+    a.p.scroll.apart.rest_ms = 0
+    a.p.scroll.apart.hard_ms = a.now_ms + HARD_MS
+    for i in 0..asked.n { a.p.scroll.apart.hard.push(asked.strip + i) }
+}
+
+/// Keep what came for reading. One whose page has gone meanwhile is given back.
+fn App.drawn(mut a: App, asked: Asked, r: std.json.Value) {
+    let .Some(shot) = move shot_in(r, "shared") else { return }
+    let session = a.p.session.clone()
+    if asked.strip == -1 { a.give_back(session, shot); return }
+    let holes = holes_in(r, px(asked.y, a.scale))
+    a.p.scroll.data.push(Drawn { shot: move shot, asked, rows: rows_in(r), holes })
+}

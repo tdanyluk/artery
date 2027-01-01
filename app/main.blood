@@ -8,11 +8,10 @@ fn take_pictures(mut a: App, mut work: Option<std.sys.Thread<Cut>>, window: u64)
     let any = a.take_blank() || a.take_cut()
     let ready = if work is .Some(t) { t.is_finished() } else { false }
     if ready { if move std.mem.replace(mut work, .None) is .Some(t) { if a.take_strips(std.sys.Thread.join(move t)) { any = true } } }
-    if work.is_none() && a.p.scroll.data.is_some() {
-        let shot = move std.mem.replace(mut a.p.scroll.data, .None) ?? return any
-        let strip = a.p.scroll.data_strip
-        let at_ms = if strip == SMALL { a.p.scroll.small_ms } else { a.p.scroll.strip_ms }
-        let todo = Uncut { session: a.p.session.clone(), shot: move shot, turn: a.p.scroll.turn, strip, at_ms, strip_px: a.page_h * a.scale, lead_px: lead_of(1, a.page_h) * a.scale, rows: a.p.scroll.data_rows.clone(), holes: a.p.scroll.data_holes.clone(), h: a.p.scroll.data_h, window }
+    if work.is_none() && !a.p.scroll.data.is_empty() {
+        let d = a.p.scroll.data.remove(0) catch { _ => return any }
+        let Drawn { shot, asked, rows, holes } = move d
+        let todo = Uncut { session: a.p.session.clone(), shot: move shot, turn: a.p.scroll.turn, strip: asked.strip, at_ms: asked.at_ms, strip_px: a.page_h * a.scale, lead_px: lead_of(1, a.page_h) * a.scale, rows, holes, h: asked.h, window }
         match move std.sys.Thread.spawn(move todo, std.sys.Thread.Options {}, cut_strips) {
             .Ok(t) => { if move std.mem.replace(mut work, .Some(move t)) is .Some(old) { let _ = std.sys.Thread.join(move old) } }
             .Err(e) => { let std.sys.Thread.SpawnError { arg, .. } = move e; if a.take_strips(cut_strips(move arg)) { any = true } }

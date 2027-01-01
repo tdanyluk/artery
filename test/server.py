@@ -44,7 +44,7 @@ def bands():
         a, b = i % 64, i // 64
         out.append("".join(f"<b style='left:{x}px;background:rgb({level[n % 4]},{level[n // 4 % 4]},{level[n // 16]})'></b>" for x, n in ((100, a), (140, b))) + f"<i>Line {i} of the long page</i>")
     return """<!doctype html><title>Scroll 0</title><style>body{margin:0;font:12px sans-serif;background:#eee}p{margin:0;height:16px;position:relative}b{position:absolute;width:40px;height:16px}i{position:absolute;left:220px}
-#top{position:fixed;top:0;left:0;right:0;height:32px;background:#f0f}#side{position:fixed;right:40px;top:200px;width:120px;height:120px;background:#0aa}</style><div id=top></div><div id=side></div><script>onscroll=()=>{document.title='Scroll '+Math.round(scrollY)}</script>""" + "".join(f"<p>{x}</p>" for x in out)
+#top{position:fixed;top:0;left:0;right:0;height:32px;background:#f0f}#side{position:fixed;right:40px;top:200px;width:120px;height:120px;background:#0aa}</style><div id=top></div><div id=side></div><script>let ran=0;const say=()=>{document.title='Scroll '+Math.round(scrollY)+(ran?' ran '+ran:'')};onscroll=say;const busy=()=>{const end=performance.now()+3000;while(performance.now()<end);ran++;say()};onclick=e=>{if(e.clientY<32)busy()};if(location.search)onload=()=>setTimeout(busy,200)</script>""" + "".join(f"<p>{x}</p>" for x in out)
 
 # A list and a wide box that scroll by themselves, one that hides its bar, and a sticky line. The title says how far each is.
 FIND = """<!DOCTYPE html><title>at 0</title><body style="margin:20px;font:16px sans-serif"><div style="height:1500px">Some words to look through.</div>
@@ -125,7 +125,7 @@ class H(BaseHTTPRequestHandler):
             n = int(self.path[7:]); body = quick(n)
             if n % 3 == 0: time.sleep(0.5)
         elif self.path in ("/in", "/who"): body = f"<!doctype html><title>I am {self.headers.get('Cookie', 'nobody')}</title><p>Signing in"
-        elif self.path == "/bands": body = bands()
+        elif self.path.split("?")[0] == "/bands": body = bands()
         elif self.path == "/log": kind, body = "application/json", json.dumps(LOG)
         data = body.encode()
         self.send_response(200); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(data)))

@@ -63,15 +63,15 @@ test "strips are drawn ahead, several at once, away from the engine's own window
     a.p.scroll.frames_seen = a.p.scroll.frames
     a.pump(1_500)
     assert a.outbox[0].contains("captureScreenshot") && a.outbox[0].contains("\"height\":1000")
-    assert a.next_strips() == (1, 2)
+    assert a.next_strips(false) == (1, 2)
     a.keep(piece(200.0, 2))
-    assert a.next_strips() == (1, 1)
+    assert a.next_strips(false) == (1, 1)
     for k in 1i64..10 { a.keep(piece(k.to_f32() * 100.0, k)) }
-    assert a.next_strips() == (0, 0)
+    assert a.next_strips(false) == (0, 0)
     // The newest frame stays on top.
     assert a.p.scroll.pieces[a.p.scroll.pieces.len() - 1].strip == -1
     a.new_page()
-    assert a.next_strips() == (0, 0)
+    assert a.next_strips(false) == (0, 0)
 }
 
 fn nines(n: u64) -> Vec<image.Image> {

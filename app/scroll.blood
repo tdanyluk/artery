@@ -69,17 +69,11 @@ pub struct Scroll {
     stale_ms: u64 = 0
     frames: u64 = 0
     frames_seen: u64 = 0
-    /// The strip being drawn, or -1, and the finished one.
-    strip: i64 = -1
     strip_ms: u64 = 0
-    data: Option<Shot> = .None
-    data_strip: i64 = -1
-    /// From where on and how much of the page was asked for, and how much is in `data`. The page may be longer by the time it's drawn.
-    asked_y: f32 = 0.0
-    asked_h: f32 = 0.0
-    data_h: f32 = 0.0
-    data_rows: Rows = Rows {}
-    data_holes: Vec<Hole> = []
+    /// What the page's thread and the drawing thread were asked for, and what came: apart.blood.
+    asked: Asked = Asked {}
+    apart: Apart = Apart {}
+    data: Vec<Drawn> = []
     /// The whole page in little detail, or nothing.
     small: Vec<image.Image> = []
     small_id: ui.ImageId = ui.ImageId.none()
@@ -198,7 +192,8 @@ pub fn App.new_page(mut a: App) {
     a.p.scroll.dy = 0.0
     a.p.scroll.sent = 0.0
     a.p.scroll.asks = 0
-    a.p.scroll.strip = -1
+    a.p.scroll.asked = Asked {}
+    a.p.scroll.apart = Apart { on: a.p.scroll.apart.on }
     a.p.scroll.small_ms = 0
     a.turns += 1
     a.p.scroll.turn = a.turns

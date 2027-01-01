@@ -1,0 +1,46 @@
+/// Tests of strips from the drawing thread.
+namespace artery
+
+fn busy_page() -> App {
+    let a = long_page()
+    a.keep(piece(0.0, -1))
+    a.p.scroll.frames_seen = a.p.scroll.frames
+    a.p.scroll.small_ms = 1
+    a.p.scroll.apart.on = true
+    // The page has had a question for a while.
+    a.now_ms = 2_000
+    a.wait_for(ID_SCROLL)
+    a
+}
+
+const LENT: str = "\"shared\":{\"name\":\"ab\",\"size\":400,\"w\":10,\"h\":10,\"row\":40}"
+
+test "strips come from the drawing thread while the page is busy" {
+    let a = busy_page()
+    a.pump(2_010)
+    assert a.outbox.len() == 1 && a.outbox[0].contains("\"fromList\":true") && a.outbox[0].contains("\"id\":19")
+    a.pump(2_020)
+    assert a.outbox.len() == 1
+    let v = std.json.Value.parse("{\"id\":19,\"result\":{$LENT,\"length\":1000,\"rows\":\"\"}}") catch { _ => { assert false; return } }
+    a.reply(ID_APART, v)
+    assert a.p.scroll.data.len() == 1 && a.p.scroll.data[0].asked.strip == 1 && a.p.waiting == ID_SCROLL
+}
+
+test "what the drawing thread can't draw is asked for again, and then left to the page" {
+    let a = busy_page()
+    a.pump(2_010)
+    for why in ["none", "outside", "missing"] {
+        a.apart_came(std.json.Value.parse("{\"incomplete\":true,\"why\":\"$why\"}") catch { _ => { assert false; return } })
+        let n = a.outbox.len()
+        a.pump(a.now_ms + 10)
+        assert a.outbox.len() == n || why == "missing"
+        if why != "missing" { a.pump(a.now_ms + TAPE_MS); assert a.outbox.len() == n + 1 }
+    }
+    // Others still come from that thread, and these from the page once it answers.
+    assert a.p.scroll.apart.hard == [1, 2] && a.p.scroll.apart.asked.strip == 3
+    a.p.waiting = 0
+    a.p.scroll.asked_ms = a.now_ms
+    a.pump(a.now_ms + 10)
+    let last: view str = a.outbox[a.outbox.len() - 1]
+    assert last.contains("\"id\":7") && !last.contains("fromList") && a.p.scroll.asked.strip == 1
+}

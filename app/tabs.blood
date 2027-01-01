@@ -100,7 +100,9 @@ pub fn App.new_tab(mut a: App) {
 
 pub fn App.start_pictures(mut a: App) {
     a.send_size()
-    a.page_command("Page.startScreencast", "{\"shared\":true,\"maxFramesInFlight\":2,\"parts\":true,\"stay\":true,\"bars\":true,\"hole\":true}")
+    let session = a.p.session.clone()
+    if session.is_empty() { return }
+    a.command(ID_PICTURES, session, "Page.startScreencast", "{\"shared\":true,\"fromList\":true,\"maxFramesInFlight\":2,\"parts\":true,\"stay\":true,\"bars\":true,\"hole\":true}")
     a.p.pace.pictures.clear()
 }
 

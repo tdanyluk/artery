@@ -51,7 +51,7 @@ pub fn App.give_back(mut a: App, session: str, s: Shot) {
 pub fn App.drop_pictures(mut a: App) {
     let session = a.p.session.clone()
     for f in std.mem.replace(mut a.p.frames, []) { a.drop_frame(f) }
-    if std.mem.replace(mut a.p.scroll.data, .None) is .Some(s) { a.give_back(session, s) }
+    for d in std.mem.replace(mut a.p.scroll.data, []) { a.give_back(session, d.shot) }
 }
 
 pub fn App.drop_frame(mut a: App, f: Frame) {

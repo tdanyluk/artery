@@ -72,7 +72,8 @@ fn App.reply(mut a: App, id: u64, v: std.json.Value) {
     if id == a.p.waiting && id != ID_SCROLL { a.p.waiting = 0 }
     if v.get_view("error") is .Some(err) {
         if id == ID_SCROLL { a.scroll_answer(0.0, 0.0) }
-        if id == ID_STRIP { a.p.scroll.strip = -1 }
+        if id == ID_STRIP { a.p.scroll.asked = Asked {} }
+        if id == ID_APART { let asked = std.mem.replace(mut a.p.scroll.apart.asked, Asked {}); a.apart_failed(asked, "") }
         if id == ID_PRINT { a.p.status = "The page couldn't be made into a PDF" }
         if id == ID_NAVIGATE { let why = field_str(err, "message"); a.not_opened(why) }
         return
@@ -100,17 +101,9 @@ fn App.answer(mut a: App, id: u64, r: std.json.Value) {
         ID_PAGES => a.pages_came(r)
         ID_NAP => a.nap_came(r)
         ID_SCROLL => a.scroll_came(r)
-        ID_STRIP => {
-            // -1 when the page changed while it was drawn.
-            a.p.scroll.data_strip = std.mem.replace(mut a.p.scroll.strip, -1)
-            if move shot_in(r, "shared") is .Some(s) {
-                let session = a.p.session.clone()
-                if a.p.scroll.data_strip == -1 { a.give_back(session, s) } else { a.p.scroll.data = .Some(move s) }
-            }
-            a.p.scroll.data_rows = rows_in(r)
-            a.p.scroll.data_holes = holes_in(r, px(a.p.scroll.asked_y, a.scale))
-            a.p.scroll.data_h = a.p.scroll.asked_h
-        }
+        ID_STRIP => { let asked = std.mem.replace(mut a.p.scroll.asked, Asked {}); a.drawn(asked, r) }
+        ID_APART => a.apart_came(r)
+        ID_PICTURES => a.p.scroll.apart = Apart { on: field_flag(r, "fromList") }
         _ => {}
     }
 }
