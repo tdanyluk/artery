@@ -57,13 +57,13 @@ std::vector<HANDLE> programsIn(const std::filesystem::path &folder)
 
 void closeRunningApp(const std::filesystem::path &folder)
 {
-    const std::filesystem::path program = folder / kApp;
-    if (!std::filesystem::exists(program))
+    const std::filesystem::path app = folder / kApp;
+    if (!std::filesystem::exists(app))
         return;
     std::vector<HANDLE> programs = programsIn(folder);
     if (programs.empty())
         return;
-    askToClose(program);
+    askToClose(app);
     const ULONGLONG end = GetTickCount64() + kHelpersMs;
     for (HANDLE program : programs) {
         const ULONGLONG now = GetTickCount64();

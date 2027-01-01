@@ -10,6 +10,8 @@
   - [ ] Copy and Paste in a right-click menu for all input boxes and for text of the page. Not in the title bar any more.
 - [ ] **New name: Artery**, asked on 2027-01-01, with the user's own icon, and an installer. In the settings, the docs, PDFs and so on: "Artery (powered by Blood Browser)".
 - [ ] The icon is the home button too, and the window's colours are less red-only: turquoise from the icon beside it. Asked on 2027-01-01. Chosen: design 3, quiet grey with turquoise for the star, the loading line and the switches.
+- [ ] Security audit of the browser, above all the code that connects the engine to AWS-LC. Asked on 2027-01-01; runs in the background, findings first, fixes after.
+- [ ] chatgpt.com: a script asked for with `modulepreload` that failed once stays failed (`loader_modules.blood`), so Enter sends nothing.
 - [ ] **Linux uses the same things as Windows where possible**, asked on 2027-01-01: AWS-LC for encryption, with the same choice in the settings, and FFmpeg for video and sound.
 - [ ] **Sign-in and private mode**, asked on 2026-12-31, after the current work (YouTube and Linux):
   - [ ] 1. Remove the "Stay signed in" switch from the settings. Normal windows always keep cookies, so one stays signed in after a restart, like in other browsers. This also applies if the switch was saved as off.
