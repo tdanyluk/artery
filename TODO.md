@@ -40,8 +40,11 @@ Rules for this work, from the user:
 - [ ] **Batch 4.**
   - [x] A painter thread in the player makes each video's picture ready; the window only takes it. `app/media_draw.c`; 2027-01-01.
   - [ ] FFmpeg in a process of its own with few rights (branch `media-process`).
-- [ ] **Batch 5: engine build B, one network process.** A page gets only its own site's cookies. Owns the cache and the downloads.
-- [ ] **Batch 6: engine build C, sandbox** for page processes.
+- [ ] **Batch 5: one network process.** Owns cookies, connections, the cache and the downloads. Steps in `docs/network-and-sandbox.md` (planned on 2027-01-01), three engine builds.
+  - [ ] Steps 0 and 1: one loop serves several pages; the messages as bytes (branch `engine-network`).
+  - Decided, as in Chrome: a download goes on when its tab is closed. The network view for developers shows no cookie lines.
+- [ ] **Batch 6: sandbox** for page processes, one more engine build. Same document.
+- [ ] After batch 6, or a page that was taken over can still act as another site: a new process for every move to another site; what sites store (localStorage, IndexedDB) goes only to pages of that site.
 - [ ] Until batch 6 the README and the installer keep the warning not to sign in to anything important.
 - Later, in no order: frames in processes of their own; `<video>` by the engine itself; less layout for each change; updates (a plan for the user first); screen readers and typing Chinese and Japanese; several windows of one program.
 
