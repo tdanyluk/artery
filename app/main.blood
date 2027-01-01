@@ -103,6 +103,7 @@ fn begin(profile: str, first: str, private: bool) -> App needs { Files, std.sys.
     let a = App { private, profile: profile.clone() }
     a.settings = read_settings(a.profile) ?? Settings {}
     if !private { a.jobs.push(.Sweep { settings: a.profile.clone() }) }
+    a.nap_room = room_from(std.sys.Env.var("ARTERY_NAP") ?? "")
     a.chrome = chrome_version()
     a.files.folder = downloads_folder()
     start_jar(mut a)
@@ -175,6 +176,7 @@ fn tend_rest(mut a: App, files: FileThread) needs { Files, Pictures, Caption, Pr
     a.tend_bar()
     a.tidy()
     a.tend_rest_memory()
+    a.tend_naps()
     tend_title_menu(mut a)
     tend_files(mut a)
     a.ask_jar()

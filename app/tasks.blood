@@ -5,6 +5,7 @@ shareable extern service Processes {
     fn cores() -> i32 = "artery_cores";
     fn list(mut out: [f64]) -> i32 = "artery_processes";
     fn rest() -> i32 = "artery_rest";
+    fn free_mb() -> f64 = "artery_free_mb";
 }
 
 const LOOK_MS: u64 = 1_500

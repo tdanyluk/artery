@@ -26,7 +26,8 @@ Rules for this work, from the user:
   - [x] The loop waits for what comes first instead of 4 ms each.
   - Built and merged on 2027-01-01: telex.hu slides with 55 to 60 pictures a second (34 to 42 before), at rest 0.1 to 1.5 % of a core (up to 5.5 before).
   - [ ] Left: pauses of about 450 ms when a picture is uploaded after a short rest, in the old program too; look with the screen on. 176 MB of graphics memory instead of 98. YouTube's header is covered by the video for a moment while sliding (batch 3, the hole). Nothing comes back by itself after the graphics device is lost. Not run on Linux.
-  - [ ] Tabs sleep when memory is short, like in Chrome.
+  - [x] Tabs sleep when memory is short, like in Chrome: under 1 GB free on the PC, or Artery above 3 GB. Not while they play or hold typed text. `app/nap.blood`, `test/nap.ps1`; 2027-01-01.
+  - [ ] A tab that slept has no Back any more, and what it kept for the session only (sessionStorage) is gone. Chrome keeps both.
 - [ ] **Batch 3: engine build A.**
   - [ ] Drawing thread: scrolling stays sharp while scripts run. A test page with a busy script, a hiding header, shifting text and endless comments.
   - [ ] Video as a see-through hole in the page, the video under it.

@@ -1,0 +1,103 @@
+/// Hidden tabs are put to sleep when memory runs short, like in Chrome: the page is closed in the engine, and the tab
+/// keeps its address, title and place. It loads again when it is shown. What was typed is never thrown away.
+namespace artery
+
+pub const ID_NAP: u64 = 17
+const LOOK_EVERY_MS: u64 = 10_000
+/// Nobody has looked at the tab, and nobody has touched the page on screen, for so long.
+const UNSEEN_MS: u64 = 60_000
+const CALM_MS: u64 = 1_000
+/// Too little is free on the PC, or Artery takes too much.
+const LEAST_FREE_MB: f64 = 1_024.0
+const MOST_MB: f64 = 3_072.0
+
+/// Where the page is, or -1 when it has something that would be lost: a field that isn't as it came, text being written,
+/// a page that asks before it is left.
+const MAY_NAP: str = "(()=>{const typed=d=>[...d.querySelectorAll('input,textarea,select,[contenteditable]')].some(e=>e.type=='hidden'?false:e.type=='checkbox'||e.type=='radio'?e.checked!=e.defaultChecked:e.type=='file'?e.files.length>0:e.localName=='select'?[...e.options].some(o=>o.selected!=o.defaultSelected)&&e.selectedIndex>0:e.isContentEditable?e.textContent.trim()!='':e.value!=e.defaultValue);const inside=w=>{let d;try{d=w.document}catch(e){return false}return !!w.onbeforeunload||typed(d)||[...Array(w.length).keys()].some(i=>inside(w[i]))};return inside(window)?-1:scrollY})()"
+
+/// Where a tab was when it went to sleep.
+pub struct Nap { url: str, y: f32 }
+
+/// What the window knows about memory. `most_mb` and `unseen_ms` are smaller in tests.
+pub struct Room { looked_ms: u64 = 0, most_mb: f64 = MOST_MB, unseen_ms: u64 = UNSEEN_MS }
+
+/// For tests: "MB,ms" in place of the two limits.
+fn room_from(text: str) -> Room {
+    let comma = text.find(",") ?? return Room {}
+    Room { most_mb: (text[..comma].parse_u64() ?? 3_072).to_f64(), unseen_ms: text[comma + 1..].parse_u64() ?? UNSEEN_MS }
+}
+
+/// Look now and then whether memory is short, and ask the tab unseen for longest whether it may sleep. One at a time.
+pub fn App.tend_naps(mut a: App) needs { Processes } {
+    if a.tabs.len() < 2 || a.now_ms < a.nap_room.looked_ms + LOOK_EVERY_MS || a.moves() || a.now_ms < a.touched_ms + CALM_MS { return }
+    a.nap_room.looked_ms = a.now_ms
+    let i = a.sleepiest() ?? return
+    if Processes.free_mb() >= LEAST_FREE_MB && used_mb() < a.nap_room.most_mb { return }
+    a.tabs[i].nap_asked_ms = a.tabs[i].hidden_ms
+    a.command(ID_NAP, a.tabs[i].session.clone(), "Runtime.evaluate", "{\"expression\":${std.json.encode(MAY_NAP)},\"returnByValue\":true}")
+}
+
+/// The MB of this program and all it started.
+fn used_mb() -> f64 needs { Processes } {
+    let raw = std.buf.filled<f64>(768, 0.0)
+    let n = Processes.list(mut raw.slice_mut(0, 768)).to_u64()
+    let sum = 0.0
+    for i in 0..n { sum += raw[i * 3 + 1] }
+    sum
+}
+
+/// Whether the hidden tab `t` could sleep. One that said no isn't asked again before it was shown.
+fn App.could_nap(a: App, t: Tab) -> bool {
+    !t.session.is_empty() && !t.loading && is_page(t.url) && t.ask.is_none() && t.trouble.is_none() && !t.gone
+        && t.hidden_ms > 0 && t.hidden_ms != t.nap_asked_ms && a.now_ms >= t.hidden_ms + a.nap_room.unseen_ms
+        && !a.media.any({ m => m.playing && m.session == t.session })
+}
+
+fn App.sleepiest(a: App) -> Option<u64> {
+    let best: Option<u64> = .None
+    if a.loads.any({ x => x.state == "inProgress" }) { return best }
+    for i in 0..a.tabs.len() {
+        if i == a.at || !a.could_nap(a.tabs[i]) { continue }
+        if best is .Some(b) { if a.tabs[b].hidden_ms <= a.tabs[i].hidden_ms { continue } }
+        best = .Some(i)
+    }
+    best
+}
+
+/// The current tab's page said where it is. The user may have come back to it meanwhile.
+pub fn App.nap_came(mut a: App, r: std.json.Value) {
+    let x = r.get_view("result") ?? return
+    if field_str(x, "type") != "number" || a.at == a.front { return }
+    let y = field_num(x, "value").to_f32()
+    if y < 0.0 || a.media.any({ m => m.playing && m.session == a.p.session }) { return }
+    let url = a.p.url.clone()
+    a.leave_dead_page()
+    a.p.nap = .Some(Nap { url, y })
+}
+
+/// A tab that slept is loaded again: go to where it was.
+pub fn App.wake_up(mut a: App) {
+    let nap = move std.mem.replace(mut a.p.nap, .None) ?? return
+    if nap.y > 0.0 && nap.url == a.p.url { a.page_command("Runtime.evaluate", "{\"expression\":\"scrollTo(0,${nap.y})\"}"); a.ask_scroll() }
+}
+
+fn unseen(name: str, ms: u64) -> Tab { Tab { session: name.clone(), target: "T$name", url: "https://$name.example/", hidden_ms: ms } }
+
+test "the tab unseen for longest sleeps, unless it plays or said no, and comes back to its place" {
+    let a = App { connected: true, now_ms: 200_000, front: 2, at: 2 }
+    a.tabs = [unseen("a", 100_000), unseen("b", 50_000), Tab {}, unseen("c", 190_000)]
+    assert a.sleepiest() == .Some(1)
+    a.media.push(Player { id: 1u32, session: "b", ctx: 4, element: 1, playing: true })
+    assert a.sleepiest() == .Some(0)
+    a.tabs[0].nap_asked_ms = 100_000
+    assert a.sleepiest().is_none()
+    a.receive("{\"id\":17,\"sessionId\":\"a\",\"result\":{\"result\":{\"type\":\"number\",\"value\":-1}}}")
+    assert a.tabs[0].session == "a"
+    a.receive("{\"id\":17,\"sessionId\":\"a\",\"result\":{\"result\":{\"type\":\"number\",\"value\":700}}}")
+    assert a.tabs[0].session.is_empty() && a.tabs[0].first_url == "https://a.example/"
+    assert a.outbox[a.outbox.len() - 1].contains("closeTarget")
+    a.enter(0)
+    a.p.session = "a2"
+    a.wake_up()
+    assert a.outbox.any({ x => x.contains("scrollTo(0,700") }) && a.p.nap.is_none()
+}

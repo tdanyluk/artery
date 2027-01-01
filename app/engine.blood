@@ -100,6 +100,7 @@ fn App.answer(mut a: App, id: u64, r: std.json.Value) {
         ID_STORES | ID_LAST_STORES => a.stores_came(r)
         ID_USE => a.use_came(r)
         ID_PAGES => a.pages_came(r)
+        ID_NAP => a.nap_came(r)
         ID_SCROLL => a.scroll_came(r)
         ID_STRIP => {
             // -1 when the page changed while it was drawn.
@@ -169,6 +170,7 @@ fn App.loaded(mut a: App) {
     a.p.status = "Done"
     if a.at != a.front { a.page_command("HeapProfiler.collectGarbage", "{}") }
     a.p.scroll.stale_ms = a.now_ms
+    a.wake_up()
     a.jar.asked_ms = 0
     // The engine sends no picture of a page that looks the same as the one before, such as an empty one.
     if a.at == a.front && a.p.scroll.pieces.is_empty() && a.p.frames.is_empty() { a.start_pictures() }

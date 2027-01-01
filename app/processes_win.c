@@ -41,6 +41,12 @@ int artery_processes(double *out, size_t room) {
     return found;
 }
 
+// The MB of RAM that are free for programs.
+double artery_free_mb(void) {
+    MEMORYSTATUSEX m = { .dwLength = sizeof m };
+    return GlobalMemoryStatusEx(&m) ? m.ullAvailPhys / 1048576.0 : 1e9;
+}
+
 // Takes this program and those it started out of RAM. What they still use comes back at once, page by page, the rest
 // (the graphics driver's start, scripts that ran once) stays away, compressed by Windows. Returns how many.
 int artery_rest(void) {

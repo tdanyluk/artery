@@ -51,6 +51,9 @@ FIND = """<!DOCTYPE html><title>at 0</title><body style="margin:20px;font:16px s
 <p>First <b>needle</b> here</p><button style="position:fixed;left:40px;top:200px;width:300px;height:60px" onclick="window.hit=1">Click me</button><div style="height:1200px"></div><p>Another needle there</p><div style="height:900px"></div><script>
 setInterval(() => { const s = getSelection(), n = String(s) == 'needle' ? (s.anchorNode.parentNode.localName == 'b' ? 1 : 2) : 0
   document.title = 'at ' + Math.round(scrollY) + ' ' + (n ? 'needle ' + n : 'none') + ' wide ' + innerWidth + (window.hit ? ' clicked' : '') }, 100)</script>"""
+# Counts how often it was loaded, and tells where it is and what was typed.
+NAP = """<!doctype html><title>?</title><style>body{margin:0;height:5000px;background:linear-gradient(#fff,#88f)}input{position:fixed;left:40px;top:60px;width:300px;height:50px}</style><input id=i>
+<script>if (location.search == '?a') window.big = new Float64Array(3e7).fill(1.5); const k = 'n' + location.search, n = localStorage[k] = +(localStorage[k] || 0) + 1; setInterval(() => document.title = 'Nap ' + n + ' at ' + Math.round(scrollY) + ' ' + i.value + '.', 100)</script>"""
 KEEPS = "<!doctype html><title>?</title><script>document.title = localStorage.seen ? 'Seen before' : 'New here'; localStorage.seen = 1</script>"
 
 # What makes scrolling hard, all at once: a header that hides on the way down, text pushed down by pictures that come late,
@@ -109,6 +112,7 @@ class H(BaseHTTPRequestHandler):
         elif self.path == "/boxes": body = BOXES
         elif self.path == "/find": body = FIND
         elif self.path == "/keeps": body = KEEPS
+        elif self.path.startswith("/nap"): body = NAP
         elif self.path == "/late": body = LATE
         elif self.path == "/hard": body = hard()
         elif self.path == "/empty": body = "<!doctype html><title>Nothing</title><script>onclick = () => document.title = 'Heard it'</script>"

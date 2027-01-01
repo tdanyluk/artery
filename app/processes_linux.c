@@ -63,5 +63,16 @@ int artery_processes(double *out, size_t room) {
     return n;
 }
 
+// The MB of RAM that are free for programs.
+double artery_free_mb(void) {
+    char line[256];
+    long kb = -1;
+    FILE *f = fopen("/proc/meminfo", "r");
+    if (!f) return 1e9;
+    while (kb < 0 && fgets(line, sizeof line, f)) sscanf(line, "MemAvailable: %ld", &kb);
+    fclose(f);
+    return kb < 0 ? 1e9 : (double)kb / 1024.0;
+}
+
 // Linux moves the memory of a resting program out by itself when it needs some. Only what is free already goes back here.
 int artery_rest(void) { return malloc_trim(0); }
