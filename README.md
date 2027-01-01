@@ -68,4 +68,4 @@ A video is a layer of its own below the page's pictures (`app/films.blood`). The
 
 `.github/workflows/engine.yml` builds and tests the engine on GitHub instead.
 
-Tests: `test.cmd` for the window's logic, `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `quick.ps1`, `media.ps1`, `pieces.ps1`, `find.ps1`, `files.ps1`, `last_tabs.ps1`, `signed_in.ps1`, `private.ps1`, `one_profile.ps1`, `player.ps1`, `video.ps1`, `boxes.ps1`, `ask.ps1`, `trouble.ps1` and `telex.ps1` for the real window (their windows have a red D as their icon), `node test\serve.mjs dist\engine\blood-browser.exe` for the engine.
+Tests: `test.cmd` for the window's logic, `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `quick.ps1`, `media.ps1`, `media_process.ps1`, `pieces.ps1`, `find.ps1`, `files.ps1`, `last_tabs.ps1`, `signed_in.ps1`, `private.ps1`, `one_profile.ps1`, `player.ps1`, `video.ps1`, `boxes.ps1`, `ask.ps1`, `trouble.ps1` and `telex.ps1` for the real window (their windows have a red D as their icon), `node test\serve.mjs dist\engine\blood-browser.exe` for the engine.

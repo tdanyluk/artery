@@ -68,7 +68,7 @@ Rules for this work, from the user:
     6. LOW: another program can take the engine's port first (`engine.blood:255`): let the engine choose (`--port 0`) and read it.
     7. LOW: cut-off answers without a length count as whole (`netio/conn.blood:640`); download names can hide their ending (`cdp_download.blood:56`); no check for revoked certificates.
     8. Linux: `ca_only` 1 for the system's certificates in `tls_aws.blood`, 0 only for added files; hide AWS-LC's symbols.
-    9. Later: play videos in a process of its own with few rights.
+    9. Play videos in a process of its own with few rights: done on Windows on 2027-01-01, see batch 4. Linux: written, not run yet.
 - [ ] chatgpt.com: `application-presentation-runtime-….js`, asked for with `modulepreload`, can't be imported in our engine, while the same file under `?x=1` can. Enter therefore sends nothing. Cause not found yet; the 10,000 request limit is not it, next suspect `csp_request` in `loader.blood:193`. For testing this, several "hello" messages may be sent there (the user, 2027-01-01).
 - [ ] Say what the small picture of the whole page costs the engine (ms), and whether a third of the size is right.
 - [ ] **Linux uses the same things as Windows where possible**, asked on 2027-01-01: AWS-LC for encryption, with the same choice in the settings, and FFmpeg for video and sound. FFmpeg is in. Left: AWS-LC (archive downloaded, `.work/dl-linux`), then a new engine for Linux and the tests there.
@@ -153,7 +153,8 @@ Kept for their details. The scrolling fix and the pictures through shared memory
   - [ ] 9. Disk cache in the network process, shared by all tabs and kept after a restart (asked on 2027-01-01). Now in memory only, up to 64 MB, apparently for each page process. The engine has a `cache_dir` setting that the window does not use: look at that first. Private windows write nothing to the disk.
   - [ ] 10. Downloads go to the disk piece by piece instead of being held whole in memory and passed on as text. About 50-100 changed, 100-200 new.
   - [ ] 11. Video data (MediaSource, YouTube) through shared memory instead of base64 in JSON. About 50-100 changed, 150-300 new.
-  - [ ] 12. FFmpeg in a locked-down process of its own (also number 9 of the security audit). Window only, 400-800 lines.
+  - [x] 12. FFmpeg in a locked-down process of its own (also number 9 of the security audit), Windows, 2027-01-01. Test: `test/media_process.ps1`.
+  - [ ] The same on Linux (`media_box_linux.c`, `media_guard_linux.c`): compiles, but has to be linked and tried there.
   - [ ] 13. The engine provides `<video>` and `<audio>` itself and talks to the window directly, in place of our script in every page, which pages can see, change or break. Best together with the video steps above. Size not guessed yet.
   - [ ] 14. A process of its own for frames from other sites, like Chrome. They appear to share the process and the script engine of the page around them (to be confirmed), so a frame that breaks out could reach that page's data. A large redesign, after the network process and the sandbox.
   - [ ] 15. IndexedDB kept after a restart, like localStorage: locked on the disk, cleared with the cookies, nothing from private windows.
