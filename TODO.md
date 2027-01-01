@@ -45,7 +45,7 @@ Rules for this work, from the user:
 
 ## Other open entries
 
-- [ ] **YouTube stops after about 30 seconds** with "Something went wrong. Refresh or try again later.", also in the old versions. Found on 2027-01-01.
+- [ ] **YouTube stops after about 30 seconds** with "Something went wrong. Refresh or try again later.", also in the old versions. Looked into on 2027-01-01: our player is fine. Every answer of the video server says "protection 2" (proof still missing), and after about 30 s of video it only sends 123 bytes without video. The proof is made by YouTube's check for robots, which is not to be worked around. **Needs the user's decision**; not tried: signed in.
 - [ ] Engine: a `<video>` with only `width:100%` is 150 px high; its own shape isn't used. Found on 2027-01-01. For the next build, together with the order of overlapping videos (`played_in` in `video_places.blood`: list them as they are painted).
 - [ ] **Now, important,** asked on 2026-12-31, side by side with the Linux version. Shared code, built and tested on one system only:
   - [ ] **While scrolling, lines overlap in a strange way.** Must never happen. The same work as the urgent entry at the top.
