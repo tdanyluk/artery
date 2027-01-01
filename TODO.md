@@ -31,10 +31,10 @@ Rules for this work, from the user:
 - [ ] **Batch 3: engine build A.**
   - [ ] Drawing thread: scrolling stays sharp while scripts run. A test page with a busy script, a hiding header, shifting text and endless comments.
   - [ ] Video as a see-through hole in the page, the video under it.
-  - [ ] Real cache files on disk (the engine's own cache switched on), at most 512 MB, nothing from private windows. The size is our own choice.
-  - [ ] `Blood.getProfile`: asked every 2 s, also keeps IndexedDB.
-  - [ ] Downloads go to disk in pieces; now they fail above 64 MB.
-  - [ ] Picture memory: 64 blocks for each page process instead of 8.
+  - [x] Real cache files on disk (the engine's own cache switched on), at most 512 MB, nothing from private windows. The size is our own choice.
+  - [x] `Blood.getProfile`: asked every 2 s, also keeps IndexedDB.
+  - [x] Downloads go to disk in pieces; now they fail above 64 MB.
+  - [x] Picture memory: 64 blocks for each page process instead of 8.
   - [ ] What waits for a build already: Linux with AWS-LC, chatgpt.com if its cause is found.
   - [ ] Then all tests, films and times on Windows and Linux, installer, `main`, GitHub.
 - [ ] **Batch 4:** video pictures converted off the window's thread; FFmpeg in a process of its own with few rights.
@@ -68,7 +68,6 @@ Rules for this work, from the user:
     8. Linux: `ca_only` 1 for the system's certificates in `tls_aws.blood`, 0 only for added files; hide AWS-LC's symbols.
     9. Later: play videos in a process of its own with few rights.
 - [ ] chatgpt.com: `application-presentation-runtime-….js`, asked for with `modulepreload`, can't be imported in our engine, while the same file under `?x=1` can. Enter therefore sends nothing. Cause not found yet; the 10,000 request limit is not it, next suspect `csp_request` in `loader.blood:193`. For testing this, several "hello" messages may be sent there (the user, 2027-01-01).
-- [ ] What pages store (localStorage) seems to be gone after a restart, so telex.hu asks about cookies every time. Found on 2027-01-01. One cause found and fixed that day: every update by the setup file deleted `cookies.dat.pages` (and removing Artery left it there). Left: restart twice on telex.hu itself with the new engine.
 - [ ] Say what the small picture of the whole page costs the engine (ms), and whether a third of the size is right.
 - [ ] **Linux uses the same things as Windows where possible**, asked on 2027-01-01: AWS-LC for encryption, with the same choice in the settings, and FFmpeg for video and sound. FFmpeg is in. Left: AWS-LC (archive downloaded, `.work/dl-linux`), then a new engine for Linux and the tests there.
 - [ ] **Sign-in and private mode**, asked on 2026-12-31, after the current work (YouTube and Linux). Built and tested (`ccb6c09`), on the branch `linux-window`, not on `main` yet. Asked again on 2027-01-01: no option, just an icon or link to private mode, which is how it is:
@@ -164,6 +163,7 @@ Kept for their details. The scrolling fix and the pictures through shared memory
 
 ## Done
 
+- [x] What pages store (localStorage) was gone after a restart, so telex.hu asked about cookies every time. Every update by the setup file deleted `cookies.dat.pages`, and it was only saved every 15 s. Fixed on 2027-01-01; `test/telex_again.ps1`: refused once, not asked again after two restarts.
 - [x] Links can't be clicked while find in page (Ctrl+F) is open. Reported on 2027-01-01. Two causes: the box lay over the whole page, and while the page slides, a click on something that stays in place (a header, a fixed button) was sent to the wrong height. Test: `test/find.ps1`.
 - [x] **Black lines over videos while scrolling**, reported on 2027-01-01. The video was rounded to another row of pixels than the page around it (`media_rects` in `app/media.blood`). Test: `test/edges.ps1`, 7 of 83 pictures with a line before, 0 of 74 after. Built on 2027-01-01, in the next installer.
 - [x] A link that opened no new tab in some runs of `test/tabs.ps1`, found on 2027-01-01. Not the browser: the PC's own pointer crossed the window while the test held the button, which is a drag. The test clicks in one go now.
