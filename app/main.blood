@@ -86,7 +86,6 @@ fn begin(profile: str, first: str, private: bool) -> App needs { Files, std.sys.
     a.settings = read_settings(a.profile) ?? Settings {}
     if !private { a.jobs.push(.Sweep { settings: a.profile.clone() }) }
     a.nap_room = room_from(std.sys.Env.var("ARTERY_NAP") ?? "")
-    a.chrome = chrome_version()
     a.files.folder = downloads_folder()
     start_sites(mut a)
     // Pages must not guess the name their players listen to. Without one there is no sound or video.

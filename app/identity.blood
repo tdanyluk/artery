@@ -1,49 +1,10 @@
 /// Which browser pages are told this is: Artery with its engine, the engine alone, or a Chrome.
 namespace artery
 
-/// Where Chrome is installed: a variable with a folder, and the rest of the path.
-const CHROME_IN: [(str, str); 3] = [("ProgramFiles", "Google"), ("ProgramFiles(x86)", "Google"), ("LOCALAPPDATA", "Google")]
-
 /// The Chrome that ours is like, as the engine says it by itself (engine/pkg/net/identity.blood).
-const LIKE_CHROME: str = "151"
+const LIKE_CHROME: u64 = 151
 const ENGINE_VERSION: str = "0.1"
 const OUR_VERSION: str = "0.1.0"
-/// Imitated where no Chrome is found.
-const SOME_CHROME: str = "159.0.8154.113"
-
-/// The version of the installed Chrome, or a usual one. On Windows its folder holds one folder for each version.
-pub fn chrome_version() -> str needs { std.sys.Env, std.sys.Fs } {
-    for (name, rest) in CHROME_IN {
-        let .Some(base) = std.sys.Env.var(name) else { continue }
-        let entries = std.sys.Fs.list("$base\\$rest\\Chrome\\Application") catch { _ => continue }
-        let names: Vec<str> = []
-        for e in entries { names.push(e.name.clone()) }
-        let found = newest_version(names)
-        if !found.is_empty() { return found }
-    }
-    SOME_CHROME.clone()
-}
-
-/// The numbers of "159.0.8154.113"; empty for any other text.
-fn version_parts(s: str) -> Vec<u64> {
-    let parts: Vec<u64> = []
-    for p in s.split(".") { parts.push(std.text.parse_u64(p) ?? return []) }
-    if parts.len() == 4 { parts } else { [] }
-}
-
-pub fn newest_version(names: Vec<str>) -> str {
-    let best = ""
-    let top: Vec<u64> = []
-    for n in names {
-        let parts = version_parts(n)
-        if parts.is_empty() { continue }
-        let i: u64 = 0
-        while i < top.len() && parts[i] == top[i] { i += 1 }
-        if top.is_empty() || (i < 4 && parts[i] > top[i]) { best = n.clone(); top = parts.clone() }
-    }
-    best
-}
-
 /// Chrome names itself three times, in an order and with an invented name that change with the version, so that sites
 /// don't rely on them.
 fn chrome_brands(major: u64, own: str, full: bool) -> str {
@@ -74,30 +35,31 @@ fn system(windows: bool) -> System {
     System { agent: "X11; Linux x86_64", platform: "Linux x86_64", hints: "\"platform\":\"Linux\",\"platformVersion\":\"\",$rest" }
 }
 
-fn chrome_agent(system: str, major: str) -> str { "Mozilla/5.0 ($system) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Safari/537.36" }
+fn chrome_agent(system: str) -> str { "Mozilla/5.0 ($system) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$LIKE_CHROME.0.0.0 Safari/537.36" }
 
 fn identity(agent: str, brands: str, full: str, version: str, s: System) -> str {
     "{\"userAgent\":\"$agent\",\"platform\":\"${s.platform}\",\"userAgentMetadata\":{\"brands\":$brands,\"fullVersionList\":$full,\"uaFullVersion\":\"$version\",${s.hints}}}"
 }
 
-/// The full identifier, as it goes to every site. Our own names come after those of the Chrome whose scripts the engine
-/// can run: without that many sites send old ones or none.
-pub fn agent_of(who: Who, chrome: str, windows: bool) -> str {
+/// The full identifier, as it goes to every site: always the Chrome whose scripts the engine can run. Without that many
+/// sites send old ones or none. Our own names come after it.
+pub fn agent_of(who: Who, windows: bool) -> str {
     let s = system(windows)
-    let engine = "${chrome_agent(s.agent, LIKE_CHROME)} blood-browser/$ENGINE_VERSION"
+    let chrome = chrome_agent(s.agent)
+    let engine = "$chrome blood-browser/$ENGINE_VERSION"
     match who {
         .Artery => "$engine Artery/$OUR_VERSION"
         .Engine => engine
-        .Chrome => chrome_agent(s.agent, "${version_parts(chrome)[0]}")
+        .Chrome => chrome
     }
 }
 
-/// The same with the hints that go beside it: `chrome` is the version of the Chrome that is imitated.
-pub fn identity_of(who: Who, chrome: str, windows: bool) -> str {
-    let (s, told) = (system(windows), agent_of(who, chrome, windows))
+/// The same with the hints that go beside it.
+pub fn identity_of(who: Who, windows: bool) -> str {
+    let (s, told) = (system(windows), agent_of(who, windows))
     if who is .Chrome {
-        let major = version_parts(chrome)[0]
-        return identity(told, chrome_brands(major, "$major", false), chrome_brands(major, chrome, true), chrome, s)
+        let version = "$LIKE_CHROME.0.0.0"
+        return identity(told, chrome_brands(LIKE_CHROME, "$LIKE_CHROME", false), chrome_brands(LIKE_CHROME, version, true), version, s)
     }
     let engine = "{\"brand\":\"blood-browser\",\"version\":\"$ENGINE_VERSION\"}"
     let brands = if who is .Engine { "[$engine]" } else { "[$engine,{\"brand\":\"Artery\",\"version\":\"$OUR_VERSION\"}]" }
@@ -108,7 +70,7 @@ pub fn on_windows() -> bool { std.path.host_flavor() is .Windows }
 
 /// Tell the engine what pages in the current tab are told from the next one on.
 pub fn App.identify(mut a: App) {
-    a.page_command("Emulation.setUserAgentOverride", identity_of(a.settings.who, a.chrome, on_windows()))
+    a.page_command("Emulation.setUserAgentOverride", identity_of(a.settings.who, on_windows()))
 }
 
 pub fn App.identify_all(mut a: App) {

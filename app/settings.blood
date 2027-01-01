@@ -8,7 +8,7 @@ pub struct Settings {
     marks: Vec<Mark> = []
     /// Who encrypts connections: AWS-LC, or Blood's own code.
     aws: bool = true
-    /// Pages are told that this is the Chrome installed here.
+    /// Who pages are told this is.
     who: Who = .Artery
     /// The tabs of last time open again at the start.
     keep_tabs: bool = false

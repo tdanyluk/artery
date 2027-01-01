@@ -61,12 +61,12 @@ fn draw_identity(a: App, mut v: ui.View<Msg>) {
     setting(mut v, "identity", "Tell pages this is") { mut v =>
         choice(mut v, "artery", "Artery", who is .Artery, .Identity { who: .Artery })
         choice(mut v, "engine", "Blood Browser", who is .Engine, .Identity { who: .Engine })
-        choice(mut v, "chrome", "Chrome ${a.chrome[..a.chrome.find(".") ?? a.chrome.len()]}", who is .Chrome, .Identity { who: .Chrome })
+        choice(mut v, "chrome", "Chrome", who is .Chrome, .Identity { who: .Chrome })
         v.label_styled("If a site misbehaves, try another.", dim)
     }
     v.row("identifier", ui.Box { w: .Fixed(FORM_W), h: .Fixed(34.0), gap: 8.0 }) { mut v =>
         v.row("name", ui.Box { w: .Fixed(NAMES_W) }) { mut _v => }
-        v.text_box("agent", agent_of(who, a.chrome, on_windows()), .Fill, .Fixed(34.0), small)
+        v.text_box("agent", agent_of(who, on_windows()), .Fill, .Fixed(34.0), small)
     }
 }
 

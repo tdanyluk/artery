@@ -38,16 +38,21 @@ Rules for this work, from the user:
   - [x] Linux with AWS-LC, 2027-01-01.
   - [x] All tests on Windows and Linux, 2027-01-01.
   - [x] Times and memory again, 2027-01-01: ten tabs 2,924 MB (3,634 before).
-  - [ ] Big pages with scripts are about 15 % slower than on 2026-12-30: 2.8 a second (3.3), 98 s of processor (88), CNN 6.7 s (6.0), while Chrome stayed the same. Find the change that did it.
+  - [ ] Big pages with scripts are about 15 % slower than on 2026-12-30: 2.8 a second (3.3), 98 s of processor (88), CNN 6.7 s (6.0), while Chrome stayed the same. Find the change that did it. Tried on 2027-01-01 with five engines, one page at a time, three rounds (`.work/slower.mjs`): CNN is as fast as before (best 5.6 s with the oldest and the newest), GitHub about 0.1 s slower since the night of 2026-12-31, but the rounds differ by more than that. So it is mostly with eight pages at once; next, compare the processor time of two engines there.
   - [ ] The charts and the film in the README are still the old ones.
 - [ ] **Batch 4.**
   - [x] A painter thread in the player makes each video's picture ready; the window only takes it. `app/media_draw.c`; 2027-01-01.
   - [x] FFmpeg in a process of its own with few rights, on Windows an AppContainer: `app/media_box_win.c`, `app/media_link.c`, `test/media_process.ps1`; 2027-01-01. On Linux too, tried on 2027-01-01.
+  - [ ] YouTube's small pictures that load a few seconds later showed a classic broken-picture icon. Asked on 2027-01-01: not that icon, but something light and nice where needed, or nothing, as Chrome would. Written that day (`engine/pkg/paint/missing.blood`): the place stays empty while a picture loads, a soft grey place when it failed. Left: tests, engine build, a look at YouTube.
+  - [x] Browser identifier "Chrome": the same Chrome version as in the other two, so 151 in the user agent. Asked and done on 2027-01-01, `test/identity.ps1`.
+  - [ ] YouTube: the comment boxes that open don't work. Asked on 2027-01-01.
 - [ ] **Batch 5: one network process.** Owns cookies, connections, the cache and the downloads. Steps in `docs/network-and-sandbox.md` (planned on 2027-01-01), three engine builds.
   - [x] Steps 0 and 1, and the rules for what a page may ask: branch `engine-network`, not merged yet.
   - [ ] Step 2: the network loop behind a socket, with the flag `--network-process`.
+  - [ ] After its own steps: video and sound are fetched through the network process too. The same cookies, cache and rules as the page, and the media process needs no internet access any more. Asked on 2027-01-01.
   - Decided, as in Chrome: a download goes on when its tab is closed. The network view for developers shows no cookie lines.
 - [ ] **Batch 6: sandbox** for page processes, one more engine build. Same document.
+- [ ] **Batch 7: video on the graphics card.** Decode it there, for less processor time and battery, above all in 4K. Normal decoding stays for when the card or its driver can't. Asked on 2027-01-01, after video goes through the network process (batch 5).
 - [ ] After batch 6, or a page that was taken over can still act as another site: a new process for every move to another site; what sites store (localStorage, IndexedDB) goes only to pages of that site.
 - [ ] Until batch 6 the README and the installer keep the warning not to sign in to anything important.
 - Later, in no order: frames in processes of their own; `<video>` by the engine itself; less layout for each change; updates (a plan for the user first); screen readers and typing Chinese and Japanese; several windows of one program.

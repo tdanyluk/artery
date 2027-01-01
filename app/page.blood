@@ -87,8 +87,6 @@ pub struct App {
     name: ui.TextField = ui.TextField {}
     /// The homepage as it is typed in the settings.
     home: ui.TextField = ui.TextField {}
-    /// The version of the Chrome that can be imitated.
-    chrome: str = ""
     /// The menu that is open, and where one was asked for.
     menu: Option<Menu> = .None
     menu_x: f32 = 0.0
