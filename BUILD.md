@@ -95,7 +95,7 @@ Keep the old engine as a copy until the new one has been used for a while.
 
 ## Linux
 
-Windows compiles, Ubuntu only joins the parts. So the results of the Windows builds stay useful, and Ubuntu needs little memory. The code is the same for both. What differs is in files of its own: `app\*_linux.c` beside `app\*_win.c`, and the folder `linux`.
+The Ubuntu is a WSL system of its own named `artery-linux`; an older one named `Ubuntu` is not for this. Windows compiles, Ubuntu only joins the parts. So the results of the Windows builds stay useful, and Ubuntu needs little memory. The code is the same for both. What differs is in files of its own: `app\*_linux.c` beside `app\*_win.c`, and the folder `linux`.
 
 | Step | Where | Time |
 |---|---|---|
