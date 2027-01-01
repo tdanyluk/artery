@@ -93,6 +93,7 @@ fn begin(profile: str, first: str, move kind: Window) -> App needs { Files, std.
     if !private { a.jobs.push(.Sweep { settings: a.profile.clone() }) }
     a.nap_room = room_from(std.sys.Env.var("ARTERY_NAP") ?? "")
     a.files.folder = downloads_folder()
+    a.files.menu = Files.menu(MENU_ASK)
     start_sites(mut a)
     // Pages must not guess the name their players listen to. Without one there is no sound or video.
     a.media_name = random_token() catch { _ => "" }
@@ -188,13 +189,22 @@ fn show(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut seen: Seen) nee
     if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut w, kind, seen.moving || w.wants_frame()) }
 }
 
+/// About two thirds of the screen. A screen that says nothing gets a size that fits nearly everywhere.
+fn first_size() -> (f32, f32) needs { Caption } {
+    let both = Caption.size()
+    if both <= 0 { return (1200.0, 800.0) }
+    ((both / 65_536).to_f32(), (both % 65_536).to_f32())
+}
+
 fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Pictures, Files, Caption, Processes, Media, Feeds, Single, Waking, ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
     let (kind, first) = started_with(one, two)
     let profile = settings_path()
     let door = if kind != .Usual { move no_door() } else { move come_in(profile, first) ?? return 0 }
     Caption.aside()
     if kind == .Agents { Caption.quiet() }
-    let sh = ui.Window.open(1200.0, 800.0, "Artery", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
+    let (wide, high) = first_size()
+    let sh = ui.Window.open(wide, high, "Artery", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
+    Caption.place()
     if !sh.is_open() { std.sys.Stdio.eprintln("artery: could not open a window"); Door.leave(move door); return 2 }
     defer sh.close()
     Caption.opened()
@@ -208,7 +218,7 @@ fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Pictures, Files, Capti
     let conn: Option<Wire> = .None
     let files = move FileThread.start(file_pause())
 
-    let w = ui.Scene.open<Msg>(64, 1200.0, 800.0)
+    let w = ui.Scene.open<Msg>(64, wide, high)
     let ev = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
     let text = ui.OutlineText {}
     let work: Option<std.sys.Thread<Cut>> = .None

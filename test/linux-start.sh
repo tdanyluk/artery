@@ -10,4 +10,4 @@ for i in $(seq 1 40); do xdotool search --name 'It works' > /dev/null 2>&1 && br
 sleep 2; import -window root "$2"
 xdotool search --name 'It works' > /dev/null 2>&1 || { echo 'FAIL the window does not show the page'; exit 1; }
 green=$(convert "$2" -fill black +opaque '#14532d' -fill white -opaque '#14532d' -format '%[fx:int(mean*100)]' info:)
-[ "$green" -ge 30 ] && echo "PASS the page is painted ($green% of the screen)" || { echo "FAIL only $green% of the screen has the page's colour"; exit 1; }
+[ "$green" -ge 20 ] && echo "PASS the page is painted ($green% of the screen)" || { echo "FAIL only $green% of the screen has the page's colour"; exit 1; }

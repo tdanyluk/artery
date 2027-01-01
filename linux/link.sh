@@ -21,7 +21,11 @@ fi
 # Over the Windows drive the linker needs minutes to read them, a copy seconds.
 for old in $parts/*.o; do [ -e "$root/.work/linux/obj-$1/${old##*/}" ] || rm -f "$old"; done
 cp -u $root/.work/linux/obj-$1/*.o $parts/
+# Older systems have to run it too: Debian 13 has glibc 2.41.
+gcc -O2 -fno-math-errno -c $root/linux/older.c -o $parts/older.o
 # Beside the old one first, so that a stopped link leaves no half program.
 gcc -o $out.new $parts/*.o -Wl,--gc-sections -Wl,-rpath,'$ORIGIN' $libs -lm -ldl -pthread
+newest=$(objdump -T $out.new | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -1)
+[ "$(printf '%s\nGLIBC_2.41\n' $newest | sort -V | tail -1)" = GLIBC_2.41 ] || { echo "it needs $newest, which Debian 13 doesn't have"; exit 1; }
 mv -f $out.new $out
 ls -la $out

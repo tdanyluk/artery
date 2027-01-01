@@ -9,7 +9,7 @@ Rules for this work, from the user:
 - Early versions get a quick check only. All tests, films, times and Linux come after batch 3; then the installer, `main`, GitHub, and the branch is deleted. Nothing is pushed before.
 - Window tests run hidden, so that they don't disturb: beside the screen, without a taskbar button and without taking the focus (`ARTERY_ASIDE`, set by `test/win.ps1`). Asked on 2027-01-01, "for now".
 - No test takes the focus from the user (asked on 2027-01-01). Window tests run on a desktop of their own, which nobody sees: `test/apart.ps1`. Hidden windows beside the screen still took the focus away for a moment at each start. `test/quiet.ps1` opens a real window, so it only runs with `-Away`, when nobody uses the PC.
-- Before every release, the same version is also built and quickly tested on Linux: engine tests (`test/engine.sh`), and in the window start, scrolling, a video, tabs, signed in and private (`.work/linux-tests.sh`). Asked on 2027-01-01.
+- Before every release, the same version is also built and quickly tested on Linux: engine tests (`test/engine.sh`), and in the window start, scrolling, a video, tabs, signed in and private (`.work/linux-tests.sh`). Asked on 2027-01-01. The AppImage also has to start on a clean Debian 13 (`linux/on_debian.sh`), and its window and menu entry are checked with `linux/place.sh`: the first one of 0.1.3 only ran on the system that built it.
 - Time limits on tasks. One engine build or engine check at a time. Helpers work on separate files.
 
 ## The plan
@@ -285,4 +285,6 @@ Kept for their details. The scrolling fix and the pictures through shared memory
   - [ ] Memory for one page: 1.5 GB, the most the engine allows (`PAGE_MEMORY`, `app/engine.blood`; `MAX_PAGE_LIMIT`, `engine/pkg/engine/js/call.blood`). See whether heavy web apps need more.
   - Looked at and fine: tabs at rest, 512 MB of cache on disk, 3 tries for a lost picture, 3 restarts of the engine in a minute.
 - [ ] With the next engine build: `adverts` of `Host` isn't lent to the heap of a frame (`host_lend.blood`), so a picture blocked by a script there may leave a placeholder. The test "lending the page's state to a heap" fails because of it. Found on 2027-01-01.
-- [ ] Two long lines in the settings about agents are cut off with "...": `WARN_OWN` and the last line in `app/agents.blood`. Found on 2027-01-01.
+- [ ] On Linux, where the letters are wider, two lines of the settings are still cut off with "...": the one about encryption, and the first warning about agents. On Windows they fit since 0.1.4. Found on 2027-01-01.
+- [x] Asked on 2027-01-01, for 0.1.4: the window opens at about two thirds of the screen and well placed, not larger. Windows and Linux.
+- [x] Asked on 2027-01-01, for 0.1.4: the AppImage can put Artery into the menu of the desktop (and take it out again).

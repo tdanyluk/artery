@@ -45,7 +45,7 @@ fi
 # Its makers delete builds of a single day after a while, so our release has a copy. The window works without it, but plays no video and sound.
 if [ ! -d .work/linux/ffmpeg ]; then
   name=ffmpeg-N-131207-gda8c815cd5-linux64-lgpl-shared.tar.xz
-  fetch ffmpeg-linux.tar.xz 2c87149f242fbe1f1776d2dbdb92293cd4d23ee8d293de0163c11a673af39d4a https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-30-12-43/$name https://github.com/tdanyluk/artery/releases/download/v0.1.3/$name &&
+  fetch ffmpeg-linux.tar.xz 2c87149f242fbe1f1776d2dbdb92293cd4d23ee8d293de0163c11a673af39d4a https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-30-12-43/$name https://github.com/tdanyluk/artery/releases/download/v0.1.4/$name &&
     bash linux/libraries.sh $dl/ffmpeg-linux.tar.xz > /dev/null || echo '  without FFmpeg: no video and sound'
 fi
 echo 'The tools are ready.'

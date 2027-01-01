@@ -101,6 +101,9 @@ static int copied(BOOL ok, DATA_BLOB *from, uint8_t *out, size_t room) {
     return n;
 }
 
+// The installer puts Artery into the start menu.
+int artery_files_menu(int what) { (void)what; return -1; }
+
 // Windows keeps its own keys.
 int artery_files_key(uint8_t *out, size_t room) { (void)out; (void)room; return 0; }
 

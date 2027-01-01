@@ -15,6 +15,7 @@ pub enum Msg {
     EditHome { change: ui.FieldChange }
     Identity { who: Who }
     KeepTabs { on: bool }
+    InDesktopMenu { on: bool }
     Encrypt { aws: bool }
     BlockAdverts { on: bool }
     ShieldMenu
@@ -243,6 +244,7 @@ fn App.on_choice(mut a: App, move msg: Msg) {
         .HomeFromPage => a.home_from_page()
         .EditHome { change } => { let _ = a.home.apply_change(change) }
         .Identity { who } => a.changes.push(.Identity { who })
+        .InDesktopMenu { on } => a.files.menu_to = if on { MENU_ADD } else { MENU_REMOVE }
         .KeepTabs { on } => a.changes.push(.KeepTabs { on })
         .Private => a.want_private = true
         .ClearCookies => a.clear_asks = true

@@ -22,6 +22,7 @@ install -m644 $root/engine/pkg/avif/NOTICE $dir/app/licenses/engine-avif.txt
 install -m644 $root/engine/pkg/fonts/OFL.txt $dir/app/licenses/engine-font.txt
 blood=$root/.tools/linux/b28; [ -d $blood ] || blood=$root/.tools/b28
 install -m644 $blood/THIRD-PARTY-NOTICES.md $dir/app/licenses/window-blood.md
+install -m755 $root/linux/menu.sh $dir/app/
 install -m644 $root/icon/artery.png $dir/artery.png; ln -s artery.png $dir/.DirIcon
 # The file can't be written to, so settings and cookies go where Linux programs keep theirs.
 cat > $dir/AppRun <<'RUN'
@@ -31,6 +32,10 @@ if [ -z "$ARTERY_SETTINGS" ]; then
   folder=${XDG_CONFIG_HOME:-$HOME/.config}/artery
   mkdir -p -m 700 "$folder" && export ARTERY_SETTINGS="$folder/settings.json"
 fi
+case $1 in
+  --add-to-menu) exec "$here/app/menu.sh" add ;;
+  --remove-from-menu) exec "$here/app/menu.sh" remove ;;
+esac
 exec "$here/app/Artery" "$@"
 RUN
 chmod 755 $dir/AppRun
@@ -41,6 +46,7 @@ Name=Artery
 Comment=A browser powered by Blood Browser
 Exec=Artery %u
 Icon=artery
+StartupWMClass=Artery
 Categories=Network;WebBrowser;
 MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
 Actions=private;agents;

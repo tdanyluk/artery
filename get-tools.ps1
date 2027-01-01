@@ -4,7 +4,7 @@ param([string[]]$Only)
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
 Set-Location $PSScriptRoot
 $Blood = 'https://github.com/anomalyco/blood/releases/download'
-$Ours = 'https://github.com/tdanyluk/artery/releases/download/v0.1.3'; $Llvm = 'llvm-mingw-20261215-ucrt-x86_64'; $Ffmpeg = 'ffmpeg-N-131207-gda8c815cd5-win64-lgpl-shared'
+$Ours = 'https://github.com/tdanyluk/artery/releases/download/v0.1.4'; $Llvm = 'llvm-mingw-20261215-ucrt-x86_64'; $Ffmpeg = 'ffmpeg-N-131207-gda8c815cd5-win64-lgpl-shared'
 $AwsSum = '8abe41202f62287f19b816838cccf3aa258d0e39f399bf1a2a77abac702524b3'
 $Tools = @(
   @{ Name = 'b21'; Says = 'Blood 0.0.21, for the engine'; File = 'blood-0.0.21.zip'; To = '.tools\b21'; Has = 'bin\blood.exe'
