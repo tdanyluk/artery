@@ -42,19 +42,20 @@ test "a site is spared, and the engine hears of it before the page loads again" 
 
 test "blocking is on unless the file says otherwise" {
     let s = settings_in("{}") ?? { assert false; return }
-    assert s.block && s.unblocked.is_empty() && s.agents == .Off
+    assert s.block && s.unblocked.is_empty() && !s.agents
     s.apply(.Block { on: false })
     s.apply(.Spare { site: "a.test", on: true })
     s.apply(.Spare { site: "a.test", on: true })
-    s.apply(.Agents { to: .Own })
+    s.apply(.Agents { on: true })
     let back = settings_in(s.text()) ?? { assert false; return }
-    assert !back.block && back.unblocked == ["a.test"] && back.agents == .Own
+    assert !back.block && back.unblocked == ["a.test"] && back.agents
 }
 
 test "agents get in only where the setting says, and tabs for the pages they open" {
-    assert Agents {}.address() == "" && agency_of("true") == .Off && agency_of(Agency.All.word()) == .All
-    assert !Agency.Off.opens(.Agents) && Agency.Own.opens(.Agents) && Agency.All.opens(.Agents)
-    assert !Agency.Own.opens(.Usual) && Agency.All.opens(.Usual) && !Agency.All.opens(.Private)
+    assert Agents {}.address() == "" && !App {}.lets_agents() && App { kind: .Agents }.lets_agents()
+    let shut = App { kind: .Private }
+    shut.settings.agents = true
+    assert !shut.lets_agents()
     let a = ready()
     a.target_event("Target.targetCreated", std.json.Value.parse("{\"targetInfo\":{\"targetId\":\"X\",\"type\":\"page\",\"url\":\"about:blank\"}}") ?? .Null)
     assert a.agents.seen.is_empty()
@@ -71,6 +72,31 @@ test "agents get in only where the setting says, and tabs for the pages they ope
     a.stranger("Y")
     a.tend_agents()
     assert a.tabs.len() == 2
+    // In the user's own window what they look at stays in front, and the agent's page isn't put to rest.
+    assert a.front == 0 && a.at == 0 && a.tabs[1].agent && !a.could_nap(a.tabs[1])
+    a.kind = .Agents
+    a.stranger("Z")
+    a.tend_agents()
+    assert a.tabs.len() == 3 && a.front == 2 && !a.p.agent
+}
+
+test "switching agents off brings another engine, after what sites keep was told" {
+    let a = ready()
+    a.now_ms = 5_000
+    a.connected = true
+    a.agents.on = true
+    a.settings.agents = true
+    assert !a.swaps_engine() && a.strip_colour() == C_AGENT
+    a.settings.agents = false
+    a.outbox.clear()
+    assert !a.swaps_engine() && a.outbox[0].contains("getProfile") && !a.swaps_engine()
+    a.receive("{\"id\":13,\"result\":{\"mark\":1}}")
+    assert !a.swaps_engine()
+    a.receive("{\"id\":14,\"result\":{\"cookies\":[{\"name\":\"s\",\"value\":\"1\",\"domain\":\"a.test\",\"expires\":-1}]}}")
+    assert a.swaps_engine() && a.sites.cookies.text.is_empty()
+    a.outbox.clear()
+    a.fill_sites()
+    assert a.outbox[0].contains("\"cookies\":[{\"name\":\"s\"")
 }
 
 test "strips beside the screen are there before a small, quick turn of the wheel needs them" {
@@ -96,4 +122,20 @@ test "strips beside the screen are there before a small, quick turn of the wheel
     assert b.need(1) == 0u32
     b.p.scroll.target = 170.0
     assert b.need(2) == 2u32
+}
+
+test "the first password box brings a warning, once" {
+    let a = ready()
+    a.secret_box("another tab")
+    assert !a.caution
+    let here = a.p.session.clone()
+    a.secret_box(here)
+    save(mut a)
+    assert a.caution && a.settings.cautioned
+    a.caution = false
+    assert !a.caution
+    a.secret_box(here)
+    assert !a.caution
+    let back = settings_in(a.settings.text()) ?? { assert false; return }
+    assert back.cautioned
 }

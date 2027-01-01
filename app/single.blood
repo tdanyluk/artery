@@ -70,12 +70,12 @@ fn write_sign(lock: std.os.Fd, text: str) needs { std.sys.Fs } {
     let _ = std.sys.Fs.write_at(lock, 0, std.bytes.of_str(text)) catch { _ => 0 }
 }
 
-/// What a guest wants: an address, empty for none. `None` when it isn't one of ours. It may ask for nothing that
+/// What a guest wants: what would be typed in the address bar, empty for nothing. `None` when it isn't one of ours. It may ask for nothing that
 /// whoever starts Artery can't ask for.
 fn wish(said: [u8], token: str) -> Option<str> {
     if token.len() != TOKEN_LEN || said.len() < TOKEN_LEN || said.len() > MOST_SAID { return .None }
     if !std.crypto.ct_eq(said[..TOKEN_LEN], std.bytes.of_str(token)) { return .None }
-    .Some(to_url(std.text.from_utf8_slice(said[TOKEN_LEN..]) ?? return .None))
+    .Some(std.text.from_utf8_slice(said[TOKEN_LEN..]) ?? return .None)
 }
 
 /// What a guest has said so far. `.Some(true)`: that was all. `.Some(false)`: there is more to come. `None`: send it away.
@@ -91,7 +91,7 @@ fn Guest.leave(move g: Guest) needs { std.sys.Net } { let Guest { fd, .. } = mov
 /// A door nobody can come through, and that holds no lock.
 fn no_door() -> Door { Door { guests: Vec.new_linear<Guest>() } }
 
-/// Look whether somebody knocked, without waiting. The address that is to be opened, if one came.
+/// Look whether somebody knocked, without waiting. What is to be opened, if somebody did.
 pub fn Door.tend(mut d: Door, now: u64) -> Option<str> needs { std.sys.Net } {
     if d.ear is .Some(ear) { if d.guests.len() < MOST_GUESTS {
         match move try std.sys.Net.accept_nonblocking(ear) {

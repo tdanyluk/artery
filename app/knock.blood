@@ -47,15 +47,14 @@ fn hear_answer(fd: std.os.Fd) -> Knock needs { std.sys.Net, std.sys.Clock } {
 }
 
 /// Artery was started once more: what was wanted opens here, in a tab of its own.
-pub fn App.open_for_guest(mut a: App, url: str) {
+pub fn App.open_for_guest(mut a: App, wanted: str) {
     a.show_page_area()
     a.new_tab()
-    let to = if url.is_empty() { a.settings.home.clone() } else { url.clone() }
-    if !to.is_empty() { a.navigate(to) }
+    let _ = a.visit(if wanted.is_empty() { a.settings.home.clone() } else { wanted })
 }
 
 fn tend_door(mut a: App, mut d: Door) needs { Single, std.sys.Net, std.sys.Clock } {
-    let url = d.tend(std.sys.Clock.now()) ?? return
-    a.open_for_guest(url)
+    let wanted = d.tend(std.sys.Clock.now()) ?? return
+    a.open_for_guest(wanted)
     Single.front()
 }

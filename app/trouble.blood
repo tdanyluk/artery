@@ -80,14 +80,19 @@ pub fn App.want_page(mut a: App) {
     a.create_page()
 }
 
-/// The engine ended: every tab forgets its page. True when it is to be started again at once.
-pub fn App.engine_ended(mut a: App) {
+/// There is no engine any more: every tab forgets its page.
+fn App.forget_pages(mut a: App) {
     a.connected = false
     a.outbox.clear()
     let front = a.front
     for i in 0..a.tabs.len() { a.enter(i); a.renew() }
     a.enter(front)
     a.buttons = 0u32
+}
+
+/// The engine ended. Another one is started at once, unless that happens again and again.
+pub fn App.engine_ended(mut a: App) {
+    a.forget_pages()
     let now = a.now_ms
     a.ends_ms.retain { x => now < x + ENDS_MS }
     a.ends_ms.push(now)

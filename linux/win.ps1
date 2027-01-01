@@ -14,7 +14,7 @@ public static class Far {
       return got; } catch (Exception) { return ""; } } }
   static void Click(int x, int y) { var l = (IntPtr)(y << 16 | x); Post(0x200, IntPtr.Zero, l); Post(0x201, IntPtr.Zero, l); Post(0x202, IntPtr.Zero, l); System.Threading.Thread.Sleep(300); }
   // The menu of the title bar has nothing of ours on Linux. The settings have the same: the task manager, and the four switches.
-  static void Settings(int i) { Click(1177, 61); if (i == 0) { Click(278, 722); return; } Click(227, new[] { 232, 277, 317, 357 }[i - 1]); Click(1177, 61); }
+  static void Settings(int i) { Click(1177, 61); if (i == 0) { Click(278, 772); return; } Click(227, new[] { 232, 277, 317, 357 }[i - 1]); Click(1177, 61); }
   static string At(IntPtr l) { long v = (long)l; return ",\"x\":" + (short)(v & 0xffff) + ",\"y\":" + (short)(v >> 16 & 0xffff) + "}"; }
   public static bool Post(uint m, IntPtr w, IntPtr l) { long v = (long)w; if (m == 0x112) { Settings((int)(v - 0x1000) / 0x10); return true; } string d = m == 0x200 ? "move" : m == 0x201 ? "down" : m == 0x202 ? "up" : m == 0x204 ? "rightdown" : m == 0x205 ? "rightup" : "";
     if (d != "") Ask("{\"do\":\"" + d + "\"" + At(l)); else if (m == 0x20A) Ask("{\"do\":\"wheel\",\"by\":" + (short)(v >> 16 & 0xffff) + At(l));
@@ -47,7 +47,7 @@ function Get-Family { [Far]::Ask('{"do":"family"}') -split ';' | Where-Object { 
 function Find-Left($ids) { @(wsl.exe -d artery-linux -- ps -o pid= -p ($ids -join ',')) | Where-Object { $_ } }
 function Stop-One($id) { wsl.exe -d artery-linux -- kill -9 $id }
 # Private windows that a test opened.
-function Find-Private { @(wsl.exe -d artery-linux -- pgrep -f 'artery/Artery --private') }
+function Find-Private { @(wsl.exe -d artery-linux -- pgrep -f '/Artery --private') }
 function Stop-Private($ids) { wsl.exe -d artery-linux -- kill @ids }
 function ConvertTo-Ubuntu($path) { $p = (Resolve-Path $path.Trim('"')).Path; "/mnt/$($p.Substring(0, 1).ToLower())$($p.Substring(2).Replace('\', '/'))" }
 $HandsAt = 20000 + (Get-Random 20000)
@@ -55,7 +55,7 @@ $HandsAt = 20000 + (Get-Random 20000)
 # Starts the window or a test site in Ubuntu; everything else as usual.
 function Start-Process($FilePath, $ArgumentList, [switch]$PassThru, $WindowStyle, $RedirectStandardError) {
   $start = @('-d', 'artery-linux', '--'); $hands = ConvertTo-Ubuntu "$PSScriptRoot\..\linux\hands.py"
-  $env:WSLENV = 'ARTERY_SETTINGS/p:ARTERY_DOWNLOADS/p:ARTERY_CHOOSE/p:ARTERY_NAP'
+  $env:WSLENV = 'ARTERY_SETTINGS/p:ARTERY_DOWNLOADS/p:ARTERY_CHOOSE/p:ARTERY_NAP:ARTERY_APP/p'
   if ($FilePath -eq 'python') { $start += @('python3', $hands, 'site', (ConvertTo-Ubuntu $ArgumentList[0]), $ArgumentList[1]) }
   elseif ($FilePath -eq $Exe) { $script:HandsAt++; $start += @('python3', $hands, "$HandsAt") + @($ArgumentList | Where-Object { $_ }) }
   else { return Microsoft.PowerShell.Management\Start-Process @PSBoundParameters }

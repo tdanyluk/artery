@@ -19,6 +19,9 @@ try {
   Wait-Title 'Enter again finds the next one' 'at [1-9]* needle 2*' 6
   # At once, while the page still glides there: the button stays in place.
   [W]::Click($h, 190, 320); Wait-Title 'the page hears a click while the box is open' '*clicked*' 4
+  [W]::Click($h, 190, 396); Start-Sleep -Milliseconds 300; [W]::Type($h, 'abc'); Wait-Title 'a field takes the keys from the open box' '*typed abc*' 4
+  [W]::Click($h, 75, 455); Wait-Title 'a link works while the box is open' 'Nothing*' 6; Start-Sleep -Milliseconds 700
+  [W]::Click($h, 23, 61); Wait-Title 'so does the toolbar: back' '*wide *' 6; Start-Sleep -Milliseconds 500
   [W]::Key($h, 27); Start-Sleep -Milliseconds 400
   [Keys2]::Ctrl($h, 0x6B)
   Wait-Title 'Ctrl and + makes the page larger' '*wide 1091*' 6

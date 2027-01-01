@@ -1,0 +1,54 @@
+/// Tests of what becomes of typed text: a page, a search, or a question first.
+namespace artery
+
+test "typed text is an address or words" {
+    assert address_of(" example.com ") == .Some("https://example.com")
+    assert address_of("http://example.com/a?b=c") == .Some("http://example.com/a?b=c")
+    assert address_of("localhost:8080") == .Some("http://localhost:8080")
+    // Only web addresses reach the engine.
+    for words in ["", "blood language", "blood", "file:///C:/secret.txt", "javascript:alert(1)"] { assert address_of(words).is_none() }
+    assert search_url(" blood language ") == "https://duckduckgo.com/html/?q=blood+language"
+    assert search_url("caf\u{e9}") == "https://duckduckgo.com/html/?q=caf%C3%A9"
+}
+
+test "the first search asks, and words go nowhere before the answer" {
+    let a = ready()
+    assert a.settings.search == .Ask && !a.visit("blood language")
+    assert a.p.sought == "blood language" && a.p.url == "" && !a.p.loading
+    a.allow_search(true)
+    save(mut a)
+    assert a.settings.search == .On && a.p.sought == "" && a.p.url == "https://duckduckgo.com/html/?q=blood+language"
+    assert a.visit("more words") && a.p.url.ends_with("?q=more+words")
+}
+
+test "without permission nothing is searched, and addresses still work" {
+    let a = ready()
+    let _ = a.visit("blood language")
+    a.allow_search(false)
+    save(mut a)
+    assert a.settings.search == .Off && !a.visit("blood language")
+    assert a.p.sought == "" && a.p.url == "" && a.p.status.starts_with("Search is turned off")
+    assert a.visit("example.com") && a.p.url == "https://example.com"
+    a.on_choice(.EnableSearch { on: true })
+    save(mut a)
+    assert a.visit("blood language")
+}
+
+test "going to an address withdraws the question" {
+    let a = ready()
+    let _ = a.visit("blood language")
+    assert a.visit("example.com") && a.p.sought == "" && a.changes.is_empty()
+}
+
+test "the answer is kept, and words don't become the homepage" {
+    let s = settings_in("{}") ?? { assert false; return }
+    assert s.search == .Ask
+    s.apply(.Search { to: .Off })
+    assert (settings_in(s.text()) ?? { assert false; return }).search == .Off
+    let a = ready()
+    a.settings.home = "https://a.test/"
+    a.show_settings(true)
+    a.home.set("some words")
+    a.save_home()
+    assert a.changes.is_empty() && a.home.value == "https://a.test/"
+}

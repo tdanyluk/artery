@@ -53,6 +53,8 @@ pub struct Tab {
     trouble: Option<Trouble> = .None
     gone: bool = false
     zoom: f32 = 1.0
+    /// An agent works in it, so it goes on while it is hidden.
+    agent: bool = false
     /// What the page asks and waits for, the answer that is typed, how many it asked, and whether it may no longer: ask.blood.
     ask: Option<Ask> = .None
     answer: ui.TextField = ui.TextField {}
@@ -60,6 +62,8 @@ pub struct Tab {
     answer_new: bool = false
     asks: u32 = 0
     hushed: bool = false
+    /// The words that wait for the answer whether searching is allowed: search.blood.
+    sought: str = ""
     /// Its pages and frames: media.blood.
     worlds: Vec<World> = []
     scroll: Scroll = Scroll {}
@@ -135,6 +139,7 @@ pub fn App.show_tab(mut a: App, i: u64) {
 
 /// A page nobody sees does as little as it can: the engine slows its timers down and gives memory back. Not while it plays.
 pub fn App.rest(mut a: App, on: bool) {
+    if on && a.p.agent { return }
     let session = a.p.session.clone()
     if on && a.media.find_index({ x => x.playing && x.session == session }).is_some() { return }
     let state = if on { "frozen" } else { "active" }
@@ -205,10 +210,13 @@ pub fn App.tab_name(a: App, i: u64) -> str {
     if !title.is_empty() { title } else if !url.is_empty() { url } else { "New tab" }
 }
 
-/// The page with id `opener` opened a window of its own: show it as a tab.
-pub fn App.page_opened(mut a: App, target: str, url: str) {
-    a.tabs.push(Tab { target: target.clone(), url: url.clone(), loading: true })
+/// A page came that this window didn't ask for, and gets a tab. What an agent opens in the usual window stays in the
+/// background (`behind`): the user goes on where they are.
+pub fn App.page_opened(mut a: App, target: str, url: str, behind: bool) {
+    a.tabs.push(Tab { target: target.clone(), url: url.clone(), loading: true, agent: behind })
     let last = a.tabs.len() - 1
-    a.show_tab(last)
+    let front = a.front
+    if behind { a.enter(last) } else { a.show_tab(last) }
     a.attach_page()
+    if behind { a.enter(front) }
 }

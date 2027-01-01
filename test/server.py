@@ -48,12 +48,13 @@ def bands():
 
 # A list and a wide box that scroll by themselves, one that hides its bar, and a sticky line. The title says how far each is.
 FIND = """<!DOCTYPE html><title>at 0</title><body style="margin:20px;font:16px sans-serif"><div style="height:1500px">Some words to look through.</div>
-<p>First <b>needle</b> here</p><button style="position:fixed;left:40px;top:200px;width:300px;height:60px" onclick="window.hit=1">Click me</button><div style="height:1200px"></div><p>Another needle there</p><div style="height:900px"></div><script>
+<p>First <b>needle</b> here</p><button style="position:fixed;left:40px;top:200px;width:300px;height:60px" onclick="window.hit=1">Click me</button><input id=field style="position:fixed;left:40px;top:290px;width:300px;height:40px"><a href="/empty" style="position:fixed;left:40px;top:360px">Elsewhere</a><div style="height:1200px"></div><p>Another needle there</p><div style="height:900px"></div><script>
 setInterval(() => { const s = getSelection(), n = String(s) == 'needle' ? (s.anchorNode.parentNode.localName == 'b' ? 1 : 2) : 0
-  document.title = 'at ' + Math.round(scrollY) + ' ' + (n ? 'needle ' + n : 'none') + ' wide ' + innerWidth + (window.hit ? ' clicked' : '') }, 100)</script>"""
+  document.title = 'at ' + Math.round(scrollY) + ' ' + (n ? 'needle ' + n : 'none') + ' wide ' + innerWidth + (window.hit ? ' clicked' : '') + (field.value ? ' typed ' + field.value : '') }, 100)</script>"""
 # Counts how often it was loaded, and tells where it is and what was typed.
 NAP = """<!doctype html><title>?</title><style>body{margin:0;height:5000px;background:linear-gradient(#fff,#88f)}input{position:fixed;left:40px;top:60px;width:300px;height:50px}</style><input id=i>
 <script>if (location.search == '?a') window.big = new Float64Array(3e7).fill(1.5); const k = 'n' + location.search, n = localStorage[k] = +(localStorage[k] || 0) + 1; setInterval(() => document.title = 'Nap ' + n + ' at ' + Math.round(scrollY) + ' ' + i.value + '.', 100)</script>"""
+SECRET = """<title>Empty</title><body style="margin:0"><style>input{position:absolute;left:40px;width:300px;height:30px}</style><input style="top:300px"><input type=password style="top:400px" oninput="document.title='Typed '+value.length">"""
 KEEPS = "<!doctype html><title>?</title><script>document.title = localStorage.seen ? 'Seen before' : 'New here'; localStorage.seen = 1</script>"
 
 # What makes scrolling hard, all at once: a header that hides on the way down, text pushed down by pictures that come late,
@@ -112,6 +113,7 @@ class H(BaseHTTPRequestHandler):
         elif self.path == "/boxes": body = BOXES
         elif self.path == "/find": body = FIND
         elif self.path == "/keeps": body = KEEPS
+        elif self.path == "/secret": body = SECRET
         elif self.path.startswith("/nap"): body = NAP
         elif self.path == "/late": body = LATE
         elif self.path == "/hard": body = hard()

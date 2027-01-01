@@ -177,7 +177,6 @@ priv fn execute_task(mut rt: js.Runtime, fresh: bool) -> bool {
     if over && rt.host.tools.on && now() < rt.host.deadline {
         // Nobody waits for this page to be finished: a client is connected and goes on using it. Only the work that took
         // too long is over, like after any other error.
-        rt.host.view.runaways += 1
         if micro { rt.jobs.clear(); rt.next_job = 0 }
         rt.set_deadline(std.num.min(rt.host.deadline, deadline_in(1000)))
         if !evaluation && late is .Some(v) { report_script_error(mut rt, v, source_ix) }

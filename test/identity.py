@@ -3,8 +3,9 @@ import http.server, sys
 
 PAGE = """<!doctype html><title>...</title><body style="background:#cfc"><script>
 const own = navigator.userAgentData?.brands.map(b => b.brand + b.version).join() ?? '', sent = %r;
-document.title = [/Chrome\\/\\d+/.exec(sent[0]) ?? 'own', sent[0] === navigator.userAgent ? 'same' : 'differs', navigator.platform,
+document.title = [/(?:Chrome|Firefox)\\/\\d+/.exec(sent[0]) ?? 'own', sent[0] === navigator.userAgent ? 'same' : 'differs', navigator.platform,
   / blood-browser\\/\\S+ Artery\\/\\S+$/.test(sent[0]) ? 'artery' : / blood-browser\\/\\S+$/.test(sent[0]) ? 'engine' : 'plain',
+  !sent[1] && !('userAgentData' in navigator) ? 'bare' :
   sent[1].replace(/[";v= ]/g, '').includes(own.replace(/[;v= ]/g, '')) && own.includes('Google Chrome') ? 'hints' : 'no hints'].join(' ');
 </script>"""
 

@@ -39,5 +39,20 @@ async function webm() {
     return 'pictures ' + all(x.buffered) + ', sound ' + all(y.buffered);
   });
 }
-(async () => { await mp4().catch(e => say('FAIL ' + e)); await webm().catch(e => say('FAIL ' + e)); await say('done'); document.title = 'Pieces done'; })();
+// Its pictures lie in another order than they are shown, and the page only plays it once it has been told that nothing is loaded yet.
+async function deep() {
+  await test('waits with preload=none, and finds no holes between pictures out of order', async () => {
+    const w = document.createElement('video'), seen = []; w.preload = 'none'; w.muted = true;
+    for (const k of ['loadstart', 'suspend', 'seeking']) w.addEventListener(k, () => seen.push(k));
+    const ms = new MediaSource(); w.src = URL.createObjectURL(ms); document.body.append(w); await once(ms, 'sourceopen');
+    const x = ms.addSourceBuffer('video/mp4; codecs="avc1.4d401f"'); for (const p of parts(await get('deep.mp4'))) await add(x, p);
+    if (x.buffered.length !== 1) throw new Error('holes: ' + all(x.buffered));
+    await w.play(); await until('a second', () => w.currentTime > 1); w.pause();
+    const far = document.createElement('video'), told = []; far.preload = 'none'; for (const k of ['loadstart', 'suspend']) far.addEventListener(k, () => told.push(k));
+    far.src = '/pieces/v360.mp4'; document.body.append(far); await until('loadstart and suspend', () => told.join() === 'loadstart,suspend');
+    if (far.readyState || seen.includes('seeking')) throw new Error(far.readyState + ' ' + seen);
+    return 'has ' + all(x.buffered);
+  });
+}
+(async () => { await deep().catch(e => say('FAIL ' + e)); await mp4().catch(e => say('FAIL ' + e)); await webm().catch(e => say('FAIL ' + e)); await say('done'); document.title = 'Pieces done'; })();
 </script>

@@ -11,7 +11,6 @@ Clean up already merged branches.
 
 You can do bugs in batches (related parts together).
 Keep the testing pipeline fast and updated.
-Don't use WSL.
 After batches rebuild the Windows binary for me.
 Develop and build locally not in CI - don't worry about that.
 

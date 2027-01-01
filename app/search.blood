@@ -1,0 +1,63 @@
+/// Searching for what is typed. The words go to DuckDuckGo, so the first time the window asks whether they may.
+namespace artery
+
+const CARD_W: f32 = 460.0
+const SEARCH_LINES: [str; 3] = [
+    "What you typed is not an address."
+    "Artery can send it to DuckDuckGo, a search engine, now and from now on."
+    "You can change this in the settings at any time."
+]
+
+@derive(std.Eq)
+pub enum Search { Ask, On, Off }
+
+pub fn Search.word(s: Search) -> str { match s { .Ask => "ask", .On => "on", .Off => "off" } }
+
+/// Anything else than the two words means that nobody has chosen yet.
+fn search_of(word: str) -> Search { match word { "on" => .On, "off" => .Off, _ => .Ask } }
+
+/// Turn what was typed into an address, if it is one: a URL or the name of a host.
+pub fn address_of(typed: str) -> Option<str> {
+    let s = typed.trim()
+    let low = std.text.ascii_lower_str(s)
+    if low.starts_with("http://") || low.starts_with("https://") || low == "about:blank" { return .Some(s) }
+    if s.is_empty() || s.contains(" ") { return .None }
+    if low == "localhost" || low.starts_with("localhost:") || low.starts_with("localhost/") || low.starts_with("127.0.0.1") { return .Some("http://$s") }
+    if s.contains(".") && !s.starts_with(".") && !s.ends_with(".") && !s.contains("://") { return .Some("https://$s") }
+    .None
+}
+
+fn search_url(words: str) -> str { "https://duckduckgo.com/html/?q=${query_escape(words.trim())}" }
+
+/// Open what was typed: the page, or a search if that is allowed. Whether a page loads now.
+pub fn App.visit(mut a: App, typed: str) -> bool {
+    if typed.trim().is_empty() { return false }
+    if address_of(typed) is .Some(url) { a.navigate(url); return true }
+    match a.settings.search {
+        .On => { a.navigate(search_url(typed)); return true }
+        .Off => a.p.status = "Search is turned off. Enter a full address, or turn search on in the settings."
+        .Ask => a.p.sought = typed.clone()
+    }
+    a.touch()
+    false
+}
+
+/// The answer to the question whether words may go to the search engine.
+pub fn App.allow_search(mut a: App, yes: bool) {
+    let words = std.mem.replace(mut a.p.sought, "")
+    a.changes.push(.Search { to: if yes { .On } else { .Off } })
+    if yes && !words.is_empty() { a.navigate(search_url(words)) }
+    if !yes { a.p.status = "Search is turned off. You can turn it on in the settings." }
+}
+
+pub fn draw_search_question(a: App, mut v: ui.View<Msg>) {
+    draw_card(a, mut v, "search", "Search with DuckDuckGo?", SEARCH_LINES, .LeaveSearch) { mut v =>
+        plain_button(mut v, "no", "Turn search off", .AllowSearch { yes: false })
+        plain_button(mut v, "yes", "Allow search", .AllowSearch { yes: true })
+    }
+}
+
+fn draw_search_switch(a: App, mut v: ui.View<Msg>) {
+    let on = a.settings.search == .On
+    setting(mut v, "search", "Search") { mut v => checkbox(mut v, "Enable search (words that aren't an address go to DuckDuckGo)", on, .EnableSearch { on: !on }) }
+}

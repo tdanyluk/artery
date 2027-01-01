@@ -103,7 +103,7 @@ const hang = async (t, kind) => {
   if (kind === 'click') { t.mouse('mousePressed', { button: 'left', buttons: 1, clickCount: 1 }).catch(() => {}); t.mouse('mouseReleased', { button: 'left', clickCount: 1 }).catch(() => {}); await sleep(200); }
   if (kind === 'key') { t.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', text: 'a' }).catch(() => {}); await sleep(200); }
 };
-const time = async f => { const t = now(); try { const value = await within(f(), 6500); return { ms: Math.round(now() - t), value }; } catch (e) { return { ms: Math.round(now() - t), error: e.message }; } };
+const time = async (f, most = 6500) => { const t = now(); try { const value = await within(f(), most); return { ms: Math.round(now() - t), value }; } catch (e) { return { ms: Math.round(now() - t), error: e.message }; } };
 const quick = (what, r, limit = LIMIT) => check(what, !r.error && r.ms <= limit, `${r.ms} ms${r.error ? `, ${r.error}` : ''}`);
 const test = f => f().catch(e => check(f.name || 'a test', false, e.message));
 
@@ -167,12 +167,13 @@ const order = async () => {
   const seen = await t.js('o.join()'), want = Array.from({ length: 30 }, (_, i) => i).join();
   check('commands keep their order, one answer each', seen === want && got.join() === got.toSorted((a, b) => a - b).join() && !twice, `${got.length} answers`); await t.close();
 };
-/** One page stays stuck: others go on, and it comes back by itself. */
+/** One page stays stuck: others go on, and it comes back by itself. Its next scripts have their full time again. */
 const limits = async () => {
   const t = await tab('/stuck/click'), other = await tab('/ok'); await hang(t, 'click');
-  const freed = time(() => t.js('1+1')); const r = await answers(other, 1500), v = await time(() => send('Browser.getVersion'));
+  const freed = time(() => t.js('1+1'), 24000); const r = await answers(other, 1500), v = await time(() => send('Browser.getVersion'));
   check('another page answers meanwhile', r.ms <= LIMIT, `slowest ${r.ms} ms`); quick('the browser answers meanwhile', v);
-  const back = await freed; check('an endless click handler ends by itself', back.value === 2 && back.ms < 7000, `${back.ms} ms${back.error ? `, ${back.error}` : ''}`);
+  const back = await freed; check('an endless click handler ends by itself', back.value === 2 && back.ms < 23000, `${back.ms} ms${back.error ? `, ${back.error}` : ''}`);
+  check('a slow script after it finishes', await t.js("{const e=performance.now()+6000;while(performance.now()<e);'done'}") === 'done');
   await t.close(); await other.close();
 };
 

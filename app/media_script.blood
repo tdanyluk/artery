@@ -72,7 +72,7 @@ pub const MEDIA_SCRIPT: str = r#"
     live.set(s.id, s);
     const el = s.el;
     say(s, 'open', { url: ms ? 'feed:' : s.url, agent: navigator.userAgent, from: ms ? '' : from(s.url), video: el.localName === 'video', volume: el.volume, muted: el.muted, loop: el.loop, rate: s.rate, time: s.first, play: !s.paused });
-    fire(el, 'loadstart');
+    if (s.told) s.told = false; else fire(el, 'loadstart');
     if (ms) attach(s, ms);
     if (!timer) timer = setInterval(look, 200);
   }
@@ -89,9 +89,17 @@ pub const MEDIA_SCRIPT: str = r#"
   // Pages may hold dozens of players. Load ahead of time only what a page would notice.
   function consider(el) {
     const s = state(el);
-    if (s.key !== undefined && s.key === choices(el).join('\n')) return;
-    if (el.autoplay || el.getAttribute('preload') !== 'none' && live.size < 4) load(s);
-    else if (s.key !== undefined) { reset(s); s.key = undefined; }
+    const list = choices(el), key = list.join('\n');
+    if (s.key !== undefined && s.key === key) return;
+    // What the page feeds itself is connected at once: nothing is fetched by that.
+    if (el.autoplay || el.getAttribute('preload') !== 'none' && live.size < 4 || homes.has(list[0])) return load(s);
+    if (s.key !== undefined) { reset(s); s.key = s.named = undefined; }
+    if (s.named !== key) postpone(s, list, key);
+  }
+  // Nothing is fetched until the page plays it, but it is told what every browser tells it then. Players wait for that.
+  function postpone(s, list, key) {
+    Object.assign(s, { named: key, url: list[0] ?? '', net: list.length ? 1 : 0, told: list.length > 0 });
+    if (s.told) { fire(s.el, 'loadstart'); fire(s.el, 'suspend'); }
   }
 
   const loud = el => !el.muted && el.volume > 0;
@@ -203,6 +211,9 @@ pub const MEDIA_SCRIPT: str = r#"
     if (s.dur > 0 && (sound ? part >= 0 : e.clientY > r.bottom - 24)) seek(s, Math.min(1, part) * s.dur);
     else if (s.paused) el.play().catch(() => {}); else pause(s);
   });
+
+  // A password box has the keyboard: the window warns the first time.
+  addEventListener('focusin', e => { const el = e.composedPath()[0]; if (el instanceof HTMLInputElement && el.type === 'password') tell(stringify({ do: 'secret' })); }, true);
 
   const get = (k, f, p = proto) => Object.defineProperty(p, k, { get() { return f(state(this)); }, enumerable: true, configurable: true });
   const both = (k, f, set) => Object.defineProperty(proto, k, { get() { return f(state(this)); }, set(v) { set(state(this), v); }, enumerable: true, configurable: true });

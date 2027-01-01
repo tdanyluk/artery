@@ -20,8 +20,12 @@ pub struct Settings {
     /// Adverts are blocked, but not on these sites: adverts.blood.
     block: bool = true
     unblocked: Vec<str> = []
-    /// An agent may control the browser: agents.blood.
-    agents: Agency = Agency.Off
+    /// Whether words may go to the search engine: search.blood.
+    search: Search = Search.Ask
+    /// An agent may control the usual window: agents.blood.
+    agents: bool = false
+    /// The warning about passwords was shown.
+    cautioned: bool = false
 }
 
 pub enum Kind { Photos, Audio, Video, Scripts }
@@ -39,7 +43,9 @@ pub enum Change {
     Block { on: bool }
     /// `on`: this site may show adverts.
     Spare { site: str, on: bool }
-    Agents { to: Agency }
+    Agents { on: bool }
+    Cautioned
+    Search { to: Search }
 }
 
 fn is_page(url: str) -> bool { url.starts_with("http://") || url.starts_with("https://") }
@@ -56,7 +62,9 @@ pub fn Settings.apply(mut s: Settings, change: Change) {
         .Allow { kind, on } => match kind { .Photos => s.photos = on, .Audio => s.audio = on, .Video => s.video = on, .Scripts => s.scripts = on }
         .Block { on } => s.block = on
         .Spare { site, on } => { s.unblocked.retain { x => x != site }; if on { s.unblocked.push(site.clone()) } }
-        .Agents { to } => s.agents = to
+        .Agents { on } => s.agents = on
+        .Cautioned => s.cautioned = true
+        .Search { to } => s.search = to
         .Rename { url, title } => for i in 0..s.marks.len() { if s.marks[i].url == url { s.marks[i].title = title.clone() } }
         .Remove { url } => s.marks.retain { m => m.url != url }
     }
@@ -66,7 +74,7 @@ pub fn Settings.text(s: Settings) -> str {
     let marks: Vec<str> = []
     for m in s.marks { marks.push("    {\"title\": ${std.json.encode(m.title)}, \"url\": ${std.json.encode(m.url)}}") }
     let list = if marks.is_empty() { "[]" } else { "[\n${std.text.join(marks, ",\n")}\n  ]" }
-    "{\n  \"home\": ${std.json.encode(s.home)},\n  \"encryption\": \"${if s.aws { "aws-lc" } else { "built-in" }}\",\n  \"identifier\": \"${s.who.text()}\",\n  \"keep_tabs\": ${s.keep_tabs},\n  \"photos\": ${s.photos},\n  \"audio\": ${s.audio},\n  \"video\": ${s.video},\n  \"scripts\": ${s.scripts},\n  \"block_adverts\": ${s.block},\n  \"adverts_allowed\": [${std.text.join(s.unblocked.map({ x => std.json.encode(x) }), ", ")}],\n  \"agents\": \"${s.agents.word()}\",\n  \"bookmarks\": $list\n}\n"
+    "{\n  \"home\": ${std.json.encode(s.home)},\n  \"encryption\": \"${if s.aws { "aws-lc" } else { "built-in" }}\",\n  \"identifier\": \"${s.who.text()}\",\n  \"keep_tabs\": ${s.keep_tabs},\n  \"photos\": ${s.photos},\n  \"audio\": ${s.audio},\n  \"video\": ${s.video},\n  \"scripts\": ${s.scripts},\n  \"block_adverts\": ${s.block},\n  \"adverts_allowed\": [${std.text.join(s.unblocked.map({ x => std.json.encode(x) }), ", ")}],\n  \"search\": \"${s.search.word()}\",\n  \"agents\": \"${if s.agents { "all" } else { "off" }}\",\n  \"password_warning_shown\": ${s.cautioned},\n  \"bookmarks\": $list\n}\n"
 }
 
 fn unless_off(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(x) { x.as_bool() ?? true } else { true } }
@@ -93,7 +101,9 @@ pub fn settings_in(text: str) -> Option<Settings> {
     s.scripts = unless_off(v, "scripts")
     s.block = unless_off(v, "block_adverts")
     s.unblocked = names_of(v, "adverts_allowed")
-    s.agents = agency_of(field_str(v, "agents"))
+    s.search = search_of(field_str(v, "search"))
+    s.agents = field_str(v, "agents") == "all"
+    s.cautioned = field_flag(v, "password_warning_shown")
     if v.get_view("bookmarks") is .Some(list) {
         if list is .List { items } {
             for i in 0..items.len() {
@@ -148,8 +158,10 @@ fn App.home_is(mut a: App, url: str) {
 
 /// Take over what is typed in the settings; an empty field removes the homepage.
 pub fn App.save_home(mut a: App) {
-    let typed = to_url(a.home.value.trim())
-    let url = if is_page(typed) { typed } else { "" }
+    let typed = a.home.value.trim()
+    let address = address_of(typed) ?? ""
+    if address.is_empty() && !typed.is_empty() { a.home.set(a.settings.home); a.p.status = "That is not an address. The homepage stays as it was."; return }
+    let url = if is_page(address) { address } else { "" }
     if url == a.settings.home { return }
     a.home.set(url)
     a.home_is(url)

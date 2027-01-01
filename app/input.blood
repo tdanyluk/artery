@@ -134,7 +134,7 @@ pub fn App.page_input(mut a: App, given: ui.InputEvent) {
         .Wheel { dy, .. } if e.mods.cmd => a.zoom(if dy > 0.0 { 1 } else { -1 })
         .Wheel { dx, dy, .. } => a.wheel(e.x, e.y, dx, dy, modifier_bits(e.mods))
         .Text { text } => a.type_text(text)
-        .Key { key, .. } => a.key_down(key, e.mods)
+        .Key { key, .. } => if !a.leaves_card(key) { a.key_down(key, e.mods) }
         _ => {}
     }
 }

@@ -1,11 +1,15 @@
-/// Which browser pages are told this is: Artery with its engine, the engine alone, or a Chrome.
+/// Which browser pages are told this is: Artery with its engine, the engine alone, a Chrome or a Firefox.
 namespace artery
 
 /// The Chrome that ours is like, as the engine says it by itself (engine/pkg/net/identity.blood).
 const LIKE_CHROME: u64 = 151
+/// The Firefox of 2026-12-08, the newest when this was written.
+const LIKE_FIREFOX: str = "162.0"
+/// Firefox has no `navigator.userAgentData`, the twin of the hints that it doesn't send either. Runs before a page's own scripts.
+const NO_HINTS: str = "if (/ Firefox\\//.test(navigator.userAgent)) delete Navigator.prototype.userAgentData"
 const ENGINE_VERSION: str = "0.1"
 /// The same as in package.blood, which the installer reads.
-pub const OUR_VERSION: str = "0.1.1"
+pub const OUR_VERSION: str = "0.1.3"
 /// Chrome names itself three times, in an order and with an invented name that change with the version, so that sites
 /// don't rely on them.
 fn chrome_brands(major: u64, own: str, full: bool) -> str {
@@ -22,10 +26,10 @@ fn chrome_brands(major: u64, own: str, full: bool) -> str {
 }
 
 /// Who pages are told this is.
-pub enum Who { Artery, Engine, Chrome }
+pub enum Who { Artery, Engine, Chrome, Firefox }
 
-pub fn Who.text(w: Who) -> str { match w { .Artery => "artery", .Engine => "blood-browser", .Chrome => "chrome" } }
-pub fn who_in(text: str) -> Who { if text == "chrome" { .Chrome } else if text == "blood-browser" { .Engine } else { .Artery } }
+pub fn Who.text(w: Who) -> str { match w { .Artery => "artery", .Engine => "blood-browser", .Chrome => "chrome", .Firefox => "firefox" } }
+pub fn who_in(text: str) -> Who { match text { "chrome" => .Chrome, "firefox" => .Firefox, "blood-browser" => .Engine, _ => .Artery } }
 
 /// What pages are told about the system: always the one that this runs on.
 struct System { agent: str, platform: str, hints: str }
@@ -42,8 +46,8 @@ fn identity(agent: str, brands: str, full: str, version: str, s: System) -> str 
     "{\"userAgent\":\"$agent\",\"platform\":\"${s.platform}\",\"userAgentMetadata\":{\"brands\":$brands,\"fullVersionList\":$full,\"uaFullVersion\":\"$version\",${s.hints}}}"
 }
 
-/// The full identifier, as it goes to every site: always the Chrome whose scripts the engine can run. Without that many
-/// sites send old ones or none. Our own names come after it.
+/// The full identifier, as it goes to every site: the Chrome whose scripts the engine can run, with our own names after
+/// it. Without that many sites send old ones or none. Only who chooses Firefox says something else.
 pub fn agent_of(who: Who, windows: bool) -> str {
     let s = system(windows)
     let chrome = chrome_agent(s.agent)
@@ -52,12 +56,14 @@ pub fn agent_of(who: Who, windows: bool) -> str {
         .Artery => "$engine Artery/$OUR_VERSION"
         .Engine => engine
         .Chrome => chrome
+        .Firefox => "Mozilla/5.0 (${s.agent}; rv:$LIKE_FIREFOX) Gecko/20100101 Firefox/$LIKE_FIREFOX"
     }
 }
 
 /// The same with the hints that go beside it.
 pub fn identity_of(who: Who, windows: bool) -> str {
     let (s, told) = (system(windows), agent_of(who, windows))
+    if who is .Firefox { return "{\"userAgent\":\"$told\",\"platform\":\"${s.platform}\",\"userAgentMetadata\":{}}" }
     if who is .Chrome {
         let version = "$LIKE_CHROME.0.0.0"
         return identity(told, chrome_brands(LIKE_CHROME, "$LIKE_CHROME", false), chrome_brands(LIKE_CHROME, version, true), version, s)
@@ -73,6 +79,9 @@ pub fn on_windows() -> bool { std.path.host_flavor() is .Windows }
 pub fn App.identify(mut a: App) {
     a.page_command("Emulation.setUserAgentOverride", identity_of(a.settings.who, on_windows()))
 }
+
+/// Once for each page: what Firefox lacks is taken away while the identifier says Firefox.
+fn App.hide_hints(mut a: App) { a.page_command("Page.addScriptToEvaluateOnNewDocument", "{\"runImmediately\":true,\"source\":${std.json.encode(NO_HINTS)}}") }
 
 pub fn App.identify_all(mut a: App) {
     let at = a.at

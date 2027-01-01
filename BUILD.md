@@ -102,7 +102,7 @@ The new engine is `engine\out\blood-browser.exe`. Test it before it replaces `di
 | `node test\wheel.mjs engine\out\blood-browser.exe` | scrolling: what stays within its box and what goes on to the page |
 | `node test\idle.mjs engine\out\blood-browser.exe` | work that a page puts off is done although its timers never pause |
 | `node test\typed.mjs engine\out\blood-browser.exe` | styles see what is typed; lost pictures are asked for again |
-| `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `identity.ps1`, `scroll.ps1`, `quick.ps1`, `media.ps1`, `media_process.ps1`, `pieces.ps1`, `signed_in.ps1`, `private.ps1`, `tear.ps1` (films hard pages while they scroll, and finds torn pictures), `telex.ps1` | the real window; set `ARTERY_ENGINE` to the new engine first |
+| `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `identity.ps1`, `scroll.ps1`, `quick.ps1`, `media.ps1`, `media_process.ps1`, `pieces.ps1`, `quiet.ps1`, `caution.ps1`, `agents_off.ps1`, `signed_in.ps1`, `private.ps1`, `tear.ps1` (films hard pages while they scroll, and finds torn pictures), `telex.ps1` | the real window, on a desktop nobody sees with `test\apart.ps1 test\tabs.ps1`, so that they don't disturb; set `ARTERY_ENGINE` to the new engine first |
 | `test\one_profile.ps1` | one window per profile: a second start becomes a tab, logins survive closing and restarting, a killed window leaves the lock free |
 | `test\edges.ps1` | no black lines around videos while the page scrolls |
 | `test\video.ps1` | videos below the page: bars over them, posters, forged marks, frames of other sites, blending |

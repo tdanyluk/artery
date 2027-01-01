@@ -91,6 +91,9 @@ pub fn deadline_in(timeout_ms: u64) -> u64 {
     t + timeout_ms * 1_000_000
 }
 
+/// So long a page with a client takes what came from the network before its next task.
+priv const REPLIES_NS: u64 = 8_000_000
+
 /// Handle events until one has been handled or `until` has passed. False when time is up.
 pub fn Page.pump(mut p: Page, until: u64) -> bool {
     if now() >= until { return false }
@@ -132,6 +135,16 @@ priv fn pump_one(mut p: Page, until: u64) -> bool {
         let _ = script_tasks(mut p)
         return true
     }
+    // For a moment after each task everything that has come is taken, a piece at a time so that a client is heard
+    // between. One piece for each task made a page that always draws load at a tenth of the speed.
+    if now() < p.host.scheduler.replies_until {
+        if move p.host.io.next(0) is .Some(ev) {
+            p.host.on_event(move ev)
+            let _ = script_tasks(mut p)
+            return true
+        }
+        p.host.scheduler.replies_until = 0
+    }
     p.host.scheduler.network_burst = false
     let started = now()
     let wake = next_task(mut p, until)
@@ -148,7 +161,10 @@ priv fn pump_one(mut p: Page, until: u64) -> bool {
             if !p.host.tools.on && now() - started >= FRAME_NS {
                 collect_ready(mut p.host)
                 p.host.scheduler.network_burst = !p.host.backlog.is_empty()
-            } else if move p.host.io.next(0) is .Some(ev) { p.host.backlog.push(move ev) }
+            } else if move p.host.io.next(0) is .Some(ev) {
+                p.host.backlog.push(move ev)
+                if p.host.tools.on { p.host.scheduler.replies_until = now() + REPLIES_NS }
+            }
         }
         return true
     }

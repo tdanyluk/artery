@@ -97,9 +97,9 @@ fn begin(profile: str, first: str, move kind: Window) -> App needs { Files, std.
     // Pages must not guess the name their players listen to. Without one there is no sound or video.
     a.media_name = random_token() catch { _ => "" }
     let back = a.settings.keep_tabs && !private && a.bring_back(read_last_tabs(a.profile), first.is_empty())
-    let start = if !first.is_empty() { to_url(first) } else if back || private { "" } else { a.settings.home.clone() }
+    let start = if !first.is_empty() { first } else if back || private { "" } else { a.settings.home.clone() }
     if back && !start.is_empty() { a.new_tab() }
-    if !start.is_empty() { a.navigate(start) }
+    let _ = a.visit(start)
     a
 }
 
@@ -125,7 +125,7 @@ fn launch(mut a: App) -> (Link, Option<std.sys.IoChild>) needs { std.sys.Host } 
     let exe = engine_path()
     // Without a secret token the engine must not run at all.
     let token = random_token() catch { _ => "" }
-    a.agents = Agents { on: a.settings.agents.opens(a.kind), token: token.clone() }
+    a.agents = Agents { on: a.lets_agents(), token: token.clone() }
     let folder = port_folder(random_token() catch { _ => "" })
     let child: Option<std.sys.IoChild> = if token.is_empty() || folder.ends_with("-") { .None } else { try { .Some(start_engine(exe, folder, token, a.settings.aws, if a.private { "" } else { cache_path(a.profile) }, a.agents.on)?) } catch { _ => .None } }
     if child.is_none() { a.engine_missing("It couldn't be started. It belongs here: $exe") }
@@ -141,7 +141,7 @@ fn launch_again(mut a: App, mut link: Link, mut child: Option<std.sys.IoChild>) 
 }
 
 /// What the window showed last, and when. `moving`: the next picture was to come with the screen's next turn.
-struct Seen { title: str = "", status: str = "", at: u64, moving: bool = false, sharp: Sharpness = Sharpness {} }
+struct Seen { title: str = "", status: str = "", strip: u32 = 0u32, at: u64, moving: bool = false, sharp: Sharpness = Sharpness {} }
 
 /// Take in what changed since the last turn, and show it.
 fn refresh(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut work: Option<std.sys.Thread<Cut>>, mut seen: Seen, played: bool)
@@ -155,6 +155,7 @@ fn refresh(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut work: Option
     if came || slid || again || played { a.tend_films(mut sh); a.tend_layers(mut sh) }
     let moved = came || slid || again || played
     if moved || line != seen.status { seen.status = line; w.invalidate() }
+    if a.strip_colour() != seen.strip { seen.strip = a.strip_colour(); tint_title_bar(seen.strip) }
     if a.p.title != seen.title { seen.title = a.p.title.clone(); show_title(a, sh) }
 }
 
@@ -192,16 +193,17 @@ fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Pictures, Files, Capti
     let profile = settings_path()
     let door = if kind != .Usual { move no_door() } else { move come_in(profile, first) ?? return 0 }
     Caption.aside()
+    if kind == .Agents { Caption.quiet() }
     let sh = ui.Window.open(1200.0, 800.0, "Artery", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
     if !sh.is_open() { std.sys.Stdio.eprintln("artery: could not open a window"); Door.leave(move door); return 2 }
     defer sh.close()
+    Caption.opened()
     let a = begin(profile, first, kind.clone())
     Media.begin(sh.host_handle())
     let (link, child) = move launch(mut a)
     tint_title_bar(a.strip_colour())
     show_title(a, sh)
     tick_title_menu(a.settings)
-    if kind == .Agents && !a.agents.on { a.p.status = "Agents may use nothing yet. The settings have the choice, for the next start." }
     defer { if move child is .Some(c) { std.sys.IoChild.abort(move c) } }
     let conn: Option<Wire> = .None
     let files = move FileThread.start(file_pause())
@@ -222,6 +224,7 @@ fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Pictures, Files, Capti
         fit_window(mut a, w, sh, mut seen)
 
         a.pump(std.sys.Clock.now() / MS)
+        if a.swaps_engine() { conn = leave_engine(mut a, mut link, move conn) }
         if std.mem.replace(mut a.start_engine, false) { launch_again(mut a, mut link, mut child) }
         conn = tend(mut a, mut link, move conn, sh.host_handle())
         let played = a.tend_media()

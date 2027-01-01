@@ -32,11 +32,11 @@ priv fn watch_script(mut h: Host) {
     h.tools.look_at = if h.tools.cut { 0 } else { t + LEAVE_NS }
 }
 
-/// The time one task of the current document gets, for a page that a client uses. Each that ran out of it halves it
-/// for the next, or a timer that never returns would leave next to nothing for the client. 0 for no limit.
+/// The time one task gets, for a page that a client uses. Long, and the same for each: what a task builds stays half
+/// done when it's ended, and only loading the page again helps. Leaving the page ends it at once. 0 for no limit.
 priv fn task_limit(h: Host) -> u64 {
     if !h.tools.on { return 0 }
-    deadline_in(h.o.settle_ms >> std.num.min(h.view.runaways.to_u64(), 3))
+    deadline_in(h.o.task_ms)
 }
 
 /// Take the commands that have come. Until the first time, the page loop may have read them itself between tasks.
@@ -172,12 +172,10 @@ priv fn closing_jobs(mut rt: js.Runtime, own: bool) {
     if rt.host.tools.cut { rt.drop_jobs(); return }
     if !rt.host.tools.on || rt.out_of_memory { tools_jobs(mut rt); return }
     let late = rt.terminated
-    if late { rt.host.view.runaways += 1 }
     rt.set_deadline(if late { deadline_in(1000) } else if own { 0 } else { task_limit(rt.host) })
     tools_jobs(mut rt)
     if rt.terminated {
         rt.drop_jobs()
-        if !late && !rt.host.tools.cut { rt.host.view.runaways += 1 }
     }
 }
 

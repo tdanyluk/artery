@@ -17,8 +17,8 @@ export async function connect(url) {
   return { ws, send, on, open };
 }
 
-export async function start(exe, env = {}, quiet = false) {
+export async function start(exe, env = {}, quiet = false, more = []) {
   const port = 20000 + Math.floor(Math.random() * 20000), tok = 'x'.repeat(32), out = quiet ? 'ignore' : 'inherit';
-  const e = spawn(path.resolve(exe), ['serve', '--cdp', '--port', `${port}`, '--allow-private-networks'], { env: { ...process.env, BLOOD_BROWSER_TOKEN: tok, ...env }, stdio: ['ignore', out, out] });
+  const e = spawn(path.resolve(exe), ['serve', '--cdp', '--port', `${port}`, '--allow-private-networks', ...more], { env: { ...process.env, BLOOD_BROWSER_TOKEN: tok, ...env }, stdio: ['ignore', out, out] });
   return { e, ...await connect(`ws://127.0.0.1:${port}/?token=${tok}`), stop: () => e.kill() };
 }
