@@ -1,4 +1,4 @@
-# Artery
+# <img src="icon/artery.svg" alt="" width="36" align="center"> Artery
 
 **An independent web browser for people and for AI agents, built on [Blood Browser](https://github.com/context-dot-dev/blood-browser).**
 
