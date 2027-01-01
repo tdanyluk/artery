@@ -49,6 +49,11 @@ Rules for this work, from the user:
 - [ ] **Batch 5: one network process.** Owns cookies, connections, the cache and the downloads. Steps in `docs/network-and-sandbox.md` (planned on 2027-01-01), three engine builds.
   - [x] Steps 0 and 1, and the rules for what a page may ask: branch `engine-network`, not merged yet.
   - [ ] Step 2: the network loop behind a socket, with the flag `--network-process`.
+  - [ ] **Then move to the newest Blood Browser, before step 3.** Asked on 2027-01-01, in this order:
+    - [ ] 1. The comparison test (last entry of this file), so that it shows what the merge breaks. First with the original as of `ce9af66`.
+    - [ ] 2. The AWS-LC choice in one place. About 30 of the original's test files differ only because each names `awstls.Native`; they should be the same as the original's again.
+    - [ ] 3. Merge in a worktree and on a branch of its own, `merge/permission.py` helps; then all engine and window tests and the comparison.
+  - [ ] After that merge about once a week, always to a version that passes its own tests, never in the middle of a big step.
   - [ ] After its own steps: video and sound are fetched through the network process too. The same cookies, cache and rules as the page, and the media process needs no internet access any more. Asked on 2027-01-01.
   - Decided, as in Chrome: a download goes on when its tab is closed. The network view for developers shows no cookie lines.
 - [ ] **Batch 6: sandbox** for page processes, one more engine build. Same document.
@@ -220,7 +225,7 @@ Kept for their details. The scrolling fix and the pictures through shared memory
 - [x] Three buttons for the browser identifier: Artery (the default), Blood Browser and Chrome, with the full text in small letters below. Always the system it really runs on. Asked on 2027-01-01. Done on 2027-01-01 (`.work/identity.patch`), tested on Windows; on Linux with its next build.
 - [x] Later: a setting for the browser identifier (user agent) that pages see. Default: the engine's own, as now. The other choice: the one the Chrome installed on this PC sends. Asked on 2026-12-31. Done on 2026-12-31.
 - [x] The homepage setting: a field to type the address in, with "Use this page" beside it. Asked on 2026-12-31. Done on 2026-12-31.
-- [ ] **Comparison test: the original Blood Browser engine against ours, on the same pages.** Asked on 2027-01-01, not urgent: at the end, when the current work allows. A tool for us only, not a mode in Artery. To see whether a bug is ours or the original's, and to make later engine updates easier. The engine and the window aren't changed for it.
+- [ ] **Comparison test: the original Blood Browser engine against ours, on the same pages.** Asked on 2027-01-01, first for the end, then for before the move to the newest Blood Browser (batch 5). A tool for us only, not a mode in Artery. To see whether a bug is ours or the original's, and to make later engine updates easier. The engine and the window aren't changed for it.
   - [ ] 1. The original engine, built once from the engine folder as of commit `ce9af66` (Blood Browser with the Windows port, pull request 303, `fc07dc5`). First check that it has no changes of ours that affect behaviour; if it does, name them in the results. In a git worktree of its own, with the engine job lock and the memory guard, alone. The exe goes to `.work/engine-original/`, never committed.
   - [ ] 2. `test/compare.mjs`: both engines without the window, only standard DevTools commands that both know, none of ours (`Blood.*`, shared pictures, strips), PNG pictures for both. Our own test pages and a few recorded ones from `.work/pages.json`, so that the internet makes no difference; same window size and settings.
     - For each page: loaded or failed, the title, the visible text, console errors, the share of pixels that differ.
