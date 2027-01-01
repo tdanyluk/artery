@@ -47,7 +47,7 @@ function Get-Family { [Far]::Ask('{"do":"family"}') -split ';' | Where-Object { 
 function Find-Left($ids) { @(wsl.exe -d artery-linux -- ps -o pid= -p ($ids -join ',')) | Where-Object { $_ } }
 function Stop-One($id) { wsl.exe -d artery-linux -- kill -9 $id }
 # Private windows that a test opened.
-function Find-Private { @(wsl.exe -d artery-linux -- pgrep -f 'artery/Artery --private') }
+function Find-Private { @(wsl.exe -d artery-linux -- pgrep -f '/Artery --private') }
 function Stop-Private($ids) { wsl.exe -d artery-linux -- kill @ids }
 function ConvertTo-Ubuntu($path) { $p = (Resolve-Path $path.Trim('"')).Path; "/mnt/$($p.Substring(0, 1).ToLower())$($p.Substring(2).Replace('\', '/'))" }
 $HandsAt = 20000 + (Get-Random 20000)
@@ -55,7 +55,7 @@ $HandsAt = 20000 + (Get-Random 20000)
 # Starts the window or a test site in Ubuntu; everything else as usual.
 function Start-Process($FilePath, $ArgumentList, [switch]$PassThru, $WindowStyle, $RedirectStandardError) {
   $start = @('-d', 'artery-linux', '--'); $hands = ConvertTo-Ubuntu "$PSScriptRoot\..\linux\hands.py"
-  $env:WSLENV = 'ARTERY_SETTINGS/p:ARTERY_DOWNLOADS/p:ARTERY_CHOOSE/p:ARTERY_NAP'
+  $env:WSLENV = 'ARTERY_SETTINGS/p:ARTERY_DOWNLOADS/p:ARTERY_CHOOSE/p:ARTERY_NAP:ARTERY_APP/p'
   if ($FilePath -eq 'python') { $start += @('python3', $hands, 'site', (ConvertTo-Ubuntu $ArgumentList[0]), $ArgumentList[1]) }
   elseif ($FilePath -eq $Exe) { $script:HandsAt++; $start += @('python3', $hands, "$HandsAt") + @($ArgumentList | Where-Object { $_ }) }
   else { return Microsoft.PowerShell.Management\Start-Process @PSBoundParameters }

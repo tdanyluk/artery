@@ -54,6 +54,7 @@ setInterval(() => { const s = getSelection(), n = String(s) == 'needle' ? (s.anc
 # Counts how often it was loaded, and tells where it is and what was typed.
 NAP = """<!doctype html><title>?</title><style>body{margin:0;height:5000px;background:linear-gradient(#fff,#88f)}input{position:fixed;left:40px;top:60px;width:300px;height:50px}</style><input id=i>
 <script>if (location.search == '?a') window.big = new Float64Array(3e7).fill(1.5); const k = 'n' + location.search, n = localStorage[k] = +(localStorage[k] || 0) + 1; setInterval(() => document.title = 'Nap ' + n + ' at ' + Math.round(scrollY) + ' ' + i.value + '.', 100)</script>"""
+SECRET = """<title>Empty</title><body style="margin:0"><style>input{position:absolute;left:40px;width:300px;height:30px}</style><input style="top:300px"><input type=password style="top:400px" oninput="document.title='Typed '+value.length">"""
 KEEPS = "<!doctype html><title>?</title><script>document.title = localStorage.seen ? 'Seen before' : 'New here'; localStorage.seen = 1</script>"
 
 # What makes scrolling hard, all at once: a header that hides on the way down, text pushed down by pictures that come late,
@@ -112,6 +113,7 @@ class H(BaseHTTPRequestHandler):
         elif self.path == "/boxes": body = BOXES
         elif self.path == "/find": body = FIND
         elif self.path == "/keeps": body = KEEPS
+        elif self.path == "/secret": body = SECRET
         elif self.path.startswith("/nap"): body = NAP
         elif self.path == "/late": body = LATE
         elif self.path == "/hard": body = hard()

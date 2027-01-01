@@ -154,8 +154,8 @@ def site(script, port):
 def own_screen():
     """A screen nobody sees, for this window alone: it can't take the focus from whoever uses the PC."""
     ear, mouth = os.pipe()
-    subprocess.Popen(["Xvfb", "-displayfd", str(mouth), "-screen", "0", "1920x1200x24", "-nolisten", "tcp"], pass_fds=[mouth], stderr=subprocess.DEVNULL,
-                     preexec_fn=lambda: C.CDLL(None).prctl(1, signal.SIGKILL))  # it ends with us
+    subprocess.Popen(["Xvfb", "-displayfd", str(mouth), "-screen", "0", "1920x1200x24", "-nolisten", "tcp", "-terminate"], pass_fds=[mouth], stderr=subprocess.DEVNULL,
+                     start_new_session=True)  # it ends with the last window there, which may be one that ours opened
     os.environ["DISPLAY"] = ":" + os.read(ear, 16).decode().strip()
 
 
@@ -163,7 +163,7 @@ def window(port, page):
     if not os.environ.get("ARTERY_SHOWN"): own_screen()
     door = socket.socket(); door.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); door.bind(("127.0.0.1", port)); door.listen(1)
     env = {k: v for k, v in os.environ.items() if k != "WAYLAND_DISPLAY"}  # only an X window can be sent mouse and keys
-    app = subprocess.Popen([os.path.expanduser("~/artery/Artery"), *page], env=env)
+    app = subprocess.Popen([os.environ.get("ARTERY_APP") or os.path.expanduser("~/artery/Artery"), *page], env=env)
     threading.Thread(target=lambda: (app.wait(), time.sleep(0.05), os._exit(app.returncode & 0xFF)), daemon=True).start()
     door.settimeout(20)
     talk, _ = door.accept(); talk.settimeout(None); talk.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
