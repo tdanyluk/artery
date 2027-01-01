@@ -25,13 +25,11 @@ try {
   Press $gear; Shot 'settings'; [W]::Wheel($h, 600, 500, -1200); Start-Sleep -Milliseconds 700; Shot 'agents-off'
   Press $gear; $null = Press $newprivate; for ($i = 0; $i -lt 30 -and !$private.Count; $i++) { $private = @(Find-Private); Start-Sleep -Milliseconds 150 }; Check 'the button opens a private window' ($private.Count -eq 1) "processes $private"
   Close-App
-  Start-App "--agents $base/"; Wait-Title 'the window for agents' '* - Artery for agents*' 12; Start-Sleep 1; Check 'has no address while agents may use nothing' (!(Test-Path $address)) $address; Close-App
-  $now = Get-Content $settings -Raw | ConvertFrom-Json; $now.agents = 'private'; [IO.File]::WriteAllText($settings, ($now | ConvertTo-Json -Depth 9))
-  Start-App "--agents $base/"; Wait-Title 'when they may use a private window' 'clean page* - Artery for agents*' 12; Start-Sleep 1; Press $gear; [W]::Wheel($h, 600, 500, -1200); Start-Sleep -Milliseconds 700; Shot 'agents-own'; Press $gear
-  Check 'it has one, for this user only' ((Get-Content $address -Raw) -match '^ws://127\.0\.0\.1:\d+/\?token=\S{20,}$' -and ($env:ARTERY_LINUX -or (Get-Acl $address).Access.Count -eq 1)) $address
+  Start-App "--agents $base/"; Wait-Title 'the window for agents is always open to them' 'clean page* - Artery for agents*' 12; Start-Sleep 1; Press $gear; [W]::Wheel($h, 600, 500, -1200); Start-Sleep -Milliseconds 700; Shot 'agents-own'; Press $gear
+  Check 'its address is for this user only' ((Get-Content $address -Raw) -match '^ws://127\.0\.0\.1:\d+/\?token=\S{20,}$' -and ($env:ARTERY_LINUX -or (Get-Acl $address).Access.Count -eq 1)) $address
   if (!$env:ARTERY_LINUX) { $env:ELECTRON_RUN_AS_NODE = '1'; & "$env:LOCALAPPDATA\Programs\Microsoft VS Code\Code.exe" "$PSScriptRoot\agent.mjs" $address "$base/" | ForEach-Object { if ($_ -like 'FAIL*') { $script:fails++ }; $_ }; Remove-Item Env:ELECTRON_RUN_AS_NODE; Start-Sleep -Milliseconds 800; Shot 'agents-tabs' }
   Close-App; Check 'and it is gone with the window' (!(Test-Path $address)) $address
-  Start-App "$base/"; Wait-Title 'the usual window' 'clean page*' 12; Start-Sleep 1; Check 'stays closed to them' (!(Test-Path $address)) 'agents: private'; Close-App
+  Start-App "$base/"; Wait-Title 'the usual window' 'clean page*' 12; Start-Sleep 1; Check 'stays closed to them' (!(Test-Path $address)) 'agents: off'; Close-App
 } finally {
   if ($app -and !$app.HasExited) { Stop-Process -Id $app.Id -Force }
   if ($private.Count) { Stop-Private $private }

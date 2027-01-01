@@ -150,6 +150,8 @@ pub fn field_style(mut v: ui.View<Msg>, active: bool, right: f32 = 12.0) -> ui.S
 
 shareable extern service Caption {
     fn aside() = "artery_title_aside";
+    fn quiet() = "artery_title_quiet";
+    fn opened() = "artery_title_opened";
     fn tint(back: u32, text: u32) -> i32 = "artery_title_bar";
     fn chosen() -> i32 = "artery_title_chosen";
     fn tick(i: i32, on: i32) = "artery_title_tick";

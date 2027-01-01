@@ -1,6 +1,7 @@
 namespace web
 
 priv const API_XHR: u32 = 0x584852
+priv const PROGRESS_NS: u64 = 50_000_000
 pub struct XMLHttpRequestUpload {}
 pub struct XMLHttpRequest {
     pub snapshot: js.Value = js.NULL
@@ -27,6 +28,9 @@ pub struct XMLHttpRequest {
     pub total: Option<u64> = .None
     pub uploading: bool = false
     pub length: u64 = 0
+    /// When the page was last told how much has come, and how much that was.
+    pub told: u64 = 0
+    pub heard: u64 = 0
 }
 
 pub fn XMLHttpRequest.trace(x: XMLHttpRequest, mut m: Trace) { m.value(x.snapshot); m.value(x.upload); m.value(x.result) }
@@ -296,12 +300,15 @@ priv fn xhr_event(mut rt: js.Runtime, h: Handle, move ev: net.Event) {
             if !sync { xhr_state(mut rt,h,2) }
         }
         .Data { bytes,.. } | .Done { bytes,.. } => {
-            let nonempty = !bytes.is_empty()
             rt.host.slots.xml_http_request.at[i].data.append_move(move bytes)
             let n = rt.host.slots.xml_http_request.at[i].data.len()
             let total = rt.host.slots.xml_http_request.at[i].total
-            if !sync && (nonempty || last && n == 0) {
-                if nonempty { xhr_state(mut rt,h,3) }
+            // At most one report in 50 ms, as the standard says, and always one at the end.
+            let due = last || now() >= rt.host.slots.xml_http_request.at[i].told + PROGRESS_NS
+            if !sync && due && (n > rt.host.slots.xml_http_request.at[i].heard || last && n == 0) {
+                rt.host.slots.xml_http_request.at[i].told = now()
+                rt.host.slots.xml_http_request.at[i].heard = n
+                if n > 0 { xhr_state(mut rt,h,3) }
                 if rt.host.slots.xml_http_request.at[i].id != id { return }
                 progress(mut rt,xhr_target(h),"progress",n,total)
             }
@@ -420,6 +427,8 @@ pub fn XMLHttpRequest_send(mut rt: js.Runtime, this: Handle, data: js.Value) fai
         headers:move headers,byte_fields:move byte_fields,body:move b,dest:.Xhr,mode:.Cors,credentials,stream:!sync,
         timeout_ms:XMLHttpRequest_timeout(rt,this).to_u64(),referrer:requesting_page(rt.host.doc) }
     rt.host.slots.xml_http_request.at[i].sent = true
+    rt.host.slots.xml_http_request.at[i].told = 0
+    rt.host.slots.xml_http_request.at[i].heard = 0
     let generation = rt.host.slots.xml_http_request.at[i].generation
     if !sync {
         rt.host.slots.xml_http_request.at[i].length = length

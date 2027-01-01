@@ -41,6 +41,36 @@ void artery_title_aside(void) {
     SetWindowsHookExW(WH_CALLWNDPROC, unlisted, NULL, GetCurrentThreadId());
 }
 
+// For a window that a program opens for itself: it comes up behind the others and the user keeps typing where they were.
+// Somebody who takes it from the start menu or an icon wants to see it. Windows marks such starts.
+// What shows it asks for the focus once more a moment after it opened, so this goes on for 3 s. A click always counts.
+static HHOOK quiet;
+static ULONGLONG quiet_until = ~0ull;
+
+static LRESULT CALLBACK unasked(int code, WPARAM w, LPARAM l) {
+    if (code == HCBT_ACTIVATE && !((const CBTACTIVATESTRUCT *)l)->fMouse && GetTickCount64() < quiet_until) return 1;
+    return CallNextHookEx(NULL, code, w, l);
+}
+
+void artery_title_quiet(void) {
+    STARTUPINFOW how = { sizeof how };
+    GetStartupInfoW(&how);
+    if (!(how.dwFlags & STARTF_TITLEISLINKNAME)) quiet = SetWindowsHookExW(WH_CBT, unasked, NULL, GetCurrentThreadId());
+}
+
+static BOOL CALLBACK to_back(HWND w, LPARAM p) {
+    (void)p;
+    if (GetWindowLongW(w, GWL_STYLE) & WS_CAPTION) SetWindowPos(w, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    return TRUE;
+}
+
+// Once the window is open.
+void artery_title_opened(void) {
+    if (!quiet) return;
+    EnumThreadWindows(GetCurrentThreadId(), to_back, 0);
+    quiet_until = GetTickCount64() + 3000;
+}
+
 static BOOL CALLBACK tint(HWND w, LPARAM p) {
     const COLORREF *c = (const COLORREF *)p;
     if (!(GetWindowLongW(w, GWL_STYLE) & WS_CAPTION)) return TRUE;

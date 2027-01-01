@@ -1,37 +1,50 @@
 /// Lets an agent control this browser, over the same connection that the window uses: the engine shares its pages with
-/// everybody who has the password. Off, unless somebody switches it on. An agent may then start a private window of its
-/// own, `Artery --agents`, which knows none of the sign-ins. Only the last choice lets it into the usual window.
+/// everybody who has the password. `Artery --agents` is a private window of an agent's own, always open to it, which knows
+/// none of the sign-ins. The usual window is closed to agents, unless somebody switches that on.
 namespace artery
 
 const FOR_AGENTS: str = "--agents"
 const C_AGENT: u32 = 0x5A3510
 const AGENT_BADGE_W: f32 = 118.0
-const WARN_ALL: [str; 3] = [
+/// How long the engine may take to tell what sites keep before another one takes its place.
+const SWAP_MS: u64 = 1_500
+const WARN_USUAL: [str; 3] = [
     "An agent can then do anything you can do here, and read the cookies that keep you signed in."
     "Text on a web page can trick the agent into misusing that."
     "Any program that gets the address with the password can do the same."
 ]
 const WARN_OWN: [str; 2] = [
-    "It starts signed out, doesn't see your tabs, and forgets its cookies when it closes."
-    "Text on a web page can still trick the agent. Don't sign in to anything important there."
+    "It started signed out, doesn't see the tabs of your usual window, and forgets its cookies when it closes."
+    "Text on a web page can still trick the agent. Don't sign in to anything important here."
 ]
 
-/// What agents may use: nothing, private windows that are opened for them, or the usual window as well.
-@derive(std.Eq)
-pub enum Agency { Off, Own, All }
-
-pub fn Agency.word(g: Agency) -> str { match g { .Off => "off", .Own => "private", .All => "all" } }
-
-/// Anything else than the two words means off.
-fn agency_of(word: str) -> Agency { match word { "private" => .Own, "all" => .All, _ => .Off } }
-
-/// Whether agents get into a window of this kind. The user's own private windows are never open to them.
-fn Agency.opens(g: Agency, kind: Window) -> bool {
-    match kind { .Usual => g == .All, .Private => false, .Agents => g != .Off }
+/// Whether agents are to get into this window. The user's own private windows are never open to them.
+fn App.lets_agents(a: App) -> bool {
+    match a.kind { .Usual => a.settings.agents, .Private => false, .Agents => true }
 }
 
-/// `on`: the engine that runs now lets agents in. `seen`: pages that came without this window asking for one.
-pub struct Agents { on: bool = false, port: u16 = 0, token: str = "", seen: Vec<str> = [] }
+/// `on`: the engine that runs now lets agents in. `seen`: pages that came without this window asking for one. `swap_ms`:
+/// since when another engine is to take its place, 0 for not at all.
+pub struct Agents { on: bool = false, port: u16 = 0, token: str = "", seen: Vec<str> = [], swap_ms: u64 = 0 }
+
+/// The choice was changed, and it is time for another engine. That is the only sure way: whoever had the old password has
+/// nothing from then on. What sites keep is asked for first and goes to the new engine.
+fn App.swaps_engine(mut a: App) -> bool {
+    if !a.connected || a.lets_agents() == a.agents.on { a.agents.swap_ms = 0; return false }
+    if a.agents.swap_ms == 0 { a.agents.swap_ms = std.num.max(a.now_ms, 1); a.ask_all_sites(); return false }
+    a.sites.due == 0 || a.now_ms > a.agents.swap_ms + SWAP_MS
+}
+
+/// Let go of the engine, so that another one starts.
+fn leave_engine(mut a: App, mut link: Link, move conn: Option<Wire>) -> Option<Wire> needs { std.sys.Net, std.sys.Poll, std.sys.Clock, tls.Tls } {
+    if move conn is .Some(c) { Wire.close(move c) }
+    a.forget_pages()
+    a.soon = false
+    a.start_engine = true
+    a.p.status = if a.lets_agents() { "Agents may use this window now" } else { "Agents are shut out" }
+    link.lost = true
+    .None
+}
 
 /// Where the window for agents writes its address, for the agent that started it.
 fn agent_file(settings: str) -> str { beside(settings, "agent-address.txt", ".agent") }
@@ -51,10 +64,10 @@ pub fn Agents.address(g: Agents) -> str { if g.port == 0 { "" } else { "ws://127
 /// A page came that no tab of this window asked for. One that it did ask for may also come before the answer does.
 fn App.stranger(mut a: App, id: str) { if a.agents.on && !a.agents.seen.contains(id) { a.agents.seen.push(id.clone()) } }
 
-/// Show the pages that an agent opened as tabs.
+/// The pages that an agent opened get tabs. In its own window they are shown, unless somebody types an address there.
 fn App.tend_agents(mut a: App) {
     if a.agents.seen.is_empty() || a.p.create_id != 0 && a.p.target.is_empty() || a.tabs.any({ t => t.create_id != 0 && t.target.is_empty() }) { return }
-    for id in std.mem.replace(mut a.agents.seen, []) { if a.find_tab({ t => t.target == id }).is_none() { a.page_opened(id, "") } }
+    for id in std.mem.replace(mut a.agents.seen, []) { if a.find_tab({ t => t.target == id }).is_none() { a.page_opened(id, "", a.kind != .Agents || a.editing) } }
 }
 
 pub fn draw_agent_badge(mut v: ui.View<Msg>) {
@@ -64,23 +77,28 @@ pub fn draw_agent_badge(mut v: ui.View<Msg>) {
 }
 
 fn draw_agents(a: App, mut v: ui.View<Msg>) {
-    let warn = v.style(ui.Style { color: .Some(rgb(0xF0A04B)) })
-    let small = v.style(ui.Style { color: .Some(rgb(C_DIM)), font: ui.Font.sized(11.0, 0u8) })
-    let to = a.settings.agents
-    setting(mut v, "agents", "Agents may use") { mut v =>
-        choice(mut v, "off", "Nothing", to == .Off, .LetAgents { to: .Off })
-        choice(mut v, "own", "A private window of their own", to == .Own, .LetAgents { to: .Own })
-        choice(mut v, "all", "Everything", to == .All, .LetAgents { to: .All })
-    }
-    if to == .Own { for i in 0..WARN_OWN.len() { setting(mut v, "agentown$i", "") { mut v => v.label_styled(WARN_OWN[i], warn) } } }
-    if to == .All { for i in 0..WARN_ALL.len() { setting(mut v, "agentall$i", "") { mut v => v.label_styled(WARN_ALL[i], warn) } } }
-    if to != .Off { setting(mut v, "agentstart", "") { mut v => v.label("\"Artery for agents\" in the start menu, or Artery --agents, opens the private window.") } }
-    if a.agents.on {
-        setting(mut v, "agentaddress", "Address and password") { mut v =>
-            v.text_box("agentbox", a.agents.address(), .Fill, .Fixed(34.0), small)
-            plain_button(mut v, "copy", "Copy", .CopyAgentAddress)
+    match a.kind {
+        .Private => { setting(mut v, "agents", "Agents") { mut v => v.label("They never get into a private window of yours.") }; return }
+        .Agents => setting(mut v, "agents", "Agents") { mut v => v.label("This window is theirs. Closing it shuts them out.") }
+        .Usual => {
+            let on = a.settings.agents
+            setting(mut v, "agents", "Agents") { mut v => checkbox(mut v, "May use this window, with all you are signed in to", on, .LetAgents { on: !on }) }
         }
-        setting(mut v, "agentnote", "") { mut v => v.label("They are new at each start. Whoever has them controls this window.") }
     }
-    if to.opens(a.kind) != a.agents.on { setting(mut v, "agentlater", "") { mut v => v.label("For this window the change applies the next time it starts.") } }
+    let warn = v.style(ui.Style { color: .Some(rgb(0xF0A04B)) })
+    if a.kind == .Agents { for i in 0..WARN_OWN.len() { setting(mut v, "agentown$i", "") { mut v => v.label_styled(WARN_OWN[i], warn) } } }
+    if a.kind == .Usual { for i in 0..WARN_USUAL.len() { setting(mut v, "agentall$i", "") { mut v => v.label_styled(WARN_USUAL[i], warn) } } }
+    if a.agents.on { draw_agent_address(a, mut v) }
+    if a.kind != .Usual { return }
+    setting(mut v, "agentwhen", "") { mut v => v.label("A change applies at once, and the open pages load again.") }
+    setting(mut v, "agentstart", "") { mut v => v.label("\"Artery for agents\" in the start menu, or Artery --agents, opens a private window that is always open to them.") }
+}
+
+fn draw_agent_address(a: App, mut v: ui.View<Msg>) {
+    let small = v.style(ui.Style { color: .Some(rgb(C_DIM)), font: ui.Font.sized(11.0, 0u8) })
+    setting(mut v, "agentaddress", "Address and password") { mut v =>
+        v.text_box("agentbox", a.agents.address(), .Fill, .Fixed(34.0), small)
+        plain_button(mut v, "copy", "Copy", .CopyAgentAddress)
+    }
+    setting(mut v, "agentnote", "") { mut v => v.label("They are new at each start. Whoever has them controls this window.") }
 }

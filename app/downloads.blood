@@ -57,7 +57,8 @@ pub fn App.use_load(mut a: App, i: u64) {
 
 /// The current tab's page wants files to upload. Only the tab one looks at may ask.
 pub fn App.wants_files(mut a: App, session: str, p: std.json.Value) {
-    if a.at != a.front { return }
+    // The window that asks would take the keyboard from the user, so an agent's click opens none.
+    if a.at != a.front || a.agents.on && !a.touched() { return }
     a.files.choose = .Some(Choice { session: session.clone(), node: field_num(p, "backendNodeId").to_i64(), many: field_str(p, "mode") == "selectMultiple" })
 }
 

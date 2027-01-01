@@ -1,0 +1,45 @@
+/// The first time a password box gets the keyboard, a card says that nobody has audited the security of this browser.
+/// Typing goes on below it. It comes once in a profile: that is written down the moment it is shown.
+namespace artery
+
+const CAUTION_LINES: [str; 3] = [
+    "Artery is new, and its security has not been audited."
+    "Don't use it for banking, your main email or anything else that matters to you."
+    "Choose a password here that you use nowhere else."
+]
+
+/// A page says that a password box has the keyboard: media_script.blood. Only the one that is looked at counts.
+fn App.secret_box(mut a: App, session: str) {
+    if a.caution || a.settings.cautioned || session != a.p.session || a.at != a.front { return }
+    a.caution = true
+    a.changes.push(.Cautioned)
+}
+
+pub fn draw_caution(a: App, mut v: ui.View<Msg>) {
+    draw_card(a, mut v, "caution", "Be careful with passwords", CAUTION_LINES, .CautionRead) { mut v => plain_button(mut v, "read", "I understand", .CautionRead) }
+}
+
+/// Escape while the page has the keyboard: it closes the card over the page, and the page doesn't hear of it.
+fn App.leaves_card(mut a: App, key: ui.KeyIn) -> bool {
+    if key != .Escape || !a.caution && a.p.sought.is_empty() { return false }
+    a.caution = false
+    a.p.sought = ""
+    true
+}
+
+/// A card over the upper part of the page, with its buttons below the text. Beside it the page hears the mouse and the keys. Escape sends `leave`.
+fn draw_card(a: App, mut v: ui.View<Msg>, key: str, title: str, lines: [str], move leave: Msg, buttons: |mut ui.View<Msg>| -> ()) {
+    let shade = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: 0.0, top: a.top_h() + 24.0, right: 0.0, bottom: 0.0 } })
+    let card = v.style(ui.Style {
+        overlay: true, blocks_input: true, bg: .Some(rgb(0x20242C)), border_w: 1.0, border: .Some(rgb(0x363C49)), radius: 12.0, pad: ui.Insets.xy(20.0, 18.0)
+    })
+    let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+    v.col(key, ui.Box { style: shade, w: .Fill, h: .Fill, align: .Center }) { mut v =>
+        v.key(.Escape, ui.Mods {}, move leave)
+        v.col("card", ui.Box { w: .Fixed(CARD_W), gap: 14.0, style: card }) { mut v =>
+            v.label(title)
+            v.col("why", ui.Box { gap: 2.0 }) { mut v => for text in lines { for line in lines_of(text, LINE_LETTERS) { v.label_styled(line, dim) } } }
+            v.row("buttons", ui.Box { w: .Fill, gap: 8.0, justify: .End, align: .Center }) { mut v => buttons(mut v) }
+        }
+    }
+}

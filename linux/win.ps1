@@ -14,7 +14,7 @@ public static class Far {
       return got; } catch (Exception) { return ""; } } }
   static void Click(int x, int y) { var l = (IntPtr)(y << 16 | x); Post(0x200, IntPtr.Zero, l); Post(0x201, IntPtr.Zero, l); Post(0x202, IntPtr.Zero, l); System.Threading.Thread.Sleep(300); }
   // The menu of the title bar has nothing of ours on Linux. The settings have the same: the task manager, and the four switches.
-  static void Settings(int i) { Click(1177, 61); if (i == 0) { Click(278, 722); return; } Click(227, new[] { 232, 277, 317, 357 }[i - 1]); Click(1177, 61); }
+  static void Settings(int i) { Click(1177, 61); if (i == 0) { Click(278, 772); return; } Click(227, new[] { 232, 277, 317, 357 }[i - 1]); Click(1177, 61); }
   static string At(IntPtr l) { long v = (long)l; return ",\"x\":" + (short)(v & 0xffff) + ",\"y\":" + (short)(v >> 16 & 0xffff) + "}"; }
   public static bool Post(uint m, IntPtr w, IntPtr l) { long v = (long)w; if (m == 0x112) { Settings((int)(v - 0x1000) / 0x10); return true; } string d = m == 0x200 ? "move" : m == 0x201 ? "down" : m == 0x202 ? "up" : m == 0x204 ? "rightdown" : m == 0x205 ? "rightup" : "";
     if (d != "") Ask("{\"do\":\"" + d + "\"" + At(l)); else if (m == 0x20A) Ask("{\"do\":\"wheel\",\"by\":" + (short)(v >> 16 & 0xffff) + At(l));

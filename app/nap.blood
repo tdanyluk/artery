@@ -48,7 +48,7 @@ fn used_mb() -> f64 needs { Processes } {
 
 /// Whether the hidden tab `t` could sleep. One that said no isn't asked again before it was shown.
 fn App.could_nap(a: App, t: Tab) -> bool {
-    !t.session.is_empty() && !t.loading && is_page(t.url) && t.ask.is_none() && t.trouble.is_none() && !t.gone
+    !t.agent && !t.session.is_empty() && !t.loading && is_page(t.url) && t.ask.is_none() && t.trouble.is_none() && !t.gone
         && t.hidden_ms > 0 && t.hidden_ms != t.nap_asked_ms && a.now_ms >= t.hidden_ms + a.nap_room.unseen_ms
         && !a.media.any({ m => m.playing && m.session == t.session })
 }

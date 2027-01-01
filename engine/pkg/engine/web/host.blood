@@ -80,6 +80,8 @@ pub struct PageOptions {
     pub check_layout: bool = false
     pub trace_layout: bool = false
     pub settle_ms: u64 = 5000
+    /// How long one task may take in a page that a client uses: `task_limit`.
+    pub task_ms: u64 = 20_000
     /// A later action or explicit wait can observe the passage of time.
     pub observe_wait: bool = false
     pub replay_io: bool = false
@@ -165,8 +167,6 @@ pub struct View {
     pub phone: Option<Phone> = .None
     pub phone_dirty: bool = true
     pub scripts: Scripts = Scripts {}
-    /// Tasks here that ran out of time: `task_limit`.
-    pub runaways: u32 = 0
     /// The debugger of this document's target needs script source records.
     pub debug_evals: bool = false
     pub autofocus: FocusQueue = FocusQueue {}

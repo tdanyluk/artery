@@ -67,10 +67,10 @@ test "a script goes on when other commands wait" {
     assert !p.host.tools.cut && p.host.tools.wire.len() == 1
 }
 
-test "event handlers have the time of a task, less after each that ran out of it" {
+test "event handlers have the time of a task, and no less after one that ran out of it" {
     let p = client_page("<body onclick='while(true){}'>")?
     defer p.close()
-    p.host.o.settle_ms = 200
+    p.host.o.task_ms = 200
     let took: Vec<u64> = []
     for _ in 0..3 {
         let began = now()
@@ -82,8 +82,7 @@ test "event handlers have the time of a task, less after each that ran out of it
         p.close_heap(h)
         took.push(now() - began)
     }
-    assert took[0] >= 190_000_000 && took[0] < 1_000_000_000 && took[2] < took[0]
-    assert p.host.view.runaways == 3
+    assert !took.any({ t => t < 190_000_000 || t > 1_000_000_000 })
 }
 
 test "the page loop's turn gives way once it was long and a command waits" {
@@ -101,4 +100,23 @@ test "the page loop's turn gives way once it was long and a command waits" {
     assert !p.host.gives_way()
     p.host.tools.answering = true
     assert p.host.gives_way()
+}
+
+test "a page that always has a task ready still takes all that came from the network" {
+    let p = client_page("")?
+    defer p.close()
+    let _ = p.evaluate("""
+        window.turns=0;const c=new MessageChannel();c.port1.onmessage=()=>{turns++;c.port2.postMessage(0)};c.port2.postMessage(0);
+        window.x=new XMLHttpRequest();window.told=0;x.onprogress=()=>told++;x.open('GET','/big');x.send();1
+        """)?
+    let id = net.ReqId { raw: p.host.io.next_id }
+    p.host.io.rx.send(.Head { id, head: net.Head { status: 200, status_text: "", url: "https://a.test/big", redirected: false, headers: [], protocol: "h2" } })
+    for _ in 0..200 { p.host.io.rx.send(.Data { id, bytes: [65] }) }
+    p.host.io.rx.send(.Done { id, bytes: [] })
+    let until = deadline_in(5000)
+    while p.evaluate("x.readyState")? != "4" && now() < until { for _ in 0..8 { let _ = p.pump(until) } }
+    assert p.evaluate("x.responseText.length")? == "200"
+    assert (std.num.parse_u64(p.evaluate("turns")?) ?? 999) < 100
+    // Not once for each piece.
+    assert (std.num.parse_u64(p.evaluate("told")?) ?? 999) < 20 && p.evaluate("told>0")? == "true"
 }

@@ -18,6 +18,7 @@ pub fn draw_settings(a: App, mut v: ui.View<Msg>, h: f32) {
         setting(mut v, "tabs", "At the start") { mut v => checkbox(mut v, "Open the tabs of last time", a.settings.keep_tabs, .KeepTabs { on: !a.settings.keep_tabs }) }
         draw_loading(a, mut v)
         setting(mut v, "block", "Adverts") { mut v => checkbox(mut v, "Block them (the shield in the toolbar switches it off for a site)", a.settings.block, .BlockAdverts { on: !a.settings.block }) }
+        draw_search_switch(a, mut v)
         draw_encryption(a, mut v)
         draw_identity(a, mut v)
         draw_signing_in(a, mut v)
@@ -64,7 +65,8 @@ fn draw_identity(a: App, mut v: ui.View<Msg>) {
         choice(mut v, "artery", "Artery", who is .Artery, .Identity { who: .Artery })
         choice(mut v, "engine", "Blood Browser", who is .Engine, .Identity { who: .Engine })
         choice(mut v, "chrome", "Chrome", who is .Chrome, .Identity { who: .Chrome })
-        v.label_styled("If a site misbehaves, try another.", dim)
+        choice(mut v, "firefox", "Firefox", who is .Firefox, .Identity { who: .Firefox })
+        v.label_styled("Try another if a site fails.", dim)
     }
     v.row("identifier", ui.Box { w: .Fixed(FORM_W), h: .Fixed(34.0), gap: 8.0 }) { mut v =>
         v.row("name", ui.Box { w: .Fixed(NAMES_W) }) { mut _v => }

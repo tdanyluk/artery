@@ -82,8 +82,12 @@ void store_cut(Store *s, double from, double to) {
 
 int store_ranges(const Store *s, double *out, int most) {
     int n = 0;
+    double row = 0;     // Where the next one follows without a hole
     for (const Kept *k = s->first; k; k = k->next) {
-        if (n && k->at <= out[n * 2 - 1] + 0.15) { out[n * 2 - 1] = fmax(out[n * 2 - 1], k->end); continue; }
+        // Pictures may be shown in another order than they lie here, so one that jumps ahead is no hole by itself.
+        int follows = n && (k->at <= out[n * 2 - 1] + 0.15 || k->order <= row + 0.15);
+        row = k->order + (k->end - k->at);
+        if (follows) { out[n * 2 - 1] = fmax(out[n * 2 - 1], k->end); continue; }
         if (n == most) break;
         out[n * 2] = fmax(k->at, 0);
         out[n * 2 + 1] = k->end;

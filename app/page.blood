@@ -77,6 +77,8 @@ pub struct App {
     want_reader: bool = false
     reader_folder: str = ""
     agents: Agents = Agents {}
+    /// The warning about passwords is shown: caution.blood.
+    caution: bool = false
     /// What sites keep: sites.blood. And when the cache was trimmed: cache_room.blood.
     sites: Sites = Sites {}
     trimmed_ms: u64 = 0
@@ -151,6 +153,7 @@ pub fn App.page_command(mut a: App, method: str, params: str) {
 
 pub fn App.navigate(mut a: App, url: str) {
     a.answer_ask(false)
+    a.p.sought = ""
     a.show_url(url)
     a.editing = false
     if a.at == a.front { a.address.set(url) }
@@ -161,20 +164,6 @@ pub fn App.navigate(mut a: App, url: str) {
     if a.p.session.is_empty() { a.p.first_url = url.clone(); if a.at < a.tabs.len() { a.want_page() }; return }
     let session = a.p.session.clone()
     a.command(ID_NAVIGATE, session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")
-}
-
-/// Turn what was typed into an address: a URL, a host name, or a search.
-pub fn to_url(typed: str) -> str {
-    let s = typed.trim()
-    if s.is_empty() { return "" }
-    let low = std.text.ascii_lower_str(s)
-    if low.starts_with("http://") || low.starts_with("https://") || low == "about:blank" { return s }
-    let word = !s.contains(" ")
-    if word && (low == "localhost" || low.starts_with("localhost:") || low.starts_with("localhost/") || low.starts_with("127.0.0.1")) {
-        return "http://$s"
-    }
-    if word && s.contains(".") && !s.starts_with(".") && !s.ends_with(".") && !s.contains("://") { return "https://$s" }
-    "https://duckduckgo.com/html/?q=${query_escape(s)}"
 }
 
 fn query_escape(s: str) -> str {

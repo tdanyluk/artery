@@ -14,7 +14,7 @@ test "the identifier is changed for every tab, and remembered" {
     a.settings.apply(.Identity { who: .Chrome })
     a.identify_all()
     assert a.outbox.len() == a.tabs.len() && a.outbox[0].contains("Chrome/151")
-    for who in [Who.Artery, Who.Engine, Who.Chrome] {
+    for who in [Who.Artery, Who.Engine, Who.Chrome, Who.Firefox] {
         a.settings.apply(.Identity { who: who.clone() })
         assert (settings_in(a.settings.text()) ?? Settings {}).who.text() == who.text()
     }
@@ -50,10 +50,16 @@ test "the system that is told is the one it runs on, and our names are told only
         assert agent_of(.Artery, windows) == "${system}151.0.0.0 Safari/537.36 blood-browser/0.1 Artery/$OUR_VERSION"
         assert agent_of(.Engine, windows) == "${system}151.0.0.0 Safari/537.36 blood-browser/0.1"
         assert agent_of(.Chrome, windows) == "${system}151.0.0.0 Safari/537.36"
-        for who in [Who.Artery, Who.Engine, Who.Chrome] {
+        for who in [Who.Artery, Who.Engine, Who.Chrome, Who.Firefox] {
             let v = std.json.Value.parse(identity_of(who, windows)) catch { _ => { assert false; return } }
             assert field_str(v, "userAgent") == agent_of(who, windows)
             assert field_str(v, "platform") == (if windows { "Win32" } else { "Linux x86_64" })
         }
     }
+}
+
+test "a Firefox has its own identifier and no hints" {
+    assert agent_of(.Firefox, true) == "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0"
+    assert agent_of(.Firefox, false) == "Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0"
+    assert identity_of(.Firefox, true).ends_with("\"userAgentMetadata\":{}}")
 }

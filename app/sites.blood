@@ -4,6 +4,7 @@
 namespace artery
 
 pub const ID_SITES: u64 = 13
+pub const ID_BRIEF: u64 = 14
 const ASK_EVERY_MS: u64 = 2_000
 /// Much that changes all the time is asked for less often: reading and writing it takes work.
 const ASK_RARELY_MS: u64 = 30_000
@@ -20,6 +21,8 @@ pub struct Sites {
     cookies: Kept = Kept {}
     storage: Kept = Kept {}
     databases: Kept = Kept {}
+    /// The cookies with those of this session, for an engine that takes another one's place. They never go to a file.
+    brief: str = ""
     mark: i64 = -1
     asked_ms: u64 = 0
     pause_ms: u64 = ASK_EVERY_MS
@@ -40,9 +43,11 @@ fn App.fill_sites(mut a: App) {
     a.sites.due = 0
     a.sites.stale = 0
     let parts: Vec<str> = []
-    for (name, text) in [("cookies", a.sites.cookies.text.clone()), ("storage", a.sites.storage.text.clone()), ("databases", a.sites.databases.text.clone())] {
+    let cookies = if a.sites.brief.is_empty() { a.sites.cookies.text.clone() } else { a.sites.brief.clone() }
+    for (name, text) in [("cookies", cookies), ("storage", a.sites.storage.text.clone()), ("databases", a.sites.databases.text.clone())] {
         if !text.is_empty() { parts.push("\"$name\":$text") }
     }
+    a.sites.brief = ""
     if !parts.is_empty() { a.command(ID_REST, "", "Blood.setProfile", "{${std.text.join(parts, ",")}}") }
 }
 
@@ -55,6 +60,19 @@ fn App.ask_sites(mut a: App) {
     a.sites.asked_ms = a.now_ms
     a.sites.due += 1
     a.command(ID_SITES, "", "Blood.getProfile", if a.sites.mark < 0 { "{}" } else { "{\"since\":${a.sites.mark}}" })
+}
+
+/// Before another engine comes: what sites keep, and the cookies of this session, which the usual answer leaves out.
+fn App.ask_all_sites(mut a: App) {
+    a.ask_sites()
+    a.sites.due += 1
+    a.command(ID_BRIEF, "", "Storage.getCookies", "{}")
+}
+
+fn App.brief_came(mut a: App, v: std.json.Value) {
+    if a.sites.due > 0 { a.sites.due -= 1 }
+    if a.sites.stale > 0 { a.sites.stale -= 1; return }
+    if v.get_view("result") is .Some(r) { if r.get_view("cookies") is .Some(list) { a.sites.brief = cookies_of(list, true) } }
 }
 
 /// An answer came, which may be that it didn't work.

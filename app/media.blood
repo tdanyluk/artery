@@ -219,6 +219,7 @@ fn field_flag(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some
 fn App.media_ask(mut a: App, ask: MediaAsk) -> bool needs { Media, Feeds } {
     let v = std.json.Value.parse(ask.text) catch { _ => return false }
     let what = field_str(v, "do")
+    if what == "secret" { a.secret_box(ask.session); return false }
     if what == "open" {
         // Media in pieces has no address of its own, so there are no cookies to ask for.
         if field_str(v, "url") == "feed:" { a.open_player(ask, v, "") } else { a.ask_cookies(ask, v) }

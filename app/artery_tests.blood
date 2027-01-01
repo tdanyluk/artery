@@ -12,18 +12,6 @@ fn event(move kind: ui.InputKind, mods: ui.Mods) -> ui.InputEvent {
     ui.InputEvent { kind, x: 10.0, y: 20.0, rect: ui.Rect { x: 0.0, y: 0.0, w: 100.0, h: 100.0 }, mods, time_ns: 0 }
 }
 
-test "typed text becomes an address or a search" {
-    assert to_url("") == ""
-    assert to_url(" example.com ") == "https://example.com"
-    assert to_url("http://example.com/a?b=c") == "http://example.com/a?b=c"
-    assert to_url("localhost:8080") == "http://localhost:8080"
-    assert to_url("blood language") == "https://duckduckgo.com/html/?q=blood+language"
-    assert to_url("caf\u{e9}") == "https://duckduckgo.com/html/?q=caf%C3%A9"
-    // Only web addresses reach the engine.
-    assert to_url("file:///C:/secret.txt").starts_with("https://duckduckgo.com/")
-    assert to_url("javascript:alert(1)").starts_with("https://duckduckgo.com/")
-}
-
 /// Answer the newest command.
 fn answer(mut a: App, result: str) { let id = a.next_id; a.receive("{\"id\":$id,\"result\":$result}") }
 
