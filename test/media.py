@@ -12,8 +12,9 @@ button{position:absolute;left:600px;width:240px;height:50px;font-size:20px}video
 <button style="top:60px" onclick="v.paused?v.play():v.pause()">Play or pause</button>
 <button style="top:140px" onclick="v.currentTime=v.duration/2">Half</button>
 <button style="top:220px" onclick="s.volume=.02;s.play().then(()=>say('sound resolved'),e=>say('sound '+e.name))">Sound</button>
-<script>const say=t=>fetch('/say?'+encodeURIComponent(t));
-for(const k of ['loadedmetadata','playing','pause','seeked','error'])for(const x of [v,s])x.addEventListener(k,()=>say(x.id+' '+k+' '+x.currentTime.toFixed(2)+' '+(x.videoWidth||0)+'x'+(x.videoHeight||0)+' '+(x.error?x.error.message:'')));
+<button style="top:300px" onclick="v.src='/clip.mp4?'+ ++n;v.play().catch(()=>0)">Next</button>
+<script>let n=0;const say=t=>fetch('/say?'+encodeURIComponent(t));
+for(const k of ['loadedmetadata','playing','pause','seeked','error'])for(const x of [v,s])x.addEventListener(k,()=>say(x.id+' '+k+' '+x.currentTime.toFixed(2)+' '+(x.videoWidth||0)+'x'+(x.videoHeight||0)+' '+(x.error?'code '+x.error.code+' '+x.error.message:'')));
 let last='';setInterval(()=>{const t='time '+v.currentTime.toFixed(2)+' '+s.currentTime.toFixed(2);if(t!=last)say(last=t)},250)</script>"""
 
 # A player's own controls over its video: a solid bar and one the picture shines through. The same again in a frame.
@@ -44,12 +45,12 @@ FRAME = "<!doctype html><title>Frame</title><body style='margin:0'><iframe src=/
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def do_GET(self):
-        if self.path in ("/clip.mp4", "/free.mp4"): return self.clip()
+        if self.path.split("?")[0] in ("/clip.mp4", "/free.mp4"): return self.clip()
         if self.path.startswith("/say?"): LOG.append(unquote(self.path[5:]))
         kind, body = ("application/json", json.dumps(LOG)) if self.path == "/log" else ("text/html", {"/": PAGE, "/player": PLAYER, "/edges": EDGES, "/frame": FRAME, "/video": VIDEO.replace("PORT", sys.argv[1]), "/other": OTHER, "/large": LARGE}.get(self.path, ""))
         self.answer(200, kind, body.encode(), [("Set-Cookie", "key=secret; HttpOnly; SameSite=Lax; Path=/")] if kind == "text/html" else [])
     def clip(self):
-        if self.path == "/clip.mp4" and "key=secret" not in self.headers.get("Cookie", ""): LOG.append("clip without its cookie"); return self.answer(403, "text/plain", b"")
+        if self.path != "/free.mp4" and "key=secret" not in self.headers.get("Cookie", ""): LOG.append("clip without its cookie"); return self.answer(403, "text/plain", b"")
         asked = self.headers.get("Range")
         a, b = (asked.split("=")[1].split("-") if asked else ("0", ""))
         a, b = int(a), min(int(b or len(CLIP) - 1), len(CLIP) - 1)
