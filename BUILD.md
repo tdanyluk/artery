@@ -46,7 +46,7 @@ A failed build does no harm: the saved results stay as they were after the last 
 - It looks at the free RAM 25 times a second, because a build can take a gigabyte in less than a second.
 - When the guard itself ends, for whatever reason, it first wakes the compilers it had paused. On 2026-12-31 one stayed frozen for 10 minutes without that.
 - It leaves 1.2 GB of RAM free, whatever the PC's size, and lets the build use swap for the rest.
-- It **pauses** the build when less than 1.2 GB of RAM is free and goes on at 2 GB. Once the build is down to about 1 GB of RAM, pausing gives little back, so then it pauses only below 700 MB.
+- It **pauses** the build when less than 1.7 GB of RAM is free and goes on at 2.6 GB (more room since the blue screen of 2027-01-01). Once the build is down to about 1 GB of RAM, pausing gives little back, so then it pauses only below 1.2 GB.
 - It also pauses for too little swap, too little disk space, or a graphics driver in trouble.
 - **It never ends a build.** When a pause lasts, it asks. Press G in the progress window to go on now, or make the file `.work\build-continue`.
 

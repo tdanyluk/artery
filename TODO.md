@@ -53,7 +53,7 @@ Rules for this work, from the user:
   - [ ] Step 2: the network loop behind a socket, with the flag `--network-process`.
   - [ ] **Then move to the newest Blood Browser, before step 3.** Asked on 2027-01-01, in this order:
     - [ ] 1. The comparison test (last entry of this file), so that it shows what the merge breaks. First with the original as of `ce9af66`.
-    - [ ] 2. The AWS-LC choice in one place. About 30 of the original's test files differ only because each names `awstls.Native`; they should be the same as the original's again.
+    - [x] 2. Fewer changes to the original's files, 2027-01-01: our own tests moved out of five of them. The AWS-LC choice can't be in one place: Blood lets only the main program or a test switch on a C part (tried: `service_wiring`), so every function and test names `awstls.Native`, 42 files for that alone. `merge/permission.py` takes it out before a merge and puts it back.
     - [ ] 3. Merge in a worktree and on a branch of its own, `merge/permission.py` helps; then all engine and window tests and the comparison.
   - [ ] After that merge about once a week, always to a version that passes its own tests, never in the middle of a big step.
   - [ ] After its own steps: video and sound are fetched through the network process too. The same cookies, cache and rules as the page, and the media process needs no internet access any more. Asked on 2027-01-01.
