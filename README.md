@@ -32,7 +32,7 @@ Right-click the title bar for the task manager, which shows memory, processor us
 - `app/` is the window, written in Blood with its official `ui`, `http` (WebSocket) and `image` packages.
 - `engine/` is Blood Browser with the unmerged Windows port (pull request 303, commit `fc07dc5`). Our own code is in files of its own as far as possible, so newer versions of the engine can be merged later. `git diff --diff-filter=M --shortstat ce9af66 -- engine` counts the original lines we changed.
 - The window starts `engine\blood-browser.exe serve --cdp` with a random token, on a local port that the engine picks. Commands and input go over that connection. The pictures of a page are whole, unpacked pixels in memory that the page's process lends to the window, as in Chrome: nothing is lost, and there is no JPEG.
-- Scrolling doesn't wait for the engine: the window keeps the page as tiles, nearest first, and a small picture of the whole page fills in where a tile isn't ready. Headers and side bars that stay in place are left out of the tiles; the engine lists them with every picture, and the window keeps them still.
+- Scrolling doesn't wait for the page: the window keeps it as tiles, nearest first, which a thread of their own in the engine draws, also while a script keeps the page busy. A small picture of the whole page fills in where a tile isn't ready. Headers and side bars that stay in place are left out of the tiles; the engine lists them with every picture, and the window keeps them still.
 
 ## Speed and memory against Chrome
 
@@ -56,7 +56,7 @@ A tab that isn't on screen rests: its timers run once a second, its animation st
 
 ## Video and sound
 
-The window plays them itself with [FFmpeg](https://ffmpeg.org) (`app/media*`), as the engine has no player. The five FFmpeg files in `dist\ffmpeg` are used unchanged and can be exchanged for others of the same version; without them everything else still works. They are the shared LGPL build N-131207-gda8c815cd5 from [BtbN's builds](https://github.com/BtbN/FFmpeg-Builds), under the LGPL version 3 or later (`dist\ffmpeg\LICENSE.txt`). Their source is [FFmpeg's commit da8c815cd5](https://github.com/FFmpeg/FFmpeg/commit/da8c815cd5). `app/ffmpeg` holds the headers of the same version.
+The window plays them itself with [FFmpeg](https://ffmpeg.org) (`app/media*`), as the engine has no player. The five FFmpeg files in `dist\ffmpeg` are used unchanged and can be exchanged for others of the same version; without them everything else still works. FFmpeg reads what strangers made, so it runs in a process of its own with few rights (`app/media_box*.c`): it can't read your files or start programs, and it reaches this PC and the home network only for pages that are there themselves. When it crashes, the window goes on. The files are the shared LGPL build N-131207-gda8c815cd5 from [BtbN's builds](https://github.com/BtbN/FFmpeg-Builds), under the LGPL version 3 or later (`dist\ffmpeg\LICENSE.txt`). Their source is [FFmpeg's commit da8c815cd5](https://github.com/FFmpeg/FFmpeg/commit/da8c815cd5). `app/ffmpeg` holds the headers of the same version.
 
 Pages that hand a video over in pieces, as YouTube does, use the window's own `MediaSource` (`app/media_stream_script.blood`, `app/media_feed.c`). Copy-protected video (Netflix and the like) doesn't play.
 
@@ -68,4 +68,4 @@ A video is a layer of its own below the page's pictures (`app/films.blood`). The
 
 `.github/workflows/engine.yml` builds and tests the engine on GitHub instead.
 
-Tests: `test.cmd` for the window's logic, `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `quick.ps1`, `media.ps1`, `media_process.ps1`, `pieces.ps1`, `find.ps1`, `files.ps1`, `last_tabs.ps1`, `signed_in.ps1`, `private.ps1`, `one_profile.ps1`, `player.ps1`, `video.ps1`, `boxes.ps1`, `ask.ps1`, `trouble.ps1` and `telex.ps1` for the real window (their windows have a red D as their icon), `node test\serve.mjs dist\engine\blood-browser.exe` for the engine.
+Tests: `test.cmd` for the window's logic, `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `quick.ps1`, `media.ps1`, `media_process.ps1`, `pieces.ps1`, `find.ps1`, `files.ps1`, `last_tabs.ps1`, `signed_in.ps1`, `private.ps1`, `one_profile.ps1`, `scroll.ps1`, `busy.ps1`, `tear.ps1`, `edges.ps1`, `nap.ps1`, `identity.ps1`, `player.ps1`, `video.ps1`, `boxes.ps1`, `ask.ps1`, `trouble.ps1` and `telex.ps1` for the real window (their windows have a red D as their icon), `bash test/engine.sh dist/engine/blood-browser.exe` for the engine. On Linux: the same window tests with `ARTERY_LINUX` set to 1 ([BUILD.md](BUILD.md)), `linux/key_test.sh` and `linux/second_start.sh`.

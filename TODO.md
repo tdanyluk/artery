@@ -17,7 +17,7 @@ Rules for this work, from the user:
   - [x] Cookies and what pages store are saved when the window closes.
   - [x] "Open it again" closes the crashed page first; a strip that belongs to another tab is dropped.
   - [x] Tests: `test/one_profile.ps1` (two logins survive), closing 3 s after a login.
-  - [ ] Left: start Artery a second time by hand and see whether the window comes to the front; run it on Linux.
+  - [ ] Left: start Artery a second time by hand and see whether the window comes to the front. On Linux the second start was tried (`linux/second_start.sh`).
   - Found: Blood writes files beside the old one and swaps them by itself, so a half file was unlikely before too. Kept, with one queue for all.
 - [ ] **Batch 2: smooth layers.** Window only.
   - [x] First a try of an hour: can the `ui` package move many pictures at 60 a second, also above the edge? If not, only the rows that changed are put together anew.
@@ -25,23 +25,25 @@ Rules for this work, from the user:
   - [x] A thread for files.
   - [x] The loop waits for what comes first instead of 4 ms each.
   - Built and merged on 2027-01-01: telex.hu slides with 55 to 60 pictures a second (34 to 42 before), at rest 0.1 to 1.5 % of a core (up to 5.5 before).
-  - [ ] Left: pauses of about 450 ms when a picture is uploaded after a short rest, in the old program too; look with the screen on. 176 MB of graphics memory instead of 98. YouTube's header is covered by the video for a moment while sliding (batch 3, the hole). Nothing comes back by itself after the graphics device is lost. Not run on Linux.
+  - [ ] Left: pauses of about 450 ms when a picture is uploaded after a short rest, in the old program too; look with the screen on. 176 MB of graphics memory instead of 98. YouTube's header is covered by the video for a moment while sliding (batch 3, the hole). Nothing comes back by itself after the graphics device is lost.
   - [x] Tabs sleep when memory is short, like in Chrome: under 1 GB free on the PC, or Artery above 3 GB. Not while they play or hold typed text. `app/nap.blood`, `test/nap.ps1`; 2027-01-01.
   - [ ] A tab that slept has no Back any more, and what it kept for the session only (sessionStorage) is gone. Chrome keeps both.
 - [ ] **Batch 3: engine build A.**
-  - [ ] Drawing thread: scrolling stays sharp while scripts run. Built on 2027-01-01 (`engine/pkg/app/draw_thread.blood`, `app/apart.blood`); tests `test/busy.ps1`, `test/drawing.mjs`.
+  - [x] Drawing thread: scrolling stays sharp while scripts run. Built on 2027-01-01 (`engine/pkg/app/draw_thread.blood`, `app/apart.blood`); tests `test/busy.ps1`, `test/drawing.mjs`.
   - [x] Video as a see-through hole in the page, the video under it. `app/holes.blood`, `app/films.blood`, `test/video.ps1`; 2027-01-01. Left: the engine's list doesn't say which of two overlapping videos is above the other.
   - [x] Real cache files on disk (the engine's own cache switched on), at most 512 MB, nothing from private windows. The size is our own choice.
   - [x] `Blood.getProfile`: asked every 2 s, also keeps IndexedDB.
   - [x] Downloads go to disk in pieces; now they fail above 64 MB.
   - [x] Picture memory: 64 blocks for each page process instead of 8.
-  - [ ] What waits for a build already: Linux with AWS-LC, chatgpt.com if its cause is found.
-  - [ ] Then all tests, films and times on Windows and Linux, installer, `main`, GitHub.
+  - [x] Linux with AWS-LC, 2027-01-01.
+  - [x] All tests on Windows and Linux, 2027-01-01.
+  - [ ] Times, memory and films again; README numbers and charts are still those of 2026-12-30 and 31.
 - [ ] **Batch 4.**
   - [x] A painter thread in the player makes each video's picture ready; the window only takes it. `app/media_draw.c`; 2027-01-01.
   - [x] FFmpeg in a process of its own with few rights, on Windows an AppContainer: `app/media_box_win.c`, `app/media_link.c`, `test/media_process.ps1`; 2027-01-01. On Linux too, tried on 2027-01-01.
 - [ ] **Batch 5: one network process.** Owns cookies, connections, the cache and the downloads. Steps in `docs/network-and-sandbox.md` (planned on 2027-01-01), three engine builds.
-  - [ ] Steps 0 and 1: one loop serves several pages; the messages as bytes (branch `engine-network`).
+  - [x] Steps 0 and 1, and the rules for what a page may ask: branch `engine-network`, not merged yet.
+  - [ ] Step 2: the network loop behind a socket, with the flag `--network-process`.
   - Decided, as in Chrome: a download goes on when its tab is closed. The network view for developers shows no cookie lines.
 - [ ] **Batch 6: sandbox** for page processes, one more engine build. Same document.
 - [ ] After batch 6, or a page that was taken over can still act as another site: a new process for every move to another site; what sites store (localStorage, IndexedDB) goes only to pages of that site.
@@ -78,7 +80,7 @@ Rules for this work, from the user:
 - [x] chatgpt.com: Enter sends the message and the answer comes, tried twice with the engine of 2027-01-01 (two "hello" messages). All 113 files asked for with `modulepreload` can be imported. What cured it isn't known; one of that day's engine changes.
   - [ ] The answer came after 15 to 20 s, while an engine build was running. Look whether it is slow without that too.
 - [ ] Say what the small picture of the whole page costs the engine (ms), and whether a third of the size is right.
-- [ ] **Linux uses the same things as Windows where possible**, asked on 2027-01-01: AWS-LC for encryption, with the same choice in the settings, and FFmpeg for video and sound. FFmpeg is in. Left: AWS-LC (archive downloaded, `.work/dl-linux`), then a new engine for Linux and the tests there.
+- [x] **Linux uses the same things as Windows where possible**, asked on 2027-01-01: AWS-LC for encryption, with the same choice in the settings, and FFmpeg for video and sound. Done on 2027-01-01, all window and engine tests pass there.
 - [ ] **Sign-in and private mode**, asked on 2026-12-31, after the current work (YouTube and Linux). Built and tested (`ccb6c09`), on the branch `linux-window`, not on `main` yet. Asked again on 2027-01-01: no option, just an icon or link to private mode, which is how it is:
   - [x] 1. Remove the "Stay signed in" switch from the settings. Normal windows always keep cookies, so one stays signed in after a restart, like in other browsers. This also applies if the switch was saved as off.
   - [x] 2. A private mode, opened with an icon or link (toolbar or tab right-click menu) and Ctrl+Shift+N. It opens a separate, clearly marked window that starts without the saved cookies. When it closes, it leaves no cookies, open tabs or other traces on disk.
