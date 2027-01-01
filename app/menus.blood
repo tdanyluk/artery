@@ -39,7 +39,7 @@ pub fn App.ask_menu(mut a: App, x: f32, y: f32) {
     if session.is_empty() { return }
     a.menu_x = x * a.enlarged()
     a.menu_y = y * a.enlarged() + a.top_h()
-    let source = LOOK.replace("(X, Y)", "($x, ${a.engine_y(y)})").replace("SCRIPTS_OFF", if a.settings.scripts { "false" } else { "true" })
+    let source = LOOK.replace("(X, Y)", "($x, ${a.engine_y(x, y)})").replace("SCRIPTS_OFF", if a.settings.scripts { "false" } else { "true" })
     a.command(ID_MENU, session, "Runtime.evaluate", "{\"expression\":${std.json.encode(source)},\"returnByValue\":true,\"awaitPromise\":true}")
 }
 

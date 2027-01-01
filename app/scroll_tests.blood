@@ -174,3 +174,14 @@ test "a small picture that no longer reaches the screen is drawn again before th
     a.now_ms = 1_200
     assert !a.wants_small(true)
 }
+
+test "a click while the page slides hits what is seen, also what stays in place" {
+    let a = long_page()
+    a.keep(piece(0.0, -1))
+    let n = a.p.scroll.pieces.len()
+    a.p.scroll.pieces[n - 1].still = [Still { x: 2.0, y: 20.0, w: 5.0, h: 10.0, from: 0.0, to: 10_000.0 }]
+    a.p.scroll.shown = 30.0
+    a.p.scroll.target = 60.0
+    assert a.engine_y(3.0, 25.0) == 25.0
+    assert a.engine_y(8.0, 45.0) == 15.0 && a.engine_y(3.0, 45.0) == 15.0
+}

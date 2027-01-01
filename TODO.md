@@ -20,10 +20,12 @@ Rules for this work, from the user:
   - [ ] Left: start Artery a second time by hand and see whether the window comes to the front; run it on Linux.
   - Found: Blood writes files beside the old one and swaps them by itself, so a half file was unlikely before too. Kept, with one queue for all.
 - [ ] **Batch 2: smooth layers.** Window only.
-  - [ ] First a try of an hour: can the `ui` package move many pictures at 60 a second, also above the edge? If not, only the rows that changed are put together anew.
-  - [ ] Every piece of a page is uploaded once and then only moved (`app/layers.blood`); one function turns points into pixels everywhere.
+  - [x] First a try of an hour: can the `ui` package move many pictures at 60 a second, also above the edge? If not, only the rows that changed are put together anew.
+  - [x] Every piece of a page is uploaded once and then only moved (`app/layers.blood`); one function turns points into pixels everywhere.
   - [x] A thread for files.
-  - [ ] The loop waits for what comes first instead of 4 ms each.
+  - [x] The loop waits for what comes first instead of 4 ms each.
+  - Built and merged on 2027-01-01: telex.hu slides with 55 to 60 pictures a second (34 to 42 before), at rest 0.1 to 1.5 % of a core (up to 5.5 before).
+  - [ ] Left: pauses of about 450 ms when a picture is uploaded after a short rest, in the old program too; look with the screen on. 176 MB of graphics memory instead of 98. YouTube's header is covered by the video for a moment while sliding (batch 3, the hole). Nothing comes back by itself after the graphics device is lost. Not run on Linux.
   - [ ] Tabs sleep when memory is short, like in Chrome.
 - [ ] **Batch 3: engine build A.**
   - [ ] Drawing thread: scrolling stays sharp while scripts run. A test page with a busy script, a hiding header, shifting text and endless comments.
@@ -64,7 +66,6 @@ Rules for this work, from the user:
     7. LOW: cut-off answers without a length count as whole (`netio/conn.blood:640`); download names can hide their ending (`cdp_download.blood:56`); no check for revoked certificates.
     8. Linux: `ca_only` 1 for the system's certificates in `tls_aws.blood`, 0 only for added files; hide AWS-LC's symbols.
     9. Later: play videos in a process of its own with few rights.
-- [ ] Links can't be clicked while find in page (Ctrl+F) is open. Reported on 2027-01-01.
 - [ ] chatgpt.com: `application-presentation-runtime-….js`, asked for with `modulepreload`, can't be imported in our engine, while the same file under `?x=1` can. Enter therefore sends nothing. Cause not found yet; the 10,000 request limit is not it, next suspect `csp_request` in `loader.blood:193`. For testing this, several "hello" messages may be sent there (the user, 2027-01-01).
 - [ ] What pages store (localStorage) seems to be gone after a restart, so telex.hu asks about cookies every time. Found on 2027-01-01, to be confirmed.
 - [ ] Say what the small picture of the whole page costs the engine (ms), and whether a third of the size is right.
@@ -162,6 +163,7 @@ Kept for their details. The scrolling fix and the pictures through shared memory
 
 ## Done
 
+- [x] Links can't be clicked while find in page (Ctrl+F) is open. Reported on 2027-01-01. Two causes: the box lay over the whole page, and while the page slides, a click on something that stays in place (a header, a fixed button) was sent to the wrong height. Test: `test/find.ps1`.
 - [x] **Black lines over videos while scrolling**, reported on 2027-01-01. The video was rounded to another row of pixels than the page around it (`media_rects` in `app/media.blood`). Test: `test/edges.ps1`, 7 of 83 pictures with a line before, 0 of 74 after. Built on 2027-01-01, in the next installer.
 - [x] A link that opened no new tab in some runs of `test/tabs.ps1`, found on 2027-01-01. Not the browser: the PC's own pointer crossed the window while the test held the button, which is a drag. The test clicks in one go now.
 - [x] **The overall design of the browser is reviewed**, not only single bugs, asked on 2027-01-01. Three goals: **correct, responsive, secure**. The engine stays close to the original Blood Browser where possible. Then this list is rewritten around the design, and it is built. Done on 2027-01-01: `docs/design.md`.

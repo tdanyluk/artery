@@ -35,15 +35,32 @@ pub fn named_key(k: ui.KeyIn) -> Option<(str, u32, str)> {
 @derive(Copy, Eq)
 pub struct Pointer { x: f32, y: f32, target: f32, mods: u32, buttons: u32 }
 
-/// Where the engine has the thing that is on screen at `y`. They differ while the picture slides.
-fn App.engine_y(a: App, y: f32) -> f32 { std.f32.max(0.0, std.f32.min(y + a.p.scroll.shown - a.p.scroll.target, a.page_h - 1.0)) }
+/// Where the engine has the thing that is on screen at `x`, `y`. They differ while the picture slides, but not for what
+/// stays in place.
+fn App.engine_y(a: App, x: f32, y: f32) -> f32 {
+    let (shown, target) = (a.p.scroll.shown, a.p.scroll.target)
+    let moved = if a.still_at(x, y) is .Some(s) { s.y_at(target) - s.y_at(shown) } else { shown - target }
+    std.f32.max(0.0, std.f32.min(y + moved, a.page_h - 1.0))
+}
+
+/// The part of the page at `x`, `y` on screen that stays in place while the page scrolls. The last one lies on top.
+fn App.still_at(a: App, x: f32, y: f32) -> Option<Still> {
+    let n = a.p.scroll.pieces.len()
+    let found: Option<Still> = .None
+    if n == 0 { return found }
+    for s in a.p.scroll.pieces[n - 1].still {
+        let top = s.y_at(a.p.scroll.shown)
+        if x >= s.x && x < s.x + s.w && y >= top && y < top + s.h { found = .Some(s) }
+    }
+    found
+}
 
 /// Tell the engine where the pointer is now. Windows repeats the place of a resting pointer at every new picture;
 /// the page hears of it once, and again when it scrolled or changed.
 pub fn App.flush_move(mut a: App) {
     let x = a.move_x ?? return
     a.move_x = .None
-    let y = a.engine_y(a.move_y)
+    let y = a.engine_y(x, a.move_y)
     let mods = a.move_mods
     let buttons = a.buttons
     let now = Pointer { x, y, target: a.p.scroll.target, mods, buttons }
@@ -63,7 +80,7 @@ fn App.mouse(mut a: App, kind: str, e: ui.InputEvent, more: str) {
     let mods = modifier_bits(e.mods)
     let buttons = a.buttons
     let x = e.x
-    let y = a.engine_y(e.y)
+    let y = a.engine_y(x, e.y)
     a.page_command("Input.dispatchMouseEvent", "{\"type\":\"$kind\",\"x\":$x,\"y\":$y,\"modifiers\":$mods,\"buttons\":$buttons$more}")
 }
 
