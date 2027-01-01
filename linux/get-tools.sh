@@ -13,9 +13,9 @@ fi
   echo '  (where clang is older than 19, as on Ubuntu 24.04, take clang-20 in place of clang)'
   echo '  sudo apt install clang gcc git curl python3 unzip xz-utils pkg-config libwayland-dev libxcb1-dev libxkbcommon-dev libfontconfig-dev libfreetype-dev libharfbuzz-dev libdbus-1-dev libvulkan1 mesa-vulkan-drivers'; exit 1; }
 
-# usage: fetch NAME SHA256 URL     A download that was cut off doesn't count, as it gets its name only at the end.
+# usage: fetch NAME SHA256 URL [ANOTHER URL]     A download that was cut off doesn't count, as it gets its name only at the end.
 fetch() {
-  [ -f $dl/$1 ] || { echo "  downloading $1"; curl -fsSL --retry 3 -o $dl/$1.part "$3" && mv $dl/$1.part $dl/$1; } || return 1
+  [ -f $dl/$1 ] || { echo "  downloading $1"; { curl -fsSL --retry 3 -o $dl/$1.part "$3" || curl -fsSL --retry 3 -o $dl/$1.part "${4:-$3}"; } && mv $dl/$1.part $dl/$1; } || return 1
   echo "$2  $dl/$1" | sha256sum -c --quiet || { echo "  $dl/$1 is not the expected file. Delete it and try again."; return 1; }
 }
 
@@ -42,10 +42,10 @@ if [ ! -f .work/linux/wgpu/lib/libwgpu_native.so ]; then
   fetch wgpu-linux.zip cf614af80f23c6364a13f6569e7ae4ca7367ebf6062e3d3d6e80e205264636b4 https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.0.0/wgpu-linux-x86_64-release.zip
   rm -rf .work/linux/wgpu; unzip -q $dl/wgpu-linux.zip -d .work/linux/wgpu
 fi
-# Its makers delete builds of a single day after a while. The window works without it, but plays no video and sound.
+# Its makers delete builds of a single day after a while, so our release has a copy. The window works without it, but plays no video and sound.
 if [ ! -d .work/linux/ffmpeg ]; then
   name=ffmpeg-N-131207-gda8c815cd5-linux64-lgpl-shared.tar.xz
-  fetch ffmpeg-linux.tar.xz 2c87149f242fbe1f1776d2dbdb92293cd4d23ee8d293de0163c11a673af39d4a https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-30-12-43/$name &&
+  fetch ffmpeg-linux.tar.xz 2c87149f242fbe1f1776d2dbdb92293cd4d23ee8d293de0163c11a673af39d4a https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-30-12-43/$name https://github.com/tdanyluk/artery/releases/download/v0.1.3/$name &&
     bash linux/libraries.sh $dl/ffmpeg-linux.tar.xz > /dev/null || echo '  without FFmpeg: no video and sound'
 fi
 echo 'The tools are ready.'

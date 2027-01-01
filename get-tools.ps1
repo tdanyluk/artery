@@ -4,7 +4,7 @@ param([string[]]$Only)
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
 Set-Location $PSScriptRoot
 $Blood = 'https://github.com/anomalyco/blood/releases/download'
-$Llvm = 'llvm-mingw-20261215-ucrt-x86_64'; $Ffmpeg = 'ffmpeg-N-131207-gda8c815cd5-win64-lgpl-shared'
+$Ours = 'https://github.com/tdanyluk/artery/releases/download/v0.1.3'; $Llvm = 'llvm-mingw-20261215-ucrt-x86_64'; $Ffmpeg = 'ffmpeg-N-131207-gda8c815cd5-win64-lgpl-shared'
 $AwsSum = '8abe41202f62287f19b816838cccf3aa258d0e39f399bf1a2a77abac702524b3'
 $Tools = @(
   @{ Name = 'b21'; Says = 'Blood 0.0.21, for the engine'; File = 'blood-0.0.21.zip'; To = '.tools\b21'; Has = 'bin\blood.exe'
@@ -15,9 +15,9 @@ $Tools = @(
     Url = "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$Llvm.zip"; Sum = '3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797' }
   @{ Name = 'aws'; Says = 'AWS-LC, for encryption'; File = 'awslc.zip'; To = 'engine\pkg\awstls\vendor\windows-x64'; Has = 'licenses'
     Url = "https://anoma.ly/release/awslc/files/$AwsSum/awslc-5.19.0-1-windows-x64.zip"; Sum = $AwsSum }
-  # Its makers delete builds of a single day after a while. The window works without it, but plays no video and sound.
+  # Its makers delete builds of a single day after a while, so our release has a copy. The window works without it, but plays no video and sound.
   @{ Name = 'ffmpeg'; Says = 'FFmpeg, for video and sound'; File = 'ffmpeg.zip'; To = '.work\ffmpeg-N-131207\files'; Has = "$Ffmpeg\bin"; Optional = $true
-    Url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-30-12-43/$Ffmpeg.zip"; Sum = '8363d931496eb098f0199f6dd86e29726d5b1738b92cc3e43c613f15bef2e908' }
+    Url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-30-12-43/$Ffmpeg.zip", "$Ours/$Ffmpeg.zip"; Sum = '8363d931496eb098f0199f6dd86e29726d5b1738b92cc3e43c613f15bef2e908' }
 )
 
 function Get-Studio {
@@ -35,8 +35,8 @@ function Get-File($t) {
   $file = ".tools\dl\$($t.File)"
   if (!(Test-Path $file)) {
     "  downloading $($t.Says)" | Out-Host
-    & "$env:SystemRoot\System32\curl.exe" -fsSL --retry 3 -o "$file.part" $t.Url
-    if ($LASTEXITCODE) { throw "could not download $($t.Url)" }
+    foreach ($url in $t.Url) { & "$env:SystemRoot\System32\curl.exe" -fsSL --retry 3 -o "$file.part" $url; if (!$LASTEXITCODE) { break } }
+    if ($LASTEXITCODE) { throw "could not download $($t.Url -join ' or ')" }
     Move-Item "$file.part" $file
   }
   if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $t.Sum) { throw "$file is not the expected file. Delete it and try again." }
