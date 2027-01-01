@@ -8,6 +8,7 @@ shareable extern service Files {
     fn choose(many: i32, mut out: [u8]) -> i32 = "artery_files_choose";
     fn seal(plain: [u8], mut out: [u8]) -> i32 = "artery_files_seal";
     fn own(path: [u8]) -> i32 = "artery_files_own";
+    fn mine(path: [u8], text: [u8]) -> i32 = "artery_files_mine";
     fn open(sealed: [u8], mut out: [u8]) -> i32 = "artery_files_open";
     fn key(mut out: [u8]) -> i32 = "artery_files_key";
 }

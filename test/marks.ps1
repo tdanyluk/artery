@@ -10,7 +10,7 @@ $site = Start-Process python -ArgumentList "`"$PSScriptRoot\server.py`"", $Port 
 try {
   Start-Sleep -Milliseconds 700; Start-App "$base/links"
   Wait-Title 'start page' 'Links*' 20; Start-Sleep -Milliseconds 300
-  $star = 1098; $list = 1139
+  $star = 984; $list = 1139
   [W]::Click($h, $star, 61); Wait-Marks 'the star adds a favorite' 1; Start-Sleep -Milliseconds 300
   [W]::Click($h, 150, 86 + 80); Wait-Title 'link works' 'Page two*'; Start-Sleep -Milliseconds 400
   [W]::Click($h, $star, 61); Wait-Marks 'a second favorite' 2

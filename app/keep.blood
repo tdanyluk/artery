@@ -84,9 +84,9 @@ fn keep_text(path: str, text: str, locked: bool) needs { Files, std.sys.Fs, std.
     let _ = keep_file(path, sealed)
 }
 
-fn tell_text(path: str, text: str) needs { Files, std.sys.Fs, std.sys.Clock } {
+fn tell_text(path: str, text: str) needs { Files, std.sys.Fs } {
     if text.is_empty() { std.sys.Fs.remove(path) catch { _ => {} }; return }
-    if Files.own(path) != 0 { let _ = keep_file(path, std.bytes.of_str(text)) }
+    let _ = Files.mine(path, text)
 }
 
 /// What is in the settings file now. `.None` when it is damaged or can't be read, and then it must stay as it is.

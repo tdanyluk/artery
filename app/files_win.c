@@ -1,5 +1,6 @@
 // Files outside of the page: where downloads go, showing one in its folder, and choosing some to upload. Texts are UTF-8.
 #include <windows.h>
+#include <sddl.h>
 #include <commdlg.h>
 #include <knownfolders.h>
 #include <shlobj.h>
@@ -73,6 +74,25 @@ int artery_files_choose(int many, uint8_t *out, size_t room) {
 
 // Nothing to do: the text in the file is encrypted.
 int artery_files_own(const uint8_t *path, size_t n) { (void)path; (void)n; return 1; }
+
+// Writes a new file that only this user can read, for text that isn't encrypted. Returns 0 when that can't be done.
+int artery_files_mine(const uint8_t *path, size_t n, const uint8_t *text, size_t size) {
+    WCHAR w[MAX_PATH];
+    DWORD wrote = 0;
+    int k = MultiByteToWideChar(CP_UTF8, 0, (const char *)path, (int)n, w, MAX_PATH - 1);
+    SECURITY_ATTRIBUTES only = { sizeof only, NULL, FALSE };
+    if (k <= 0) return 0;
+    w[k] = 0;
+    // Nothing from the folder, everything for the owner.
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &only.lpSecurityDescriptor, NULL)) return 0;
+    DeleteFileW(w);
+    HANDLE f = CreateFileW(w, GENERIC_WRITE, 0, &only, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    LocalFree(only.lpSecurityDescriptor);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    WriteFile(f, text, (DWORD)size, &wrote, NULL);
+    CloseHandle(f);
+    return wrote == size;
+}
 
 static int copied(BOOL ok, DATA_BLOB *from, uint8_t *out, size_t room) {
     int n = ok && from->cbData <= room ? (int)from->cbData : 0;

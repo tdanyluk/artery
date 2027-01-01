@@ -74,3 +74,14 @@ int artery_files_own(const uint8_t *path, size_t n) {
     close(f);
     return good;
 }
+
+// Writes a file that only the user can read. Returns 0 when that can't be done.
+int artery_files_mine(const uint8_t *path, size_t n, const uint8_t *text, size_t size) {
+    char name[4096];
+    if (!artery_files_own(path, n) || !plain(path, n, name, sizeof name)) return 0;
+    int f = open(name, O_WRONLY | O_TRUNC | O_CLOEXEC);
+    if (f < 0) return 0;
+    int good = write(f, text, size) == (ssize_t)size;
+    close(f);
+    return good;
+}
