@@ -1,3 +1,5 @@
+# Files stay as they are stored. Git for Windows would change their line ends, and the window's scripts for pages need theirs.
+* -text
 docs/*.mp4 filter=lfs diff=lfs merge=lfs -text
 docs/*.webp filter=lfs diff=lfs merge=lfs -text
 *.bat text eol=crlf

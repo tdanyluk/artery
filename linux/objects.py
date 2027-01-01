@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace("\\", "/")
 IR, OUT, SYS = (f"{ROOT}/.work/linux/{d}" for d in ("ir-" + sys.argv[1], "obj-" + sys.argv[1], "sysroot/include"))
 HERE = sys.platform == "linux"  # on Linux itself, with its own Clang and headers
-CLANG = "clang" if HERE else glob.glob(f"{ROOT}/.tools/llvm/*/bin/clang.exe")[0]
+CLANG = os.environ.get("BLOOD_CC", "clang") if HERE else glob.glob(f"{ROOT}/.tools/llvm/*/bin/clang.exe")[0]
 HEADERS = ["-fPIC"] + [x for d in ("", "/x86_64-linux-gnu", "/freetype2", "/harfbuzz", "/dbus-1.0") for x in ("-isystem", SYS + d)]
 if HERE:
     HEADERS = ["-fPIC", "-isystem", f"{ROOT}/.work/linux/wgpu/include"] + shlex.split(subprocess.run(

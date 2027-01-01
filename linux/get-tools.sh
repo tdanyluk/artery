@@ -4,11 +4,13 @@
 set -e
 cd "$(dirname "$0")/.."; dl=.tools/dl; mkdir -p $dl .tools/linux .work/linux
 
-missing=; for c in clang gcc git curl python3 unzip xz pkg-config; do command -v $c > /dev/null || missing="$missing $c"; done
+missing=; for c in gcc git curl python3 unzip xz pkg-config; do command -v $c > /dev/null || missing="$missing $c"; done
+bash linux/clang.sh > /dev/null || missing="$missing clang (19 or newer)"
 if command -v pkg-config > /dev/null; then
   for l in wayland-client xcb xkbcommon fontconfig freetype2 harfbuzz dbus-1; do pkg-config --exists $l || missing="$missing $l"; done
 fi
 [ -z "$missing" ] || { echo "  missing:$missing"; echo '  On Ubuntu and Debian this installs everything:'
+  echo '  (where clang is older than 19, as on Ubuntu 24.04, take clang-20 in place of clang)'
   echo '  sudo apt install clang gcc git curl python3 unzip xz-utils pkg-config libwayland-dev libxcb1-dev libxkbcommon-dev libfontconfig-dev libfreetype-dev libharfbuzz-dev libdbus-1-dev libvulkan1 mesa-vulkan-drivers'; exit 1; }
 
 # usage: fetch NAME SHA256 URL     A download that was cut off doesn't count, as it gets its name only at the end.

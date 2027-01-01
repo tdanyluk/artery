@@ -29,7 +29,7 @@ jobs:
       - name: What build.sh asks for
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq clang gcc git curl python3 unzip xz-utils pkg-config libwayland-dev libxcb1-dev libxkbcommon-dev \
+          sudo apt-get install -y -qq clang-20 gcc git curl python3 unzip xz-utils pkg-config libwayland-dev libxcb1-dev libxkbcommon-dev \
             libfontconfig-dev libfreetype-dev libharfbuzz-dev libdbus-1-dev libvulkan1 mesa-vulkan-drivers xvfb > /dev/null
       - name: The window, which takes minutes
         run: ./build.sh window

@@ -5,7 +5,7 @@
 set -e
 cd "$(dirname "$0")"; root=$PWD; work=$root/.work/linux; built=$work/engine-built-from.txt
 case $root in *' '*) echo 'Move this folder to a path without spaces first.'; exit 1 ;; esac
-export ARTERY_OUT=$root/dist/linux ARTERY_PARTS=$work/parts BLOOD_CC=clang
+export ARTERY_OUT=$root/dist/linux ARTERY_PARTS=$work/parts
 
 # usage: part window|engine BLOOD-FOLDER PACKAGE-FOLDER MAIN      The compiler writes LLVM's language, Clang and GCC the program.
 part() {
@@ -33,7 +33,7 @@ engine() {
 }
 sources() { (cd engine; find pkg -type f \( -name '*.blood' -o -name '*.[chS]' -o -name '*.toml' \) ! -name '*_test.blood' ! -name '*_tests.blood' ! -path '*/vendor/*' -print0 | sort -z | xargs -0 sha256sum); }
 
-echo '[1/3] Tools'; bash linux/get-tools.sh
+echo '[1/3] Tools'; bash linux/get-tools.sh; BLOOD_CC=$(bash linux/clang.sh); export BLOOD_CC
 echo '[2/3] Engine'
 if [ "$1" = window ]; then echo '  left out'
 elif [ -x $ARTERY_OUT/engine/blood-browser ] && [ -f $built ] && sources | cmp -s - $built; then echo '  nothing has changed'
