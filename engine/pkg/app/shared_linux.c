@@ -9,7 +9,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-enum { BLOCKS = 8 };
+enum { BLOCKS = 64 }; // for all windows of the process; each keeps 8 at most
 static struct { int fd; uint8_t *at; uint64_t size; } blocks[BLOCKS];
 
 // Makes a block. Its name is the process, the number of the file there, and a count, as numbers of files are used again.
