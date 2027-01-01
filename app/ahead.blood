@@ -38,7 +38,7 @@ fn App.need(a: App, k: i64) -> u32 {
     for p in a.p.scroll.pieces {
         // Too short: the rest no longer fitted, or the page has become longer.
         if p.strip == k && p.y + p.h + 2.0 < std.f32.min(y + h, a.p.scroll.length) { return 2u32 }
-        if p.strip == k { return if p.off || p.at_ms < a.p.scroll.stale_ms || a.now_ms > p.at_ms + FRESH_MS && a.p.scroll.frames != a.p.scroll.frames_seen { 1u32 } else { 0u32 } }
+        if p.strip == k { return if p.off || a.outdated(p) || p.at_ms < a.p.scroll.stale_ms || a.now_ms > p.at_ms + FRESH_MS && a.p.scroll.frames != a.p.scroll.frames_seen { 1u32 } else { 0u32 } }
     }
     2u32
 }
@@ -65,7 +65,7 @@ pub fn App.next_strips(a: App, apart: bool) -> (i64, i64) {
             if a.not_mine(k, apart) { continue }
             let state = a.need(k)
             if state == 2u32 { return a.run_of(k, step, 2u32, apart) }
-            if state == 1u32 && again && old < 0 && away <= 2 { old = k; old_step = step }
+            if state == 1u32 && (again || apart && a.p.scroll.pieces.any({ p => p.strip == k && a.outdated(p) })) && old < 0 && away <= 2 { old = k; old_step = step }
         }
     }
     if old >= 0 { a.run_of(old, old_step, 1u32, apart) } else { (0, 0) }

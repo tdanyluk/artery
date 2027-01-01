@@ -69,11 +69,12 @@ priv fn tape_due(mut c: Cdp, mut p: web.Page, k: u64, draws: std.sync.Sink<DrawJ
     if quiet && sent != t.list[at].sent && now < t.list[at].at + TAPE_LOOK { return t.list[at].at + TAPE_LOOK }
     t.list[at].looked = shown
     if quiet && sent == t.list[at].sent { return std.u64.MAX }
+    let fresh = t.list[at].no > 0 && marks != t.list[at].marks
     t.count += 1
     t.list[at].no = t.count
     t.list[at].marks = marks
     t.list[at].sent = sent
-    make_tape(c, mut p, draws, mut t.list[at], c.casts[k].hole)
+    make_tape(c, mut p, draws, mut t.list[at], c.casts[k].hole, fresh)
     std.u64.MAX
 }
 
@@ -107,7 +108,7 @@ priv fn tape_area(h: web.Host) -> base.Rect {
     base.Rect { x: 0.0, y: from, w: wide, h: to - from }
 }
 
-priv fn make_tape(c: Cdp, mut p: web.Page, draws: std.sync.Sink<DrawJob>, mut d: TapeDone, hole: bool) {
+priv fn make_tape(c: Cdp, mut p: web.Page, draws: std.sync.Sink<DrawJob>, mut d: TapeDone, hole: bool, fresh: bool) {
     let began = std.perf.now_ns()
     d.area = tape_area(p.host)
     d.scale = p.host.o.scale
@@ -119,7 +120,7 @@ priv fn make_tape(c: Cdp, mut p: web.Page, draws: std.sync.Sink<DrawJob>, mut d:
     d.took = d.at - began
     let sid = c.sid_of(d.session) ?? return
     let holes: Option<Vec<HoleAt>> = if hole { Option.Some(holes_on(c, mut p)) } else { Option.None }
-    let _ = draws.send(.Tape(Taped { session: d.session, sid, no: d.no, loader: d.loader.clone(), rows: page_rows(p), holes: move holes, made: move made }))
+    let _ = draws.send(.Tape(Taped { session: d.session, sid, no: d.no, loader: d.loader.clone(), rows: page_rows(p), holes: move holes, fresh, made: move made }))
 }
 
 /// As `shared_shot` paints a strip: without what stays in place, and `video` where the client plays one.

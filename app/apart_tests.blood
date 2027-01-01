@@ -44,3 +44,17 @@ test "what the drawing thread can't draw is asked for again, and then left to th
     let last: view str = a.outbox[a.outbox.len() - 1]
     assert last.contains("\"id\":7") && !last.contains("fromList") && a.p.scroll.asked.strip == 1
 }
+
+test "strips from before a change are drawn again, also while the page is busy" {
+    let a = busy_page()
+    for k in 1i64..10 { a.keep(piece(k.to_f32() * 100.0, k)) }
+    a.now_ms = 8_000
+    a.p.scroll.strip_ms = 8_000
+    a.p.waiting_ms = 8_000
+    a.p.scroll.moved_ms = 8_000
+    a.pump(8_010)
+    assert a.outbox.is_empty()
+    a.event("Page.stripsChanged", a.p.session.clone(), std.json.Value.Null)
+    a.pump(8_020)
+    assert a.outbox.len() == 1 && a.outbox[0].contains("\"fromList\":true") && a.p.scroll.apart.asked.strip == 1
+}

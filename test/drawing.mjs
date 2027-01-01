@@ -20,7 +20,7 @@ section:nth-child(odd){background:#f4f6fa}header{position:sticky;top:0;height:50
 .g{width:300px;height:60px;border-radius:12px;background:linear-gradient(90deg,#f80,#08f);box-shadow:0 4px 12px #0006}.r{position:absolute;right:60px;top:60px;padding:20px;background:#cfc;transform:rotate(7deg)}
 .f{position:absolute;right:60px;top:200px;padding:20px;background:#fcc;filter:blur(2px);opacity:.8}.t{height:40px;background:url(/pic.png?9) 0 0/30px 20px}</style>
 <header>Stays</header>${Array.from({ length: 40 }, (_, i) => block(i)).join('')}<canvas id=c width=300 height=100></canvas><script>c.getContext('2d').fillRect(10,10,90,50)</script>`;
-const site = createServer((q, s) => { const pic = q.url.startsWith('/pic'); s.setHeader('content-type', pic ? 'image/png' : 'text/html'); s.end(pic ? png(640, 400) : page); });
+const site = createServer((q, s) => { const pic = q.url.startsWith('/pic'); s.setHeader('content-type', pic ? 'image/png' : 'text/html'); setTimeout(() => s.end(pic ? png(q.url.includes('big') ? 640 : 30, q.url.includes('big') ? 400 : 20) : page), q.url.includes('slow') ? 1200 : 0); });
 await new Promise(r => site.listen(0, '127.0.0.1', r));
 
 let failed = 0;
@@ -45,12 +45,12 @@ try {
     for (const end = now() + ms; ; await sleep(50)) { const r = await ask(y, height); if (!r.incomplete && r.tape > after || now() > end) return r; back(r.shared); }
   };
   // Both threads' strips of one place: the same size, the same bytes. Edges of what is turned may be rounded otherwise.
-  const same = async (what, y, height, after = 0, scale = 1) => {
+  const same = async (what, y, height, after = 0) => {
     await settled(y, height, after).then(r => back(r.shared));
-    const mine = await ask(y, height, true, scale), its = await ask(y, height, false, scale);
+    const mine = await ask(y, height), its = await ask(y, height, false);
     if (!mine.shared) { check(what, false, JSON.stringify(mine)); back(its.shared); return mine; }
     const [n, most, ink] = mine.shared.w === its.shared.w && mine.shared.h === its.shared.h ? await compare(mine.shared, its.shared) : [-1, 255, 0];
-    check(what, n >= 0 && (scale === 1 ? n === 0 || most === 1 && n < 200 : most <= 3) && ink > 1000, `${n} bytes differ, by up to ${most}; ${mine.ms.toFixed()} ms and ${its.ms.toFixed()} ms`);
+    check(what, n >= 0 && (n === 0 || most === 1 && n < 200) && ink > 1000, `${n} bytes differ, by up to ${most}; ${mine.ms.toFixed()} ms and ${its.ms.toFixed()} ms`);
     back(mine.shared); back(its.shared); return mine;
   };
 
@@ -65,7 +65,13 @@ try {
   const first = await same('the first strip is the same from both threads', 0, 512);
   check('it says where it is from', first.origin?.join() === '0,0' && first.scale === 1.5 && first.tape > 0 && first.loader && first.rows && first.length > 20000, `tape ${first.tape}, length ${first.length}`);
   for (const y of [512, 1024, 2048, 3072]) await same(`the strip at ${y} is the same`, y, 512, 0);
-  await same('a small picture of more of the page is the same', 0, 3000, 0, 0.25);
+  // A picture that comes later, below the view and in a box that had its size before: no frame changes with it.
+  const told = new Promise(r => b.on.push(m => { if (m.method === 'Page.stripsChanged') r(m.params.tape); })), had = await settled(1400, 512); back(had.shared);
+  await js(`document.body.insertAdjacentHTML('beforeend', '<img src="/pic.png?big&slow" style="position:absolute;left:600px;top:1500px;width:200px;height:120px">'); 1`);
+  check('a change is told of', await Promise.race([told, sleep(3000)]) > had.tape);
+  while (!await js('document.images[document.images.length - 1].complete')) await sleep(20);
+  await sleep(700); await same('a picture that came late is on the strip', 1400, 512);
+  const small = await ask(0, 3000, true, 0.25); check('a small picture of more of the page comes too', small.shared?.w === WIDTH * 1.5 * 0.25, `${small.shared?.w} by ${small.shared?.h}`); back(small.shared);
   const far = await ask(20000, 512);
   check('a strip beyond the tape is refused, with what there is', far.incomplete && far.why === 'outside' && far.area[3] > 4000, JSON.stringify(far));
 

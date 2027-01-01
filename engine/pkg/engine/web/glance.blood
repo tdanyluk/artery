@@ -48,6 +48,7 @@ priv fn mark_document(d: dom.Document, v: View, mut to: std.bytes.Bytes) {
     to.push_u32_le(v.style_pass.to_u32())
     for n in [v.scroll.x, v.scroll.y, v.size.w, v.size.h] { to.push_u32_le(n.to_bits()) }
     to.push_u32_le(v.images.len().to_u32())
+    to.push_u32_le(v.ready_images.len().to_u32())
 }
 
 /// The same without where the page itself is scrolled to, and without the time of animations: for pictures of parts of
@@ -61,5 +62,6 @@ pub fn Host.mark_contents(h: Host, mut to: std.bytes.Bytes) {
         if ix != h.at { for n in [v.scroll.x, v.scroll.y] { to.push_u32_le(n.to_bits()) } }
         for n in [v.size.w, v.size.h] { to.push_u32_le(n.to_bits()) }
         to.push_u32_le(v.images.len().to_u32())
+        to.push_u32_le(v.ready_images.len().to_u32())
     }
 }

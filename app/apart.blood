@@ -10,6 +10,8 @@ const TAPE_MS: u64 = 60
 const TAPE_TRIES: u32 = 6
 /// For so long the page's thread has to draw what the other one can't.
 const HARD_MS: u64 = 1_500
+/// A strip of a page that keeps changing is drawn again after so long.
+const CHANGED_MS: u64 = 1_000
 
 /// A strip, or `SMALL`, that the engine was asked for: from where on and how much of the page. -1: none.
 @derive(Copy)
@@ -18,8 +20,9 @@ pub struct Asked { strip: i64 = -1, n: i64 = 0, y: f32 = 0.0, h: f32 = 0.0, at_m
 /// One that came, and isn't read from shared memory yet.
 pub struct Drawn { shot: Shot, asked: Asked, rows: Rows, holes: Vec<Hole> }
 
-/// `on`: the engine has such a thread. `hard`: strips it can't draw, until `hard_ms`.
-pub struct Apart { on: bool = false, asked: Asked = Asked {}, rest_ms: u64 = 0, tries: u32 = 0, hard: Vec<i64> = [], hard_ms: u64 = 0 }
+/// `on`: the engine has such a thread. `hard`: strips it can't draw, until `hard_ms`. `changed_ms`: when it last had a
+/// tape with something new on it.
+pub struct Apart { on: bool = false, asked: Asked = Asked {}, rest_ms: u64 = 0, tries: u32 = 0, hard: Vec<i64> = [], hard_ms: u64 = 0, changed_ms: u64 = 0 }
 
 fn Asked.has(x: Asked, k: i64) -> bool { x.strip >= 0 && k >= x.strip && k < x.strip + x.n }
 
@@ -28,6 +31,11 @@ fn App.not_mine(a: App, k: i64, apart: bool) -> bool {
     let p: view Apart = a.p.scroll.apart
     if a.p.scroll.asked.has(k) || p.asked.has(k) { return true }
     p.on && p.hard.contains(k) == apart
+}
+
+/// Whether this strip was asked for before the page changed, and long enough ago: a picture has come that it lacks, say.
+fn App.outdated(a: App, p: Piece) -> bool {
+    a.p.scroll.apart.on && p.at_ms <= a.p.scroll.apart.changed_ms && a.now_ms > p.at_ms + CHANGED_MS
 }
 
 /// Ask the drawing thread for the next strips, whatever the page is doing.

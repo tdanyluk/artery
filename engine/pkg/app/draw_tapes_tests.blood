@@ -38,6 +38,9 @@ test "the drawing thread gets a tape when the page changes, and when the view co
     assert after_frame(mut tabs, mut p, jobs, mut t, false) == 0
     let _ = try p.scroll(0.0, 1400.0)
     assert after_frame(mut tabs, mut p, jobs, mut t, false) == 1 && t.list[0].no == 2 && t.list[0].area.y == 600.0
+    // A picture that was waited for, in a box that had its size before.
+    p.host.view.ready_images.insert(0)
+    assert after_frame(mut tabs, mut p, jobs, mut t, false) == 1
     p.host.o.scale = 1.0
     assert after_frame(mut tabs, mut p, jobs, mut t, false) == 1
     // Another document, and the end of the screencast.

@@ -173,6 +173,7 @@ fn App.event(mut a: App, method: str, session: str, p: std.json.Value) {
     match method {
         "Page.screencastFrame" => a.frame_came(p)
         "Page.screencastFailed" => a.no_pictures()
+        "Page.stripsChanged" => if session == a.p.session { a.p.scroll.apart.changed_ms = a.now_ms }
         "Page.frameNavigated" => a.navigated(session, p)
         "Page.javascriptDialogOpening" => a.asked(p)
         "Page.fileChooserOpened" => a.wants_files(session, p)

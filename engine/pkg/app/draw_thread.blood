@@ -37,7 +37,8 @@ priv enum DrawJob {
     End
 }
 
-priv struct Taped { session: u32, sid: str, no: u64, loader: str, rows: str, holes: Option<Vec<HoleAt>> = .None, made: paint.Recorded }
+/// `fresh`: the page has changed since the last one, so strips from that can be old.
+priv struct Taped { session: u32, sid: str, no: u64, loader: str, rows: str, holes: Option<Vec<HoleAt>> = .None, fresh: bool = false, made: paint.Recorded }
 
 /// One session's newest tape, and the pictures on it.
 pub struct Easel {
@@ -96,7 +97,12 @@ priv fn draw_thread(jobs: std.sync.Channel<DrawJob>, done: std.sync.Channel<bool
 
 priv fn Studio.take_job(mut s: Studio, move job: DrawJob, done: std.sync.Channel<bool>, out: std.sync.Sink<Vec<u8>>) needs { Shared } {
     match move job {
-        .Tape(t) => s.hang(move t)
+        .Tape(t) => {
+            let event = std.bytes.Bytes.new()
+            if t.fresh { page_event_frame(mut event, t.session, t.sid, "Page.stripsChanged", "{\"tape\":${t.no}}") }
+            s.hang(move t)
+            if event.len() > 0 { let _ = out.send(std.bytes.Bytes.into_vec(move event)) }
+        }
         .Ask(f) => { let _ = out.send(s.reply(f)) }
         .Release(name) => s.shelf.release(name)
         .Keep(list) => s.easels.retain { e => list.contains(e.session) }
@@ -112,7 +118,7 @@ priv fn Studio.clear(mut s: Studio) needs { Shared } {
 
 /// Put up a new tape. What only the old one showed goes: the page's side counts on that and sends it again.
 fn Studio.hang(mut s: Studio, move t: Taped) {
-    let Taped { session, sid, no, loader, rows, holes, made } = move t
+    let Taped { session, sid, no, loader, rows, holes, made, .. } = move t
     let paint.Recorded { tape, files, shown } = move made
     let at = s.easels.find_index({ e => e.session == session }) ?? s.easels.len()
     if at == s.easels.len() { s.easels.push(Easel { session, sid: "", no, loader: "", rows: "", tape: raster.Tape.new() }) }
