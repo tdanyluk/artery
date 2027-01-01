@@ -21,7 +21,7 @@ pub struct Settings {
     block: bool = true
     unblocked: Vec<str> = []
     /// An agent may control the browser: agents.blood.
-    agents: bool = false
+    agents: Agency = Agency.Off
 }
 
 pub enum Kind { Photos, Audio, Video, Scripts }
@@ -39,7 +39,7 @@ pub enum Change {
     Block { on: bool }
     /// `on`: this site may show adverts.
     Spare { site: str, on: bool }
-    Agents { on: bool }
+    Agents { to: Agency }
 }
 
 fn is_page(url: str) -> bool { url.starts_with("http://") || url.starts_with("https://") }
@@ -56,7 +56,7 @@ pub fn Settings.apply(mut s: Settings, change: Change) {
         .Allow { kind, on } => match kind { .Photos => s.photos = on, .Audio => s.audio = on, .Video => s.video = on, .Scripts => s.scripts = on }
         .Block { on } => s.block = on
         .Spare { site, on } => { s.unblocked.retain { x => x != site }; if on { s.unblocked.push(site.clone()) } }
-        .Agents { on } => s.agents = on
+        .Agents { to } => s.agents = to
         .Rename { url, title } => for i in 0..s.marks.len() { if s.marks[i].url == url { s.marks[i].title = title.clone() } }
         .Remove { url } => s.marks.retain { m => m.url != url }
     }
@@ -66,7 +66,7 @@ pub fn Settings.text(s: Settings) -> str {
     let marks: Vec<str> = []
     for m in s.marks { marks.push("    {\"title\": ${std.json.encode(m.title)}, \"url\": ${std.json.encode(m.url)}}") }
     let list = if marks.is_empty() { "[]" } else { "[\n${std.text.join(marks, ",\n")}\n  ]" }
-    "{\n  \"home\": ${std.json.encode(s.home)},\n  \"encryption\": \"${if s.aws { "aws-lc" } else { "built-in" }}\",\n  \"identifier\": \"${s.who.text()}\",\n  \"keep_tabs\": ${s.keep_tabs},\n  \"photos\": ${s.photos},\n  \"audio\": ${s.audio},\n  \"video\": ${s.video},\n  \"scripts\": ${s.scripts},\n  \"block_adverts\": ${s.block},\n  \"adverts_allowed\": [${std.text.join(s.unblocked.map({ x => std.json.encode(x) }), ", ")}],\n  \"agents\": ${s.agents},\n  \"bookmarks\": $list\n}\n"
+    "{\n  \"home\": ${std.json.encode(s.home)},\n  \"encryption\": \"${if s.aws { "aws-lc" } else { "built-in" }}\",\n  \"identifier\": \"${s.who.text()}\",\n  \"keep_tabs\": ${s.keep_tabs},\n  \"photos\": ${s.photos},\n  \"audio\": ${s.audio},\n  \"video\": ${s.video},\n  \"scripts\": ${s.scripts},\n  \"block_adverts\": ${s.block},\n  \"adverts_allowed\": [${std.text.join(s.unblocked.map({ x => std.json.encode(x) }), ", ")}],\n  \"agents\": \"${s.agents.word()}\",\n  \"bookmarks\": $list\n}\n"
 }
 
 fn unless_off(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(x) { x.as_bool() ?? true } else { true } }
@@ -93,7 +93,7 @@ pub fn settings_in(text: str) -> Option<Settings> {
     s.scripts = unless_off(v, "scripts")
     s.block = unless_off(v, "block_adverts")
     s.unblocked = names_of(v, "adverts_allowed")
-    s.agents = field_flag(v, "agents")
+    s.agents = agency_of(field_str(v, "agents"))
     if v.get_view("bookmarks") is .Some(list) {
         if list is .List { items } {
             for i in 0..items.len() {

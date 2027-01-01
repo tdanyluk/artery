@@ -19,7 +19,7 @@ pub enum Msg {
     BlockAdverts { on: bool }
     ShieldMenu
     Reader
-    LetAgents { on: bool }
+    LetAgents { to: Agency }
     CopyAgentAddress
     Allow { kind: Kind, on: bool }
     Settings
@@ -241,7 +241,7 @@ fn App.on_choice(mut a: App, move msg: Msg) {
         .BlockAdverts { on } => a.changes.push(.Block { on })
         .ShieldMenu => a.shield_menu()
         .Reader => a.toggle_reader()
-        .LetAgents { on } => a.changes.push(.Agents { on })
+        .LetAgents { to } => a.changes.push(.Agents { to })
         .CopyAgentAddress => a.copied = .Some(a.agents.address())
         .Encrypt { aws } => a.changes.push(.Aws { on: aws })
         .Allow { kind, on } => a.changes.push(.Allow { kind, on })
@@ -268,5 +268,5 @@ pub fn App.looks(a: App) -> str {
     let page = "${a.p.loading}|${a.p.status}|${a.p.url}|${a.p.title}|${a.p.history_at}/${a.p.history_len}|${a.front}/${a.tabs.len()}|${a.p.trouble.is_some()}|${a.p.asks}${a.p.ask.is_some()}${a.p.answer.rev}:${a.p.answer.selection.anchor}:${a.p.answer.selection.caret}"
     let typed = "${a.address.rev}:${a.address.selection.anchor}:${a.address.selection.caret}|${a.name.rev}:${a.name.selection.anchor}:${a.name.selection.caret}|${a.home.rev}:${a.home.selection.anchor}:${a.home.selection.caret}"
     let open = "${a.loads_open}${a.clear_asks}${a.panel}${a.tasks.open}${a.favorites}${a.menu.is_some()}${a.renaming.is_some()}${a.find.open}${a.find.missing}${a.find.text.rev}:${a.find.text.selection.anchor}:${a.find.text.selection.caret}|${a.turned}|${a.bar_looks()}"
-    "$page|$typed|$open|${s.home}|${s.marks.len()}|${s.aws}${s.who.text()}${s.photos}${s.audio}${s.video}${s.scripts}|${s.block}${s.unblocked.len()}${a.p.reading}|${s.agents}${a.agents.on}${a.agents.port}"
+    "$page|$typed|$open|${s.home}|${s.marks.len()}|${s.aws}${s.who.text()}${s.photos}${s.audio}${s.video}${s.scripts}|${s.block}${s.unblocked.len()}${a.p.reading}|${s.agents.word()}${a.agents.on}${a.agents.port}"
 }

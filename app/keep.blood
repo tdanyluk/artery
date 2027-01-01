@@ -39,6 +39,8 @@ pub enum Job {
     Sweep { settings: str }
     /// An empty text removes the file. `locked`: only this user can read it.
     Keep { path: str, text: str, locked: bool }
+    /// For other programs of this user, and nobody else. An empty text removes the file.
+    Tell { path: str, text: str }
     Change { settings: str, changes: Vec<Change> }
     Mark { path: str }
     Pdf { folder: str, page: Printed }
@@ -56,6 +58,7 @@ fn Job.run(j: Job) -> Option<News> needs { Files, std.sys.Fs, std.sys.Random, st
     match j {
         .Sweep { settings } => sweep(settings)
         .Keep { path, text, locked } => keep_text(path, text, locked)
+        .Tell { path, text } => tell_text(path, text)
         .Change { settings, changes } => return .Some(change_settings(settings, changes))
         .Trim { folder, most } => trim(folder, most)
         .Mark { path } => { let _ = Files.mark(path) }
@@ -79,6 +82,11 @@ fn keep_text(path: str, text: str, locked: bool) needs { Files, std.sys.Fs, std.
     let sealed = lock_text(text)
     if sealed.is_empty() || Files.own(path) == 0 { return }
     let _ = keep_file(path, sealed)
+}
+
+fn tell_text(path: str, text: str) needs { Files, std.sys.Fs, std.sys.Clock } {
+    if text.is_empty() { std.sys.Fs.remove(path) catch { _ => {} }; return }
+    if Files.own(path) != 0 { let _ = keep_file(path, std.bytes.of_str(text)) }
 }
 
 /// What is in the settings file now. `.None` when it is damaged or can't be read, and then it must stay as it is.

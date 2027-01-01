@@ -29,6 +29,7 @@ fn wind_down(mut a: App, mut sh: ui.Window, move work: Option<std.sys.Thread<Cut
     a.keep_changes()
     // Whoever closes the last tab wants none back, but the one before is still known.
     if !a.quit { a.keep_last_tabs(true) }
+    a.forget_address()
     let _ = files.tend(mut a)
     FileThread.end(move files)
     if move work is .Some(t) { let _ = std.sys.Thread.join(move t) }

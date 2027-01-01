@@ -107,7 +107,7 @@ pub fn draw_tabs(a: App, mut v: ui.View<Msg>) {
             v.on_right_click(.TabMenu { i })
         }
         icon_button(mut v, "new", "New tab", .Plus, true, .NewTab, 30.0, 18.0)
-        if a.private { draw_badge(mut v) } else if a.agents.on { draw_agent_badge(mut v) }
+        if a.agents.on { draw_agent_badge(mut v) } else if a.private { draw_badge(mut v) }
     }
 }
 

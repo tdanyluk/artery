@@ -42,18 +42,19 @@ test "a site is spared, and the engine hears of it before the page loads again" 
 
 test "blocking is on unless the file says otherwise" {
     let s = settings_in("{}") ?? { assert false; return }
-    assert s.block && s.unblocked.is_empty() && !s.agents
+    assert s.block && s.unblocked.is_empty() && s.agents == .Off
     s.apply(.Block { on: false })
     s.apply(.Spare { site: "a.test", on: true })
     s.apply(.Spare { site: "a.test", on: true })
-    s.apply(.Agents { on: true })
+    s.apply(.Agents { to: .Own })
     let back = settings_in(s.text()) ?? { assert false; return }
-    assert !back.block && back.unblocked == ["a.test"] && back.agents
+    assert !back.block && back.unblocked == ["a.test"] && back.agents == .Own
 }
 
-test "agents have their own files, and tabs for the pages they open" {
-    assert agents_path("C:/a/settings.json") == "C:/a/agents.json" && jar_path(agents_path("C:/a/settings.json")) == "C:/a/agents.json.cookies"
-    assert !Settings {}.agents && Agents {}.address() == ""
+test "agents get in only where the setting says, and tabs for the pages they open" {
+    assert Agents {}.address() == "" && agency_of("true") == .Off && agency_of(Agency.All.word()) == .All
+    assert !Agency.Off.opens(.Agents) && Agency.Own.opens(.Agents) && Agency.All.opens(.Agents)
+    assert !Agency.Own.opens(.Usual) && Agency.All.opens(.Usual) && !Agency.All.opens(.Private)
     let a = ready()
     a.target_event("Target.targetCreated", std.json.Value.parse("{\"targetInfo\":{\"targetId\":\"X\",\"type\":\"page\",\"url\":\"about:blank\"}}") ?? .Null)
     assert a.agents.seen.is_empty()

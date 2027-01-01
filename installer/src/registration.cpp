@@ -26,7 +26,10 @@ std::filesystem::path knownFolder(REFKNOWNFOLDERID id)
 
 std::filesystem::path shortcut(const wchar_t *name) { return knownFolder(FOLDERID_Programs) / (std::wstring(name) + L".lnk"); }
 
-void createShortcut(const std::filesystem::path &program)
+// A private window for an agent: app/agents.blood.
+std::wstring agentsName() { return std::wstring(kName) + L" for agents"; }
+
+void createShortcut(const std::filesystem::path &program, const wchar_t *name, const wchar_t *arguments)
 {
     ComPtr<IShellLinkW> link;
     ComPtr<IPersistFile> file;
@@ -34,11 +37,13 @@ void createShortcut(const std::filesystem::path &program)
     if (SUCCEEDED(result))
         result = link->SetPath(program.c_str());
     if (SUCCEEDED(result))
+        result = link->SetArguments(arguments);
+    if (SUCCEEDED(result))
         result = link->SetWorkingDirectory(program.parent_path().c_str());
     if (SUCCEEDED(result))
         result = link.As(&file);
     if (SUCCEEDED(result))
-        result = file->Save(shortcut(kName).c_str(), TRUE);
+        result = file->Save(shortcut(name).c_str(), TRUE);
     if (FAILED(result))
         fail(L"The start menu entry can't be created.", DWORD(result));
 }
@@ -57,7 +62,8 @@ void setNumber(const wchar_t *name, DWORD value)
 
 void registerApp(const std::filesystem::path &folder, uint64_t size)
 {
-    createShortcut(folder / kApp);
+    createShortcut(folder / kApp, kName, L"");
+    createShortcut(folder / kApp, agentsName().c_str(), L"--agents");
     RegDeleteTreeW(HKEY_CURRENT_USER, kUninstallKey);
     const std::wstring uninstall = L'"' + (folder / kUninstaller).wstring() + L'"';
     setText(L"DisplayName", kName);
@@ -78,6 +84,7 @@ void unregisterApp()
     DeleteAppContainerProfile(kMediaContainer);
 #endif
     DeleteFileW(shortcut(kName).c_str());
+    DeleteFileW(shortcut(agentsName().c_str()).c_str());
     RegDeleteTreeW(HKEY_CURRENT_USER, kUninstallKey);
 }
 

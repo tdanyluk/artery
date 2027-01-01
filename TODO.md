@@ -7,6 +7,7 @@ Rules for this work, from the user:
 - Scrolling is always fast and correct, on all pages, also while loading and while scripts run. An empty spot is better than waiting.
 - No batch leaves the browser worse than `saved/2027-01-01-before-big-changes`.
 - Early versions get a quick check only. All tests, films, times and Linux come after batch 3; then the installer, `main`, GitHub, and the branch is deleted. Nothing is pushed before.
+- Before every release, the same version is also built and quickly tested on Linux: engine tests (`test/engine.sh`), and in the window start, scrolling, a video, tabs, signed in and private (`.work/linux-tests.sh`). Asked on 2027-01-01.
 - Time limits on tasks. One engine build or engine check at a time. Helpers work on separate files.
 
 ## The plan
@@ -55,6 +56,8 @@ Rules for this work, from the user:
     - When it's on, the engine starts with `--shared`. The settings show the address and the password to copy, new ones at each start, and the window has a clear sign.
     - A second shortcut, "Artery for agents", with a settings file of its own and no sign-ins.
     - To test: cookies, closing tabs and private windows with `--shared`; who sizes the page and answers dialogs; whether tabs that the agent opens show up; Playwright's agent server.
+    - Three choices, asked on 2027-01-01: nobody; an agent may start a private window of its own and use that; an agent may use everything. "Artery for agents" opens that private window, so it needs no settings file of its own.
+  - [ ] Linux before the release, asked on 2027-01-01: build 0.1.1, test it quickly in `artery-linux`, and pack it as an AppImage.
   - [ ] After these quick fixes: an installer, marked as a new version, 0.1.1 (at least the last number goes up with every installer). Asked on 2027-01-01.
   - **Stop here after that installer, until the user says to continue.** Asked on 2027-01-01. Nothing below starts before, helpers neither.
 - [ ] **Batch 5: one network process.** Owns cookies, connections, the cache and the downloads. Steps in `docs/network-and-sandbox.md` (planned on 2027-01-01), three engine builds.

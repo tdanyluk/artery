@@ -2,7 +2,7 @@
 
 A super simple browser window for Windows and Linux around the [Blood Browser](https://github.com/context-dot-dev/blood-browser) engine. No Chromium.
 
-Start `dist\Artery.exe`, or pass an address: `dist\Artery.exe example.com`. To install it, build `dist\ArterySetup.exe` with `python installer\package.py`: one file, installed in about a second for the current user, and removed again from Windows' list of apps.
+Start `dist\Artery.exe`, or pass an address: `dist\Artery.exe example.com`. To install it, build `dist\ArterySetup.exe` with `python installer\package.py`: one file, installed in about a second for the current user, and removed again from Windows' list of apps. On Linux it's one file as well, `Artery-x86_64.AppImage`: make it executable and start it. Its settings, cookies and cache are in `~/.config/artery`.
 
 | Key | Does |
 |---|---|
@@ -24,6 +24,12 @@ Video and sound play, also on YouTube. Downloads go into your Downloads folder, 
 A private window (Ctrl+Shift+N, or right-click a tab) is purple. It starts signed out and leaves no cookies and tabs behind. What you download and add to the favorites stays.
 
 The Artery icon opens your homepage. Right-click it to make the page you are on the homepage; the star in the address bar adds it to the favorites. The ribbon button lists the favorites, to open, rename or remove them. All of it is kept in `settings.json` next to the program.
+
+Adverts are blocked with [EasyList](https://easylist.to/), a standard list. The shield in the toolbar switches that off for the site you are on, or everywhere, and the settings have it too. It doesn't stop the adverts inside YouTube's videos.
+
+The button with lines opens the reading view: only the text and pictures of an article, in a calm layout. Press it again to go back to the page.
+
+**An agent can use this browser** if you allow it in the settings; by default it may use nothing. The first choice gives it a private window of its own, without your sign-ins and tabs: "Artery for agents" in the start menu, or `Artery --agents`, which writes its address to `agent-address.txt` next to the program while it's open. The other choice opens everything. The agent can then do anything you can, and read the cookies that keep you signed in, and text on a web page can trick it into misusing that. The settings show the address with the password, new at each start, for tools that speak Chrome's DevTools language. While it's on, the tab strip is brown and says "Agent access".
 
 Right-click the title bar for the task manager, which shows memory, processor use and load time, and to switch photos, audio and video off or on. The settings have the same, and a field for the homepage. There you can also choose what pages are told this browser is: Artery, Blood Browser or Chrome. The settings show the full identifier, which always names the system it runs on, Windows or Linux. Right-click a page, a link or a tab for its own menu.
 
@@ -64,10 +70,16 @@ Pages that hand a video over in pieces, as YouTube does, use the window's own `M
 
 A video is a layer of its own below the page's pictures (`app/films.blood`). The engine leaves a see-through hole in them where a video shows and lists where it is (`app/holes.blood`), so the page's own buttons lie over it as in any browser. A new picture of the video uploads only that.
 
+## What comes from others
+
+- `adverts/list.txt` is EasyList by The EasyList authors, https://easylist.to/, in another form (`adverts/make.py`), under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Some of its rules are left out: those for pop-up windows, and those that need scripts.
+- `reader/Readability.js` is version 0.6.0 of [Mozilla's Readability](https://github.com/mozilla/readability), unchanged, under the Apache License 2.0 (`reader/LICENSE.md`).
+- The AppImage starts with [type2-runtime](https://github.com/AppImage/type2-runtime), release 20251108, unchanged, under the MIT License.
+
 ## Build
 
 `build.cmd` rebuilds the window, `build-engine.cmd` the engine. [BUILD.md](BUILD.md) says how to do it safely and fast, what it needs, and how long it takes. The portable tools are in `.tools`; Visual Studio 2022's C++ tools and a Windows SDK must be installed.
 
 `.github/workflows/engine.yml` builds and tests the engine on GitHub instead.
 
-Tests: `test.cmd` for the window's logic, `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `quick.ps1`, `media.ps1`, `media_process.ps1`, `pieces.ps1`, `find.ps1`, `files.ps1`, `last_tabs.ps1`, `signed_in.ps1`, `private.ps1`, `one_profile.ps1`, `scroll.ps1`, `busy.ps1`, `tear.ps1`, `edges.ps1`, `nap.ps1`, `identity.ps1`, `player.ps1`, `video.ps1`, `boxes.ps1`, `ask.ps1`, `trouble.ps1` and `telex.ps1` for the real window (their windows have a red D as their icon), `bash test/engine.sh dist/engine/blood-browser.exe` for the engine. On Linux: the same window tests with `ARTERY_LINUX` set to 1 ([BUILD.md](BUILD.md)), `linux/key_test.sh` and `linux/second_start.sh`.
+Tests: `test.cmd` for the window's logic, `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `quick.ps1`, `media.ps1`, `media_process.ps1`, `pieces.ps1`, `find.ps1`, `files.ps1`, `last_tabs.ps1`, `signed_in.ps1`, `private.ps1`, `one_profile.ps1`, `scroll.ps1`, `busy.ps1`, `tear.ps1`, `edges.ps1`, `nap.ps1`, `identity.ps1`, `extras.ps1`, `player.ps1`, `video.ps1`, `boxes.ps1`, `ask.ps1`, `trouble.ps1` and `telex.ps1` for the real window (their windows have a red D as their icon), `bash test/engine.sh dist/engine/blood-browser.exe` for the engine. On Linux: the same window tests with `ARTERY_LINUX` set to 1 ([BUILD.md](BUILD.md)), `linux/key_test.sh` and `linux/second_start.sh`.

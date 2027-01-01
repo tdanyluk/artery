@@ -104,5 +104,6 @@ The Ubuntu is a WSL system of its own named `artery-linux`; an older one named `
 | 2. `linux\window.cmd` or `powershell .\build-engine.ps1 -Linux` | Windows | 40 s, or about 16 minutes |
 | 3. `python linux\objects.py window` or `engine` | Windows | 30 s |
 | 4. `bash linux/link.sh window` or `engine` | Ubuntu | seconds |
+| 5. `bash linux/runtime.sh` once, then `bash linux/appimage.sh`: `dist/Artery-x86_64.AppImage` | Ubuntu | seconds |
 
 The programs are then in `~/artery` in Ubuntu. The window tests run against them when `ARTERY_LINUX` is set to 1: `linux\win.ps1` swaps only the functions that press keys and take pictures.

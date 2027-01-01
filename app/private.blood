@@ -9,15 +9,15 @@ const BADGE_W: f32 = 78.0
 
 /// What the program was started with: what kind of window, and the first address.
 @derive(std.Eq)
-enum Window { Usual, Private, Agents }
+pub enum Window { Usual, Private, Agents }
 fn started_with(one: str, two: str) -> (Window, str) {
     if one == PRIVATE { (.Private, two.clone()) } else if one == FOR_AGENTS { (.Agents, two.clone()) } else { (.Usual, one.clone()) }
 }
 
-pub fn App.strip_colour(a: App) -> u32 { if a.private { C_PRIVATE } else if a.agents.on { C_AGENT } else { C_TITLE } }
+pub fn App.strip_colour(a: App) -> u32 { if a.agents.on { C_AGENT } else if a.private { C_PRIVATE } else { C_TITLE } }
 
 /// What the window has room for beside its tabs.
-pub fn App.beside_tabs(a: App) -> f32 { if a.private { 46.0 + BADGE_W } else if a.agents.on { 46.0 + AGENT_BADGE_W } else { 46.0 } }
+pub fn App.beside_tabs(a: App) -> f32 { if a.agents.on { 46.0 + AGENT_BADGE_W } else if a.private { 46.0 + BADGE_W } else { 46.0 } }
 
 /// Says that the window is a private one, after the tabs.
 pub fn draw_badge(mut v: ui.View<Msg>) {
@@ -34,14 +34,16 @@ pub fn draw_promise(mut v: ui.View<Msg>) {
 }
 
 /// Open a private window if somebody asked for one.
-fn tend_private(mut a: App) needs { std.sys.Process } {
+fn tend_private(mut a: App) needs { std.sys.Process, std.sys.Env } {
     if !std.mem.replace(mut a.want_private, false) { return }
     a.p.status = if open_private() { "Opened a private window" } else { "The private window couldn't be opened." }
 }
 
 /// It goes on when this window is closed.
-fn open_private() -> bool needs { std.sys.Process } {
-    let me = std.sys.Process.self_path() catch { _ => return false }
+/// From an AppImage the file itself is started again, as what is in it goes away with this window.
+fn open_private() -> bool needs { std.sys.Process, std.sys.Env } {
+    let image = std.sys.Env.var("APPIMAGE") ?? ""
+    let me = if image.is_empty() { std.sys.Process.self_path() catch { _ => return false } } else { image }
     let cmd = std.sys.command(me)
     cmd.args.push(PRIVATE.clone())
     let opts = std.sys.SpawnOptions.piped()

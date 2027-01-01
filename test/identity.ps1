@@ -17,11 +17,11 @@ try {
   Open-Settings; [W]::Shot($h, "$Shots\identity.png")
   [W]::Click($h, 705, 132); Test-Home '"Use this page" sets the homepage' "$base/"
   [W]::Click($h, 430, 132); Start-Sleep -Milliseconds 150; [W]::Key($h, 35); [W]::Type($h, 'two'); Start-Sleep -Milliseconds 100; [W]::Key($h, 13); Test-Home 'typing and Enter' "$base/two"
-  [W]::Click($h, 465, 532); Start-Sleep -Milliseconds 300; [W]::Shot($h, "$Shots\identity-chrome.png")
+  [W]::Click($h, 465, 582); Start-Sleep -Milliseconds 300; [W]::Shot($h, "$Shots\identity-chrome.png")
   Open-Settings; [W]::Click($h, 101, 61); Wait-Title 'then it is Chrome, on the same system' "Chrome/* same $os*plain hints*"
   [W]::Click($h, 101, 61); Start-Sleep -Milliseconds 300; [W]::Click($h, 141, 61); Wait-Title 'the homepage is told the same' "Chrome/* same $os*plain hints*"
-  Open-Settings; [W]::Click($h, 350, 532); Start-Sleep -Milliseconds 300; [W]::Shot($h, "$Shots\identity-engine.png"); Open-Settings; [W]::Click($h, 101, 61); Wait-Title 'then Blood Browser alone' "Chrome/* same $os*engine no hints*"
-  Open-Settings; [W]::Click($h, 250, 532); Start-Sleep -Milliseconds 300; Open-Settings; [W]::Click($h, 101, 61); Wait-Title 'and Artery again' "Chrome/* same $os*artery no hints*"
+  Open-Settings; [W]::Click($h, 350, 582); Start-Sleep -Milliseconds 300; [W]::Shot($h, "$Shots\identity-engine.png"); Open-Settings; [W]::Click($h, 101, 61); Wait-Title 'then Blood Browser alone' "Chrome/* same $os*engine no hints*"
+  Open-Settings; [W]::Click($h, 250, 582); Start-Sleep -Milliseconds 300; Open-Settings; [W]::Click($h, 101, 61); Wait-Title 'and Artery again' "Chrome/* same $os*artery no hints*"
 } finally {
   if ($app -and !$app.HasExited) { Stop-Process -Id $app.Id -Force }
   Stop-Process -Id $site.Id -Force -ErrorAction SilentlyContinue; Remove-Item $settings -ErrorAction SilentlyContinue

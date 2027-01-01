@@ -1,27 +1,48 @@
 /// Lets an agent control this browser, over the same connection that the window uses: the engine shares its pages with
-/// everybody who has the password. Off, unless somebody switches it on. "Artery for agents" is a window with a settings
-/// file, cookies and tabs of its own, so that an agent can have a browser without sign-ins.
+/// everybody who has the password. Off, unless somebody switches it on. An agent may then start a private window of its
+/// own, `Artery --agents`, which knows none of the sign-ins. Only the last choice lets it into the usual window.
 namespace artery
 
 const FOR_AGENTS: str = "--agents"
 const C_AGENT: u32 = 0x5A3510
 const AGENT_BADGE_W: f32 = 118.0
-pub const AGENT_WARNING: [str; 3] = [
-    "An agent can do anything you can do here, and read the cookies that keep you signed in."
-    "Text on a web page can trick the agent into misusing that. So can any program that gets the password."
-    "Safer: \"Artery for agents\" in the start menu. It has its own cookies. Don't sign in to anything there."
+const WARN_ALL: [str; 3] = [
+    "An agent can then do anything you can do here, and read the cookies that keep you signed in."
+    "Text on a web page can trick the agent into misusing that."
+    "Any program that gets the address with the password can do the same."
 ]
+const WARN_OWN: [str; 2] = [
+    "It starts signed out, doesn't see your tabs, and forgets its cookies when it closes."
+    "Text on a web page can still trick the agent. Don't sign in to anything important there."
+]
+
+/// What agents may use: nothing, private windows that are opened for them, or the usual window as well.
+@derive(std.Eq)
+pub enum Agency { Off, Own, All }
+
+pub fn Agency.word(g: Agency) -> str { match g { .Off => "off", .Own => "private", .All => "all" } }
+
+/// Anything else than the two words means off.
+fn agency_of(word: str) -> Agency { match word { "private" => .Own, "all" => .All, _ => .Off } }
+
+/// Whether agents get into a window of this kind. The user's own private windows are never open to them.
+fn Agency.opens(g: Agency, kind: Window) -> bool {
+    match kind { .Usual => g == .All, .Private => false, .Agents => g != .Off }
+}
 
 /// `on`: the engine that runs now lets agents in. `seen`: pages that came without this window asking for one.
 pub struct Agents { on: bool = false, port: u16 = 0, token: str = "", seen: Vec<str> = [] }
 
-/// The settings of the window for agents, beside the usual ones.
-fn agents_path(settings: str) -> str { beside(settings, "agents.json", ".agents") }
+/// Where the window for agents writes its address, for the agent that started it.
+fn agent_file(settings: str) -> str { beside(settings, "agent-address.txt", ".agent") }
 
-/// Its first start writes them: whoever opens this window wants an agent in it.
-fn first_for_agents(path: str) -> str needs { std.sys.Fs, std.sys.Clock } {
-    if !(std.sys.Fs.exists(path) ?? true) { let _ = keep_file(path, std.bytes.of_str(Settings { agents: true }.text())) }
-    path.clone()
+fn App.tell_address(mut a: App) {
+    if a.agents.on && a.kind == .Agents { a.jobs.push(.Tell { path: agent_file(a.profile), text: a.agents.address() }) }
+}
+
+/// The window closes, and the address leads nowhere from now on.
+fn App.forget_address(mut a: App) {
+    if a.agents.on && a.kind == .Agents { a.jobs.push(.Tell { path: agent_file(a.profile), text: "" }) }
 }
 
 /// Where an agent connects: Playwright's `connectOverCDP` takes this.
@@ -45,15 +66,21 @@ pub fn draw_agent_badge(mut v: ui.View<Msg>) {
 fn draw_agents(a: App, mut v: ui.View<Msg>) {
     let warn = v.style(ui.Style { color: .Some(rgb(0xF0A04B)) })
     let small = v.style(ui.Style { color: .Some(rgb(C_DIM)), font: ui.Font.sized(11.0, 0u8) })
-    let on = a.settings.agents
-    setting(mut v, "agents", "Agents") { mut v => checkbox(mut v, "Let an agent control this browser", on, .LetAgents { on: !on }) }
-    for i in 0..AGENT_WARNING.len() { setting(mut v, "agentwarning$i", "") { mut v => v.label_styled(AGENT_WARNING[i], warn) } }
+    let to = a.settings.agents
+    setting(mut v, "agents", "Agents may use") { mut v =>
+        choice(mut v, "off", "Nothing", to == .Off, .LetAgents { to: .Off })
+        choice(mut v, "own", "A private window of their own", to == .Own, .LetAgents { to: .Own })
+        choice(mut v, "all", "Everything", to == .All, .LetAgents { to: .All })
+    }
+    if to == .Own { for i in 0..WARN_OWN.len() { setting(mut v, "agentown$i", "") { mut v => v.label_styled(WARN_OWN[i], warn) } } }
+    if to == .All { for i in 0..WARN_ALL.len() { setting(mut v, "agentall$i", "") { mut v => v.label_styled(WARN_ALL[i], warn) } } }
+    if to != .Off { setting(mut v, "agentstart", "") { mut v => v.label("\"Artery for agents\" in the start menu, or Artery --agents, opens the private window.") } }
     if a.agents.on {
         setting(mut v, "agentaddress", "Address and password") { mut v =>
             v.text_box("agentbox", a.agents.address(), .Fill, .Fixed(34.0), small)
             plain_button(mut v, "copy", "Copy", .CopyAgentAddress)
         }
-        setting(mut v, "agentnote", "") { mut v => v.label("They are new at each start. Whoever has them controls this browser.") }
+        setting(mut v, "agentnote", "") { mut v => v.label("They are new at each start. Whoever has them controls this window.") }
     }
-    if on != a.agents.on { setting(mut v, "agentlater", "") { mut v => v.label("The change applies the next time Artery starts.") } }
+    if to.opens(a.kind) != a.agents.on { setting(mut v, "agentlater", "") { mut v => v.label("For this window the change applies the next time it starts.") } }
 }
