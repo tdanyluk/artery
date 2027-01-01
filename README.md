@@ -28,7 +28,7 @@ The newest version:
 
 ## Changes to the engine
 
-We keep changes to the original files small: 1,329 lines added and 737 removed. Another 8,515 lines, tests included, are in files of their own.
+We keep changes to the original files small: 1,331 lines added and 739 removed. Another 8,515 lines, tests included, are in files of their own.
 
 - Smooth scrolling, even while a page's scripts are running
 - Redrawing only what changed, and less memory for large pages
