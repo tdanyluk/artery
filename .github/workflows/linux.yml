@@ -32,7 +32,8 @@ jobs:
           sudo apt-get install -y -qq clang-20 gcc git curl python3 unzip xz-utils pkg-config libwayland-dev libxcb1-dev libxkbcommon-dev \
             libfontconfig-dev libfreetype-dev libharfbuzz-dev libdbus-1-dev libvulkan1 mesa-vulkan-drivers xvfb xdotool imagemagick squashfs-tools > /dev/null
       - name: The engine from an earlier run, if nothing in it has changed
-        uses: actions/cache@v6
+        id: engine
+        uses: actions/cache/restore@v6
         with:
           path: |
             dist/linux/engine
@@ -42,6 +43,14 @@ jobs:
         run: ./build.sh window
       - name: The engine
         run: ./build.sh engine
+      - name: Keep the engine, also when something after it fails
+        if: steps.engine.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            dist/linux/engine
+            .work/linux/engine-built-from.txt
+          key: ${{ steps.engine.outputs.cache-primary-key }}
       - name: The engine answers
         run: node test/serve.mjs dist/linux/engine/blood-browser
       - name: Everything in one file
