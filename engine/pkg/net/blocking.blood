@@ -182,7 +182,7 @@ priv fn Blocking.any_fits(b: Blocking, allow: bool, a: BlockAsk) -> bool {
         if !in_word(a.url.byte(i)) { i += 1; continue }
         let from = i
         while i < a.url.len() && in_word(a.url.byte(i)) { i += 1 }
-        if b.words.get_view(own(a.url[from..i])) is .Some(list) { for n in list { if b.rule_fits(n, allow, a) { return true } } }
+        if b.words.get_view(own(a.url[from..i])) is .Some(list) { for k in 0..list.len() { if b.rule_fits(list[k], allow, a) { return true } } }
     }
     false
 }
@@ -213,7 +213,8 @@ pub fn Blocking.styles(b: Blocking, host: str) -> str {
     for line in b.list[from..to].lines() {
         let tab = line.find("\t") ?? continue
         let shows = line.starts_with("@")
-        if !for_site(line[if shows { 1u64 } else { 0u64 }..tab].replace(",", "|"), host) { continue }
+        let names = own(line[if shows { 1u64 } else { 0u64 }..tab]).replace(",", "|")
+        if !for_site(names, host) { continue }
         if shows { let _ = shown.insert(own(line[tab + 1..])) } else { out.push(own(line[tab + 1..])) }
     }
     let (from, to) = part_of(b.list, "hide")

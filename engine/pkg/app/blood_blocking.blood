@@ -6,13 +6,13 @@ namespace app
 priv fn blocking_command(mut f: Front, params: std.json.Value) -> str needs { std.sys.Poll, Sys, std.sys.Net } {
     f.cfg.page.block_list = j_str(params, "list")
     f.cfg.page.block_on = j_bool(params, "on", true)
-    f.cfg.page.block_except = names_in(j_at(params, "except"))
+    f.cfg.page.block_except = sites_in(j_at(params, "except"))
     let body = "{\"op\":\"blocking\",\"on\":${f.cfg.page.block_on},\"except\":${std.json.encode(f.cfg.page.block_except)}}"
     for t in 0..f.targets.len() { if f.targets[t].live && (f.targets[t].fd >= 0 || f.targets[t].waiting) { control(mut f, t, body) } }
     "{}"
 }
 
-priv fn names_in(v: std.json.Value) -> Vec<str> {
+priv fn sites_in(v: std.json.Value) -> Vec<str> {
     let out: Vec<str> = []
     for i in 0..v.len() { if v.at_view(i) is .Some(x) { out.push(x.as_str() ?? "") } }
     out.retain { s => !s.is_empty() }

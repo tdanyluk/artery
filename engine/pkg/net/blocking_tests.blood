@@ -4,7 +4,7 @@ priv const BLOCK_LIST: str = "! a list\n== hosts\nads.test doubleclick.net zoo.t
 
 priv fn blocking() -> Blocking {
     let b = Blocking {}
-    b.set(true, ["friend.test"], BLOCK_LIST)
+    b.set(true, ["friend.test"], own(BLOCK_LIST))
     b
 }
 
