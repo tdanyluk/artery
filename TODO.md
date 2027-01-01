@@ -49,6 +49,7 @@ Rules for this work, from the user:
   - [ ] White parts at the edge of the screen when scrolling up and down by a tiny amount, very fast. Found on 2027-01-01, before the release of 0.1.1.
   - [ ] Reading view: only the text and pictures of an article, in a calm layout. Asked on 2027-01-01, before the release of 0.1.1.
   - [ ] Blocks ads with a standard list, on by default, with a switch in the settings and one for each site. Asked on 2027-01-01, before the release of 0.1.1.
+  - [ ] Icons in the toolbar for a private window, and for turning ad blocking off: on this site, and everywhere. Asked on 2027-01-01, before the release of 0.1.1.
   - [ ] "Let an agent control this browser", asked on 2027-01-01, before the release of 0.1.1:
     - A setting, off by default, with a clear warning: an agent can do anything the user can, and read the cookies that keep them signed in. The warning itself also says that text on a web page can trick the agent into misusing that.
     - When it's on, the engine starts with `--shared`. The settings show the address and the password to copy, new ones at each start, and the window has a clear sign.
