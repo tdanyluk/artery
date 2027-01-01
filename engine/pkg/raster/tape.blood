@@ -256,9 +256,12 @@ fn Canvas.tape_shadow(mut c: Canvas, p: Path, sigma: f32, s: f32, color: base.Co
     c.tape.draw(.Shadow { path: c.tape.keep_path(p), sigma, color }, a)
 }
 
+/// A number for what a picture or a file holds. No page can make one of its own that gets the number of another's.
+pub fn content_number(b: [u8]) -> u64 { std.bytes.load_u64_le(std.hash.blake3(b), 0) }
+
 fn Canvas.tape_texture(mut c: Canvas, p: Path, rule: FillRule, img: Bitmap, m: base.Affine, src: base.Rect, step_x: f32, step_y: f32, clamp: bool, q: Sampling, alpha: f32, blend: Blend) {
     let a = c.tape_room(c.tape_area(device_bounds(p, c.m))) ?? return
-    let id = stir(stir(sum_bytes(img.px), img.w.to_u64()), img.h.to_u64())
+    let id = stir(stir(content_number(img.px), img.w.to_u64()), img.h.to_u64())
     if !c.tape.uses.contains(id) {
         // Too large for what is left: it isn't copied in the first place.
         let size = if c.tape.held.contains(id) { 0 } else { img.px.len() }
@@ -285,7 +288,7 @@ pub fn Canvas.tape_photo(mut c: Canvas, x: Photo) {
 /// The same glyph comes thousands of times on a page.
 priv fn Tape.keep_mask(mut t: Tape, m: Mask) -> u32 {
     let id = stir(stir(sum_bytes(m.a), (m.w.to_u64() << 32) | m.h.to_u64()), (m.x.to_i64().to_u64() << 32) ^ m.y.to_i64().to_u64())
-    if t.mask_at.lookup(id) is .Some(i) { return i }
+    if t.mask_at.lookup(id) is .Some(i) { if t.masks[i].w == m.w && t.masks[i].h == m.h && t.masks[i].x == m.x && t.masks[i].y == m.y && t.masks[i].a == m.a { return i } }
     let i = t.masks.len().to_u32()
     t.masks.push(Mask { x: m.x, y: m.y, w: m.w, h: m.h, a: m.a.clone() })
     t.bytes += m.a.len() + 64

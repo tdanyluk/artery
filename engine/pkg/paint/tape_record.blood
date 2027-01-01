@@ -83,7 +83,7 @@ priv fn leave_out(mut p: Painter) { p.cache.reel.short = true }
 
 /// The same for a picture in both of its uses: once in `dst`, or `area` full of them, `gap` apart.
 priv fn tape_file(mut p: Painter, ix: u32, e: Encoded, move x: raster.Photo) {
-    let id = p.cache.reel.numbers.lookup(ix) ?? raster.sum_bytes(e.bytes)
+    let id = p.cache.reel.numbers.lookup(ix) ?? raster.content_number(e.bytes)
     p.cache.reel.numbers.insert(ix, id)
     p.cache.reel.shown.insert(id, ix)
     let k = scale_of(p.m)
