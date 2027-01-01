@@ -27,13 +27,11 @@ function Test-NoScripts {
 }
 
 $photos, $audio, $video, $scripts = 232, 277, 317, 357
-# The Linux version has no FFmpeg yet.
-$plays = if ($env:ARTERY_LINUX) { 'error' } else { 'playing' }
 try {
   Start-Sleep -Milliseconds 700; Start-App "$base/"; Wait-Title 'the page opens' 'Switches*' 20; Start-Sleep -Milliseconds 500
-  Test-Page 'everything on' load $plays $plays
-  Switch-At $photos; Test-Page 'photos off' error $plays $plays
-  Switch-At $audio; Test-Page 'audio off too' error error $plays
+  Test-Page 'everything on' load playing playing
+  Switch-At $photos; Test-Page 'photos off' error playing playing
+  Switch-At $audio; Test-Page 'audio off too' error error playing
   Switch-At $video; Test-Page 'video off too' error error error
   $s = Get-Content $settings -Raw | ConvertFrom-Json
   if (!$s.photos -and !$s.audio -and !$s.video) { 'PASS the choices are saved' } else { $script:fails++; 'FAIL the choices are not saved' }

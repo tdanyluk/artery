@@ -107,7 +107,7 @@ pub fn App.refuse_photo(mut a: App, session: str, p: std.json.Value) {
 }
 
 pub fn App.go_home(mut a: App) {
-    if a.settings.home.is_empty() { a.p.status = "No homepage yet. Open the page you want, right-click the icon and choose it."; return }
+    if a.settings.home.is_empty() { a.p.status = "No homepage yet. Open the page you want, right-click the home icon and choose it."; return }
     let url = a.settings.home.clone()
     a.navigate(url)
 }

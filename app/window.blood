@@ -60,7 +60,7 @@ pub fn address_id() -> ui.Id { in_main("bar").child("field").child("address") }
 
 pub fn draw(a: App, mut v: ui.View<Msg>) {
     let root = v.style(ui.Style { bg: .Some(rgb(C_FIELD)), color: .Some(rgb(C_TEXT)) })
-    let line = v.style(ui.Style { bg: .Some(rgb(if a.p.loading { C_RED } else { C_LINE })) })
+    let line = v.style(ui.Style { bg: .Some(rgb(if a.p.loading { C_TEAL } else { C_LINE })) })
     let foot = v.style(ui.Style { bg: .Some(rgb(C_TITLE)), pad: ui.Insets.xy(12.0, 3.0) })
     let small = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
     let page_h = std.f32.max(0.0, v.vp().h - a.top_h() - STATUS_H)
@@ -68,7 +68,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
         v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             draw_tabs(a, mut v)
             draw_bar(a, mut v)
-            // Red while a page loads.
+            // Turquoise while a page loads.
             v.row("line", ui.Box { h: .Fixed(2.0), style: line }) { mut _v => }
             draw_middle(a, mut v, page_h)
             v.row("foot", ui.Box { h: .Fixed(STATUS_H), align: .Center, style: foot }) { mut v =>

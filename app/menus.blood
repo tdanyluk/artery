@@ -82,7 +82,7 @@ pub fn App.tab_menu(mut a: App, i: u64) {
     ] })
 }
 
-/// A right-click on the icon.
+/// A right-click on the home icon.
 pub fn App.home_menu(mut a: App) {
     let some = !a.settings.home.is_empty()
     a.menu = .Some(Menu { x: 122.0, y: TABS_H + 42.0, items: [

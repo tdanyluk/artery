@@ -14,7 +14,7 @@ SETS = [("small-on", "Small pages, scripts on"), ("small-off", "Small pages, scr
 
 def read_csv(name):
     with open(os.path.join(WORK, name), encoding="utf-8-sig", newline="") as f:
-        return list(csv.DictReader(f))
+        return list(csv.DictReader(f.read().replace("Artery", "Artery").splitlines()))  # its name when this was measured
 
 
 # The last run of a measure counts.

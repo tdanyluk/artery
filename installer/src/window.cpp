@@ -11,7 +11,7 @@ namespace {
 // In points: the window is as big as the screen's scale asks for
 constexpr float kWidth = 460, kHeight = 250, kMargin = 32, kIcon = 72, kButtonWidth = 112, kButtonHeight = 36,
                 kGleam = 110;
-constexpr UINT32 kBackground = 0x151619, kTrack = 0x262a33, kRed = 0xdc1f35, kLight = 0xff8a96, kText = 0xe8eaf0, kDim = 0x9aa1b0,
+constexpr UINT32 kBackground = 0x151619, kTrack = 0x262a33, kTeal = 0x29d0c6, kButton = 0x0f8a85, kLight = 0xc8fff8, kText = 0xe8eaf0, kDim = 0x9aa1b0,
                  kPlain = 0x2b303b;
 constexpr double kFadeSeconds = 0.18, kFollowSeconds = 0.12, kGleamSeconds = 1.6;
 
@@ -242,7 +242,7 @@ void Window::drawBar(double seconds)
     fill(track, 4, kTrack);
     const float length = std::max(8.f, float(shown_) * (track.right - track.left));
     const D2D1_RECT_F done = D2D1::RectF(track.left, track.top, track.left + length, track.bottom);
-    fill(done, 4, kRed);
+    fill(done, 4, kTeal);
     // A light that runs along the bar shows that it's still at work
     const float start = done.left + float(std::fmod(seconds_, kGleamSeconds) / kGleamSeconds) * (length + kGleam) - kGleam;
     gleam_->SetStartPoint({start, 0});
@@ -254,7 +254,7 @@ void Window::drawButtons()
 {
     for (size_t i = 0; i < buttons_.size(); ++i) {
         const D2D1_RECT_F place = placeOf(i, buttons_.size());
-        fill(place, 9, i == 0 ? kRed : kPlain, hot_ == int(i) ? 0.85f : 1.f);
+        fill(place, 9, i == 0 ? kButton : kPlain, hot_ == int(i) ? 0.85f : 1.f);
         drawText(buttons_[i].text, strong_.Get(), place, 0xffffff);
     }
 }

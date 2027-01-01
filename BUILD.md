@@ -1,4 +1,4 @@
-# Building Artery safely and fast
+# Building Artery (powered by Blood Browser) safely and fast
 
 | What | Command | Usual time | Memory at its highest (RAM and swap) |
 |---|---|---|---|

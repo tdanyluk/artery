@@ -1,4 +1,4 @@
-# usage: start.ps1 [-Exe window]. Tests the empty page, the icon's menu, and Copy and Paste in the address bar's menu, in the real window.
+# usage: start.ps1 [-Exe window]. Tests the empty page, the home icon's menu, and Copy and Paste in the address bar's menu, in the real window.
 param([string]$Exe = "$PSScriptRoot\..\dist\Artery.exe")
 . "$PSScriptRoot\win.ps1"
 $env:ARTERY_SETTINGS = "$env:TEMP\artery-test-start.json"

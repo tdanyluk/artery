@@ -103,8 +103,9 @@ void moveAwayMyself()
 
 } // namespace
 
-void install(const fs::path &folder, const Report &report)
+fs::path install(const fs::path &wanted, const Report &report)
 try {
+    fs::path folder = wanted;
     const Payload payload;
     fs::create_directories(folder);
     removeAll(folder / kNew);
@@ -115,13 +116,17 @@ try {
         report.step(L"Closing the running version…");
         closeRunningApp(folder);
         report.step(L"Finishing…");
+        folder = wanted;
         exchange(folder);
     } catch (...) {
         removeAll(folder / kNew);
+        if (folder != wanted)
+            MoveFileExW(folder.c_str(), wanted.c_str(), 0);
         throw;
     }
     removeAll(folder / kNew);
     registerApp(folder, payload.size());
+    return folder;
 } catch (const fs::filesystem_error &error) {
     fail(L"The folder can't be used: " + error.path1().wstring(), DWORD(error.code().value()));
 }

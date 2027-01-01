@@ -17,7 +17,7 @@ typedef struct { const char *name; int type; } Attribute;
 typedef struct { const char *name; int flags; Attribute attributes[32]; int reserved; void *more[7]; } Schema;
 typedef char *(*Lookup)(const Schema *, void *, void **, ...);
 typedef int (*Store)(const Schema *, const char *, const char *, const char *, void *, void **, ...);
-static const Schema schema = { "hu.artery.Cookies", 0, { { "use", 0 } }, 0, { 0 } };
+static const Schema schema = { "artery.Cookies", 0, { { "use", 0 } }, 0, { 0 } };
 
 static int from_hex(const char *hex, uint8_t *key) {
     if (!hex || strlen(hex) != HEX) return 0;

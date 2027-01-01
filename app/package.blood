@@ -1,4 +1,4 @@
-/// Artery: a very small browser window around the Blood Browser engine.
+/// Artery (powered by Blood Browser): a very small browser window around the Blood Browser engine.
 /// The window uses Blood's `ui` package. The engine runs as a separate program
 /// (`blood-browser serve --cdp`) and is driven over a local WebSocket.
 Package {
@@ -25,5 +25,5 @@ Package {
         Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
         Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
     ]
-    windows: Windows { icon: "icon.ico", product: "Artery", description: "Artery browser" }
+    windows: Windows { icon: "icon.ico", product: "Artery", description: "Artery (powered by Blood Browser)" }
 }

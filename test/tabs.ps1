@@ -14,8 +14,8 @@ try {
   [W]::Click($h, 645 + 22, 22); Wait-Title 'plus opens an empty tab' 'Artery'; Start-Sleep -Milliseconds 400; [W]::Shot($h, "$Shots\tabs-3.png")
   [W]::Type($h, "127.0.0.1:$Port/"); [W]::Key($h, 13); Wait-Title 'typing works at once in a new tab' 'Page one*'; Start-Sleep -Milliseconds 400
   [W]::RightClick($h, 139, 61); Start-Sleep -Milliseconds 400; [W]::Click($h, 200, 101); Start-Sleep -Milliseconds 400
-  if ((Test-Path $settings) -and (Get-Content $settings -Raw) -match [regex]::Escape("$base/")) { 'PASS the menu of the icon saves the homepage' } else { $script:fails++; 'FAIL the homepage was not saved' }
-  [W]::Click($h, 100, 20); Wait-Title 'back to the first tab' 'Links*'; [W]::Click($h, 139, 61); Wait-Title 'icon opens the homepage' 'Page one*'
+  if ((Test-Path $settings) -and (Get-Content $settings -Raw) -match [regex]::Escape("$base/")) { 'PASS the menu of the home icon saves the homepage' } else { $script:fails++; 'FAIL the homepage was not saved' }
+  [W]::Click($h, 100, 20); Wait-Title 'back to the first tab' 'Links*'; [W]::Click($h, 139, 61); Wait-Title 'the home icon opens the homepage' 'Page one*'
   [W]::Shot($h, "$Shots\tabs-4.png")
   1..3 | ForEach-Object { [W]::Click($h, 201, 22); Start-Sleep -Milliseconds 500 }; $app.Refresh()
   if (!$app.HasExited) { 'PASS closing three tabs leaves one' } else { $script:fails++; 'FAIL the window closed too early' }

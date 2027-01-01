@@ -1,6 +1,6 @@
-# Artery
+# Artery (powered by Blood Browser)
 
-A super simple Windows browser window around the [Blood Browser](https://github.com/context-dot-dev/blood-browser) engine. No Chromium.
+A super simple browser window for Windows and Linux around the [Blood Browser](https://github.com/context-dot-dev/blood-browser) engine. No Chromium.
 
 Start `dist\Artery.exe`, or pass an address: `dist\Artery.exe example.com`. To install it, build `dist\ArterySetup.exe` with `python installer\package.py`: one file, installed in about a second for the current user, and removed again from Windows' list of apps.
 
@@ -23,7 +23,7 @@ Video and sound play, also on YouTube. Downloads go into your Downloads folder, 
 
 A private window (Ctrl+Shift+N, or right-click a tab) is purple. It starts signed out and leaves no cookies and tabs behind. What you download and add to the favorites stays.
 
-The red icon opens your homepage. Right-click it to make the page you are on the homepage; the star in the address bar adds it to the favorites. The ribbon button lists the favorites, to open, rename or remove them. All of it is kept in `settings.json` next to the program.
+The Artery icon opens your homepage. Right-click it to make the page you are on the homepage; the star in the address bar adds it to the favorites. The ribbon button lists the favorites, to open, rename or remove them. All of it is kept in `settings.json` next to the program.
 
 Right-click the title bar for the task manager, which shows memory, processor use and load time, and to switch photos, audio and video off or on. The settings have the same, and a field for the homepage. There you can also choose what pages are told this browser is: Blood Browser's own identifier, or that of the Chrome on this PC. Right-click a page, a link or a tab for its own menu.
 

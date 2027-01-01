@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="309 159 324 324" role="img" aria-labelledby="title">
+  <title id="title">Artery — branching artery and flowing turquoise current</title>
+  <defs>
+    <linearGradient id="artery" gradientUnits="userSpaceOnUse" x1="347" y1="431" x2="526" y2="206">
+      <stop offset="0" stop-color="#c90b3c"/>
+      <stop offset=".37" stop-color="#f42b45"/>
+      <stop offset=".73" stop-color="#ff4c54"/>
+      <stop offset="1" stop-color="#ff6862"/>
+    </linearGradient>
+    <linearGradient id="arteryLight" gradientUnits="userSpaceOnUse" x1="358" y1="430" x2="522" y2="221">
+      <stop stop-color="#ff324a" stop-opacity=".12"/>
+      <stop offset=".40" stop-color="#ff7570" stop-opacity=".29"/>
+      <stop offset="1" stop-color="#ffb098" stop-opacity=".28"/>
+    </linearGradient>
+    <linearGradient id="water" gradientUnits="userSpaceOnUse" x1="367" y1="416" x2="591" y2="348">
+      <stop stop-color="#00b6c0"/>
+      <stop offset=".45" stop-color="#29d0c6"/>
+      <stop offset="1" stop-color="#92eee0"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#artery)" d="M358 434
+    C349 422 344 407 345 392
+    C346 368 359 344 381 327
+    C391 319 401 312 411 302
+    C426 287 431 271 433 252
+    C434 232 441 213 461 205
+    C452 214 444 229 450 247
+    C463 233 475 229 490 223
+    C501 219 509 213 515 207
+    C505 230 486 235 472 245
+    C457 255 449 272 443 289
+    C441 294 440 298 439 301
+    C459 294 482 287 500 276
+    C515 267 522 253 534 243
+    C542 236 551 233 560 233
+    C543 240 533 254 524 268
+    C542 265 559 275 575 268
+    C580 266 584 262 588 257
+    C581 275 569 281 552 280
+    C535 279 527 276 515 282
+    C498 291 483 300 469 304
+    C484 305 495 313 509 318
+    C522 323 537 322 549 316
+    C536 329 521 332 505 327
+    C489 323 480 315 464 318
+    C438 320 413 333 393 352
+    C372 372 357 400 358 434 Z"/>
+  <path fill="url(#arteryLight)" d="M358 433
+    C348 413 345 398 351 379
+    C363 346 390 326 416 304
+    C437 287 439 267 441 245
+    C442 227 450 213 461 205
+    C439 218 435 236 433 254
+    C430 275 425 290 409 306
+    C384 327 364 341 352 369
+    C342 392 344 416 358 433 Z"/>
+  <path fill="url(#water)" d="M360 429
+    C373 391 403 371 433 364
+    C464 355 488 370 517 371
+    C555 372 582 350 597 324
+    C586 365 568 393 541 407
+    C517 419 490 415 467 407
+    C439 398 418 395 394 402
+    C378 407 367 417 360 429 Z"/>
+</svg>

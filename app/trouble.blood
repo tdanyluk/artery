@@ -103,7 +103,7 @@ pub fn draw_trouble(t: Trouble, mut v: ui.View<Msg>, h: f32) {
     let faint = v.style(ui.Style { color: .Some(rgb(0x5A6070)) })
     let style = card(mut v)
     v.col("trouble", ui.Box { w: .Fill, h: .Fixed(h), gap: 14.0, align: .Center, justify: .Center, style: page }) { mut v =>
-        v.canvas("icon", ui.Size { w: 56.0, h: 56.0 }) { mut c, _ => draw_badge(mut c, 56.0, C_FIELD) }
+        v.canvas("logo", ui.Size { w: 56.0, h: 56.0 }) { mut c, _ => draw_logo(mut c, 56.0) }
         v.label_styled(short(t.title, 70), big)
         v.label_styled(t.why, dim)
         v.row("again", ui.Box { w: .Hug, h: .Fixed(40.0), align: .Center, justify: .Center, style }) { mut v => v.label(t.button) }

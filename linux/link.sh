@@ -6,6 +6,7 @@ root=$(cd "$(dirname "$0")/.." && pwd); app=~/artery; parts=~/artery-parts/$1; m
 out=$app/engine/blood-browser; libs=
 if [ "$1" = window ]; then
   out=$app/Artery; cp -u $root/.work/linux/wgpu/lib/libwgpu_native.so $app/
+  mkdir -p $app/ffmpeg; cp -u $root/.work/linux/ffmpeg/* $app/ffmpeg/ 2>/dev/null || echo 'no FFmpeg (linux/libraries.sh): no video and sound'
   libs="$app/libwgpu_native.so -lfontconfig -lharfbuzz -lfreetype -ldbus-1 -lxcb -lxkbcommon -lwayland-client"
 fi
 # Over the Windows drive the linker needs minutes to read them, a copy seconds.

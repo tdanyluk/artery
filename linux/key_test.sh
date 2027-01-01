@@ -33,4 +33,16 @@ say "$(LOCKED=1 LD_LIBRARY_PATH=lib ./key)" "$one" "a keyring that stays locked 
 say "$(LD_LIBRARY_PATH=lib ./key)" "$one" "a new keyring takes the key over"
 say "$(cat ring.txt)" "$one" "it is in the keyring then"; say "$(ls $file 2>/dev/null)" "" "and the file is gone"
 say "$(LD_LIBRARY_PATH=lib ./key)" "$one" "and it comes back from there"
+# And with GNOME's real keyring, in a session of its own: the first run stores a key, which secret-tool and the second run find.
+if command -v gnome-keyring-daemon secret-tool > /dev/null; then
+  export HOME=$t/real XDG_RUNTIME_DIR=$t/run; mkdir -m 700 $HOME $XDG_RUNTIME_DIR; file=$HOME/.local/state/artery/key
+  cat > real.sh <<'S'
+echo -n only-a-test | gnome-keyring-daemon --unlock --components=secrets > /dev/null 2>&1
+timeout 20 ./key; echo; timeout 20 secret-tool lookup use cookies; echo; timeout 20 ./key; echo; pkill -P $$ gnome-keyring || true
+S
+  mapfile -t got < <(timeout 70 dbus-run-session -- bash real.sh 2> real.err)
+  say ${#got[0]} 64 "GNOME's keyring: there is a key"; say "${got[1]}" "${got[0]}" "it is in the keyring"
+  say "${got[2]}" "${got[0]}" "the next start gets the same"; say "$(ls $file 2>/dev/null)" "" "and no file holds it"
+  [ $fails = 0 ] || head -5 real.err
+fi
 echo "$fails failed"; exit $fails

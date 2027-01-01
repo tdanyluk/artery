@@ -9,14 +9,17 @@ pub const C_LINE: u32 = 0x2A2E38
 pub const C_FIELD: u32 = 0x14161A
 pub const C_TEXT: u32 = 0xE8EAF0
 pub const C_DIM: u32 = 0x9AA1B0
-pub const C_RED: u32 = 0xDC1F3A
+/// The icon's turquoise: a favorite, switched on, on its way. Everything else is a quiet grey.
+pub const C_TEAL: u32 = 0x29D0C6
+/// A ground that goes with turquoise.
+pub const C_TEAL_DARK: u32 = 0x15302F
 
 pub enum Icon { Back, Forward, Reload, Stop, Plus, Home, Star { full: bool }, Favorites, Settings, Tick, Edit, Trash, Download, Folder }
 
 /// Draw an icon as strokes on a 24 by 24 grid.
 fn draw_icon(mut c: ui.canvas.Ctx, icon: Icon, ink: ui.Color, px: f32) {
     let st = ui.canvas.StrokeStyle { width: 1.5, ink }
-    if icon is .Home { draw_badge(mut c, px, C_BAR); return }
+    if icon is .Home { draw_logo(mut c, px); return }
     if icon is .Star { full } { draw_star(mut c, full, ink); return }
     let k: f32 = px / 24.0
     let lines: Vec<(f32, f32, f32, f32)> = match icon {
@@ -38,16 +41,24 @@ fn draw_icon(mut c: ui.canvas.Ctx, icon: Icon, ink: ui.Color, px: f32) {
     if icon is .Reload { c.arc(ui.canvas.Pt { x: 12.0 * k, y: 12.0 * k }, 7.0 * k, 0.0, 5.47, st) }
 }
 
-fn badge(x: f32, y: f32, px: f32) -> ui.canvas.Pt { ui.canvas.Pt { x: ((x - 512.0) * 0.00114 + 0.5) * px, y: ((y - 502.0) * 0.00114 + 0.5) * px } }
+fn part(a: f32, b: f32, t: f32) -> u32 { (a + (b - a) * t).to_u32() }
 
-/// The program's own icon on a ground of the colour `ground`: see icon/make.py for the shape.
-pub fn draw_badge(mut c: ui.canvas.Ctx, px: f32, ground: u32) {
-    let red = rgb(C_RED)
-    let tris: Vec<(f32, f32, f32, f32, f32, f32)> = [(216.0, 216.0, 808.0, 216.0, 808.0, 808.0), (216.0, 216.0, 808.0, 808.0, 216.0, 808.0)]
-    for (x0, y0, x1, y1, x2, y2) in tris { c.tri_solid(badge(x0, y0, px), badge(x1, y1, px), badge(x2, y2, px), red, 0u32) }
-    let st = ui.canvas.StrokeStyle { width: 0.055 * px, ink: rgb(ground) }
-    let door: Vec<(f32, f32, f32, f32)> = []
-    for (x0, y0, x1, y1) in door { c.line(badge(x0, y0, px), badge(x1, y1, px), st) }
+/// A colour between two along a line, as in the icon's gradients. `x` and `y` in 1000ths.
+fn along(x: f32, y: f32, x0: f32, y0: f32, dx: f32, dy: f32, from: (f32, f32, f32), to: (f32, f32, f32)) -> ui.Color {
+    let t = std.f32.max(0.0, std.f32.min(1.0, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy)))
+    rgb((part(from.0, to.0, t) << 16u32) | (part(from.1, to.1, t) << 8u32) | part(from.2, to.2, t))
+}
+
+fn artery_ink(x: f32, y: f32) -> ui.Color { along(x, y, 117.0, 840.0, 553.0, -694.0, (212.0, 16.0, 61.0), (255.0, 104.0, 98.0)) }
+fn water_ink(x: f32, y: f32) -> ui.Color { along(x, y, 179.0, 793.0, 691.0, -210.0, (0.0, 182.0, 192.0), (146.0, 238.0, 224.0)) }
+
+/// A point of logo.blood in a square of `px`, without most of the icon's empty edge.
+fn logo_at(x: f32, y: f32, px: f32) -> ui.canvas.Pt { ui.canvas.Pt { x: ((x - 500.0) * 1.2 + 500.0) * px / 1000.0, y: ((y - 500.0) * 1.2 + 500.0) * px / 1000.0 } }
+
+/// The program's own icon: logo.blood has its shape.
+pub fn draw_logo(mut c: ui.canvas.Ctx, px: f32) {
+    for (x0, y0, x1, y1, x2, y2, shared) in artery_tris() { c.tri(logo_at(x0, y0, px), logo_at(x1, y1, px), logo_at(x2, y2, px), artery_ink(x0, y0), artery_ink(x1, y1), artery_ink(x2, y2), shared) }
+    for (x0, y0, x1, y1, x2, y2, shared) in water_tris() { c.tri(logo_at(x0, y0, px), logo_at(x1, y1, px), logo_at(x2, y2, px), water_ink(x0, y0), water_ink(x1, y1), water_ink(x2, y2), shared) }
 }
 
 fn star(i: u64) -> ui.canvas.Pt {
@@ -57,10 +68,10 @@ fn star(i: u64) -> ui.canvas.Pt {
 }
 
 fn draw_star(mut c: ui.canvas.Ctx, full: bool, ink: ui.Color) {
-    let st = ui.canvas.StrokeStyle { width: 1.5, ink: if full { rgb(C_RED) } else { ink } }
+    let st = ui.canvas.StrokeStyle { width: 1.5, ink: if full { rgb(C_TEAL) } else { ink } }
     let mid = ui.canvas.Pt { x: 10.0, y: 10.6 }
     for i in 0..10 {
-        if full { c.tri_solid(mid, star(i), star((i + 1) % 10), rgb(C_RED), 0u32) }
+        if full { c.tri_solid(mid, star(i), star((i + 1) % 10), rgb(C_TEAL), 0u32) }
         c.line(star(i), star((i + 1) % 10), st)
     }
 }
@@ -123,8 +134,8 @@ pub fn icon_button(mut v: ui.View<Msg>, key: str, name: str, icon: Icon, on: boo
 pub fn field_style(mut v: ui.View<Msg>, active: bool, right: f32 = 12.0) -> ui.StyleId {
     v.style(ui.Style {
         bg: .Some(rgb(C_FIELD)), color: .Some(rgb(C_TEXT)), radius: 9.0, border_w: 1.0
-        border: .Some(if active { rgb(C_RED) } else { rgb(0x333947) })
-        hover_border: .Some(if active { rgb(C_RED) } else { rgb(0x4A5060) })
+        border: .Some(if active { rgb(0x4A5060) } else { rgb(0x333947) })
+        hover_border: .Some(rgb(0x4A5060))
         pad: ui.Insets { left: 12.0, top: 4.0, right, bottom: 4.0 }
     })
 }

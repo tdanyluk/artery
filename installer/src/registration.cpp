@@ -23,7 +23,7 @@ std::filesystem::path knownFolder(REFKNOWNFOLDERID id)
     return folder;
 }
 
-std::filesystem::path shortcut(REFKNOWNFOLDERID folder) { return knownFolder(folder) / (std::wstring(kName) + L".lnk"); }
+std::filesystem::path shortcut(const wchar_t *name) { return knownFolder(FOLDERID_Programs) / (std::wstring(name) + L".lnk"); }
 
 void createShortcut(const std::filesystem::path &program)
 {
@@ -37,7 +37,7 @@ void createShortcut(const std::filesystem::path &program)
     if (SUCCEEDED(result))
         result = link.As(&file);
     if (SUCCEEDED(result))
-        result = file->Save(shortcut(FOLDERID_Programs).c_str(), TRUE);
+        result = file->Save(shortcut(kName).c_str(), TRUE);
     if (FAILED(result))
         fail(L"The start menu entry can't be created.", DWORD(result));
 }
@@ -73,7 +73,7 @@ void registerApp(const std::filesystem::path &folder, uint64_t size)
 
 void unregisterApp()
 {
-    DeleteFileW(shortcut(FOLDERID_Programs).c_str());
+    DeleteFileW(shortcut(kName).c_str());
     RegDeleteTreeW(HKEY_CURRENT_USER, kUninstallKey);
 }
 

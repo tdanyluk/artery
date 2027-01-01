@@ -1,4 +1,4 @@
-/// What an empty tab shows: the icon, the homepage and the favorites.
+/// What an empty tab shows: the home icon, the homepage and the favorites.
 namespace artery
 
 const TILE_W: f32 = 128.0
@@ -41,7 +41,7 @@ pub fn draw_start(a: App, mut v: ui.View<Msg>, h: f32) {
 fn draw_name(mut v: ui.View<Msg>) {
     let big = v.style(ui.Style { color: .Some(rgb(C_TEXT)), font: ui.Font.sized(24.0, 0u8) })
     v.col("name", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-        v.canvas("icon", ui.Size { w: 72.0, h: 72.0 }) { mut c, _ => draw_badge(mut c, 72.0, C_FIELD) }
+        v.canvas("logo", ui.Size { w: 72.0, h: 72.0 }) { mut c, _ => draw_logo(mut c, 72.0) }
         v.label_styled("Artery", big)
     }
 }
@@ -55,10 +55,10 @@ fn card(mut v: ui.View<Msg>) -> ui.StyleId {
 
 fn draw_home(s: Settings, mut v: ui.View<Msg>) {
     let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
-    if s.home.is_empty() { v.label_styled("Open a page and right-click the icon above to make it your homepage.", dim); return }
+    if s.home.is_empty() { v.label_styled("Open a page and right-click the Artery icon in the toolbar to make it your homepage.", dim); return }
     let style = card(mut v)
     v.row("home", ui.Box { w: .Hug, h: .Fixed(44.0), gap: 10.0, align: .Center, style }) { mut v =>
-        v.canvas("icon", ui.Size { w: 20.0, h: 20.0 }) { mut c, _ => draw_badge(mut c, 20.0, C_BAR) }
+        v.canvas("logo", ui.Size { w: 20.0, h: 20.0 }) { mut c, _ => draw_logo(mut c, 20.0) }
         v.label(short(home_name(s), 40))
         v.label_styled("Homepage", dim)
     }
@@ -83,8 +83,8 @@ fn draw_tiles(s: Settings, mut v: ui.View<Msg>, room: f32) {
 
 fn draw_tile(m: Mark, mut v: ui.View<Msg>, i: u64) {
     let style = card(mut v)
-    let round = v.style(ui.Style { bg: .Some(rgb(0x3A1720)), radius: 20.0 })
-    let letter = v.style(ui.Style { color: .Some(rgb(0xFF8A9A)), font: ui.Font.sized(17.0, 0u8) })
+    let round = v.style(ui.Style { bg: .Some(rgb(0x2B303B)), radius: 20.0 })
+    let letter = v.style(ui.Style { color: .Some(rgb(0xC3C8D4)), font: ui.Font.sized(17.0, 0u8) })
     let name = if m.title.starts_with("http") { site_name(m.url) } else { m.title.clone() }
     v.col("tile$i", ui.Box { w: .Fixed(TILE_W), h: .Fixed(TILE_H), gap: 10.0, align: .Center, justify: .Center, style }) { mut v =>
         v.row("round", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0), align: .Center, justify: .Center, style: round }) { mut v => v.label_styled(initial(name), letter) }

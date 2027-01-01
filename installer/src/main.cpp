@@ -65,9 +65,9 @@ void runIn(Window &window, bool &good, const std::function<void(const Report &)>
 
 int setup(const Options &options)
 {
-    const std::filesystem::path folder = options.folder.empty() ? installedFolder() : options.folder;
-    const auto job = [folder](const Report &report) {
-        install(folder, report);
+    std::filesystem::path folder = options.folder.empty() ? installedFolder() : options.folder;
+    const auto job = [&folder](const Report &report) {
+        folder = install(folder, report);
         report.step(L"Opening Artery…");
         openApp(folder);
     };

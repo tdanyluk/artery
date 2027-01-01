@@ -138,7 +138,7 @@ test "copy and paste go to whatever has the cursor" {
     assert a.find.text.value == "barn" && a.outbox.len() == 2
 }
 
-test "a right-click on the icon opens its menu" {
+test "a right-click on the home icon opens its menu" {
     let a = ready()
     a.p.url = "https://a.test/x"
     let _ = on(mut a, .HomeMenu, ui.Cmds.new<Msg>())

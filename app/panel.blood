@@ -21,7 +21,7 @@ pub fn draw_settings(a: App, mut v: ui.View<Msg>, h: f32) {
         draw_identity(a, mut v)
         draw_signing_in(a, mut v)
         setting(mut v, "inside", "Look inside") { mut v => plain_button(mut v, "tasks", "Task manager", .Tasks) }
-        setting(mut v, "version", "Version 0.1.0") { mut _v => }
+        setting(mut v, "version", "About") { mut v => v.label("Artery (powered by Blood Browser), version 0.1.0") }
     }
 }
 
@@ -83,7 +83,7 @@ fn plain_button(mut v: ui.View<Msg>, key: str, name: str, move msg: Msg) {
 
 fn choice(mut v: ui.View<Msg>, key: str, name: str, on: bool, move msg: Msg) {
     let style = v.style(ui.Style {
-        radius: 8.0, border_w: 1.0, border: .Some(rgb(if on { C_RED } else { 0x333947 })), bg: .Some(rgb(if on { 0x2A1A20 } else { C_BAR }))
+        radius: 8.0, border_w: 1.0, border: .Some(rgb(if on { C_TEAL } else { 0x333947 })), bg: .Some(rgb(if on { C_TEAL_DARK } else { C_BAR }))
         hover_bg: .Some(rgb(0x2B303B)), pad: ui.Insets.xy(16.0, 6.0)
     })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(36.0), align: .Center, style }) { mut v => v.label(name) }
@@ -91,10 +91,10 @@ fn choice(mut v: ui.View<Msg>, key: str, name: str, on: bool, move msg: Msg) {
 }
 
 fn checkbox(mut v: ui.View<Msg>, name: str, on: bool, move msg: Msg) {
-    let square = v.style(ui.Style { radius: 5.0, border_w: 1.0, border: .Some(rgb(if on { C_RED } else { 0x4A5060 })), bg: .Some(rgb(if on { C_RED } else { C_FIELD })) })
+    let square = v.style(ui.Style { radius: 5.0, border_w: 1.0, border: .Some(rgb(if on { C_TEAL } else { 0x4A5060 })), bg: .Some(rgb(if on { C_TEAL } else { C_FIELD })) })
     v.row("check", ui.Box { w: .Hug, h: .Fill, gap: 8.0, align: .Center }) { mut v =>
         v.row("square", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center, style: square }) { mut v =>
-            if on { v.canvas("tick", ui.Size { w: 16.0, h: 16.0 }) { mut c, _ => draw_icon(mut c, .Tick, rgb(0xFFFFFF), 16.0) } }
+            if on { v.canvas("tick", ui.Size { w: 16.0, h: 16.0 }) { mut c, _ => draw_icon(mut c, .Tick, rgb(C_TITLE), 16.0) } }
         }
         v.label(name)
     }

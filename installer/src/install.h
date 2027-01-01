@@ -10,8 +10,8 @@ struct Report {
 };
 
 // Unpacks next to the installed version while that still runs, then changes them in a moment. If anything goes
-// wrong, the installed version stays. Throws Failure.
-void install(const std::filesystem::path &folder, const Report &report);
+// wrong, the installed version stays. Throws Failure. Returns the folder, which gets the new name if it has the old one.
+std::filesystem::path install(const std::filesystem::path &wanted, const Report &report);
 
 void openApp(const std::filesystem::path &folder); // returns once its window can be used
 void removeOldVersion(const std::filesystem::path &folder);
