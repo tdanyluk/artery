@@ -37,7 +37,7 @@ VIDEO = """<!doctype html><title>Video</title><style>body{margin:0;height:9000px
 <script>const k=document.createElement('canvas');k.width=k.height=8;const x=k.getContext('2d');x.fillStyle='rgb(200,0,200)';x.fillRect(0,0,8,8);c.poster=k.toDataURL();a.onplaying=()=>document.title='Playing'</script>""".replace("TEXT", "Words below. " * 300)
 OTHER = "<!doctype html><body style='margin:0'><video width=320 height=180 src=/free.mp4 muted loop autoplay></video>"
 # A large video in a page that slides, to measure how long the window takes.
-LARGE = """<!doctype html><title>Large</title><style>body{margin:0;background:#fff;font:20px sans-serif}video{display:block;width:100%}</style>
+LARGE = """<!doctype html><title>Large</title><style>body{margin:0;background:#fff;font:20px sans-serif}video{display:block;width:100vw;height:56.25vw}</style>
 <video src="/clip.mp4" muted loop autoplay onplaying="document.title='Playing'"></video><p>TEXT</p>""".replace("TEXT", "Words below. " * 9000)
 FRAME = "<!doctype html><title>Frame</title><body style='margin:0'><iframe src=/player style='position:absolute;left:100px;top:60px;width:480px;height:270px;border:0'></iframe>"
 
