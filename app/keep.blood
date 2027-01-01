@@ -9,7 +9,7 @@ const TRY_AGAIN_MS: i64 = 100
 
 /// Settings live next to the program, so the folder can be moved: `ARTERY_SETTINGS`, or `settings.json`.
 fn settings_path() -> str needs { std.sys.Env, std.sys.Process } {
-    if std.sys.Env.var("ARTERY_SETTINGS") is .Some(p) { return p }
+    if std.sys.Env.var("ARTERY_SETTINGS") is .Some(p) { if !p.is_empty() { return p } }
     let me = std.sys.Process.self_path() catch { _ => return "settings.json" }
     let flavor = std.path.host_flavor()
     std.path.join_in(flavor, std.path.parent_in(flavor, me) ?? ".", "settings.json")
