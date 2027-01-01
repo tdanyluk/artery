@@ -126,6 +126,7 @@ priv fn announce(mut f: Front, t: u64) needs { std.sys.Host, std.sys.ProcSys, Sy
 priv fn close_target(mut f: Front, t: u32) needs { std.sys.Host, std.sys.ProcSys, Sys } {
     if !f.targets[t].live { return }
     if inspector_of(f,t) is .Some(i) { close_target(mut f,i) }
+    drop_downloads_of(mut f,t.to_u64())
     driver_closed(mut f,t)
     f.targets[t].live = false
     closed_tab(mut f,t)
@@ -157,6 +158,7 @@ priv fn close_target(mut f: Front, t: u32) needs { std.sys.Host, std.sys.ProcSys
 priv fn page_crashed(mut f: Front, t: u64) needs { std.sys.Host, std.sys.ProcSys, Sys } {
     let id = f.targets[t].id.clone()
     let n = f.sessions.len()
+    drop_downloads_of(mut f, t)
     for s in 1..n {
         if !f.sessions[s].live { continue }
         if f.sessions[s].target == t.to_u32() && f.sessions[s].kind is .Page { tell(mut f, s.to_u32(), "Inspector.targetCrashed", "{}") }
@@ -243,7 +245,7 @@ priv fn page_control(mut f: Front, t: u64, body: [u8]) needs { std.sys.Host, std
         "worker" => worker_came(mut f, t.to_u32(), v)
         "worker_info" => if find_worker(f, j_str(v, "id")) is .Some(w) { worker_moved(mut f, w, j_str(v, "url")) }
         "worker_gone" => if find_worker(f, j_str(v, "id")) is .Some(w) { worker_went(mut f, w) }
-        "download" | "downloaded" | "progress" => front_download(mut f, ctx, v)
+        "download" | "downloaded" => front_download(mut f, t, ctx, v)
         "close" => close_target(mut f, t.to_u32())
         _ => {}
     }
@@ -496,7 +498,7 @@ priv fn front_command(mut f: Front, s: u32, method: str, params: std.json.Value)
             let owner: Option<u64> = if f.cfg.private_clients || j_bool(params, "disposeOnDetach", false) { .Some(f.sessions[s].peer) } else { .None }
             let home = find_context(f, f.peers[f.sessions[s].peer].home)
             let browser_insecure = if home is .Some(i) { f.contexts[i].browser_insecure } else { false }
-            f.contexts.push(Context { id: id.clone(), owner, browser_insecure, proxy: j_str(params, "proxyServer"), no_proxy: j_str(params, "proxyBypassList"), storage: Map.new(), names: Map.new() })
+            f.contexts.push(Context { id: id.clone(), owner, browser_insecure, proxy: j_str(params, "proxyServer"), no_proxy: j_str(params, "proxyBypassList"), storage: Map.new() })
             if shared_driver(f) is .Some(d) { f.drivers[d].contexts.push(id.clone()) }
             "{\"browserContextId\":\"$id\"}"
         }

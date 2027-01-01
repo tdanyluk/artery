@@ -67,6 +67,7 @@ priv fn agent_start(args:Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Host, 
     defer { std.sys.Signals.close(move signals) ?? () }
     let f = Front { cfg:move cfg,poller:std.sys.Poll.open()?,port:0,browser_id:uuid(),by_sid:Map.new(),env:tool_worker_env(),scratch:std.bytes.Bytes.zeroed(262144) }
     defer {
+        drop_all_downloads(mut f)
         for t in 0..f.targets.len() { stop_page(mut f,t) }
         f.dead.clear()
         std.sys.Poll.close(mut f.poller) ?? ()

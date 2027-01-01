@@ -1,0 +1,85 @@
+/// The sender's side of answers that are files: net/files.blood says what they are for. A server sends as fast as
+/// it can. We take in `FILE_AHEAD` more than is on the disk, and then stop reading: an HTTP/1.1 connection isn't
+/// watched any more, so the system's own window closes, and an HTTP/2 stream gets no more room.
+namespace net
+
+priv const FILE_AHEAD: u64 = 8_388_608
+
+/// The head of an answer has come: is it a file?
+pub fn Io.file_head(mut io: Io, ji: u64, status: u16, headers: Vec<Header>) {
+    let req = io.jobs[ji].req.dest
+    let page = req == .Document || req == .Frame
+    io.jobs[ji].file = io.jobs[ji].req.file && io.jobs[ji].req.stream && status / 100 != 3 && (!page || goes_to_file(status, headers))
+}
+
+/// The most that the body of a job may hold.
+pub fn Io.most(io: Io, ji: u64) -> u64 { if io.jobs[ji].file { std.u64.MAX } else { io.config.max_body } }
+
+/// The same for a packed body. Only gzip is unpacked as it comes; the others lie in memory until the end.
+pub fn Io.most_unpacked(io: Io, ji: u64, headers: Vec<Header>) -> u64 {
+    let coding = lower(header_all(headers, "content-encoding").trim())
+    if coding == "gzip" || coding == "x-gzip" { io.most(ji) } else { io.config.max_body }
+}
+
+priv fn Io.file_far_ahead(io: Io, j: u32) -> bool {
+    let ji = j.to_u64()
+    io.jobs[ji].file && io.jobs[ji].phase == .Body && io.jobs[ji].total.saturating_sub(io.jobs[ji].took) > FILE_AHEAD
+}
+
+/// Connection `ci` was read. Stop there if the files it brings are far ahead of the disk. A server isn't silent
+/// while we don't listen, so its time doesn't run out.
+pub fn Io.file_hold(mut io: Io, ci: u32) needs { std.sys.Poll } {
+    let c = ci.to_u64()
+    if !io.conns[c].live || io.conns[c].fd.is_empty_linear() { return }
+    if io.conns[c].h2.is_empty() {
+        let j = io.conns[c].job
+        if j == NONE || io.conns[c].writing || !io.file_far_ahead(j) { return }
+        if (try std.sys.Poll.deregister_fd(mut io.poller, io.conns[c].fd[0].borrow())).is_err() { return }
+        io.jobs[j.to_u64()].held = true
+        io.jobs[j.to_u64()].idle_ns = std.u64.MAX
+        return
+    }
+    for i in 0..io.conns[c].streams.len() {
+        let (id, j) = io.conns[c].streams[i]
+        if !io.file_far_ahead(j) { continue }
+        io.conns[c].h2[0].hold(id)
+        io.jobs[j.to_u64()].held = true
+        io.jobs[j.to_u64()].idle_ns = std.u64.MAX
+    }
+}
+
+/// `bytes` more of a file are on the disk.
+pub fn Io.file_took(mut io: Io, id: ReqId, bytes: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Random, awstls.Native } {
+    let j = io.ids.get_cloned(id.raw) ?? return
+    let ji = j.to_u64()
+    io.jobs[ji].took = io.jobs[ji].took.saturating_add(bytes)
+    if !io.jobs[ji].held || io.jobs[ji].total.saturating_sub(io.jobs[ji].took) > FILE_AHEAD / 2 { return }
+    io.jobs[ji].held = false
+    io.job_alive(ji)
+    let ci = io.jobs[ji].conn
+    if ci == NONE || !io.conns[ci.to_u64()].live || io.conns[ci.to_u64()].fd.is_empty_linear() { return }
+    let c = ci.to_u64()
+    if io.conns[c].h2.is_empty() {
+        let token = conn_token(ci, io.conns[c].gen, MAIN_ATTEMPT)
+        let r = try std.sys.Poll.register_fd(mut io.poller, io.conns[c].fd[0].borrow(), token, std.sys.Interest.of(.Readable))
+        if r is .Err(e) { io.conn_fail(ci, .Connect, "$e") }
+        return
+    }
+    let out = std.bytes.Bytes.new()
+    io.conns[c].h2[0].go_on(io.jobs[ji].stream, mut out)
+    io.conn_put(c, out)
+    let _ = io.conn_flush(ci)
+}
+
+/// Give the server no more room on a stream. What it may send already still comes.
+pub fn H2.hold(mut h: H2, id: u32) {
+    if h.streams.find_index({ s => s.id == id }) is .Some(i) { h.streams[i].held = true }
+}
+
+pub fn H2.go_on(mut h: H2, id: u32, mut out: std.bytes.Bytes) {
+    let i = h.streams.find_index({ s => s.id == id }) ?? return
+    h.streams[i].held = false
+    if h.streams[i].credit >= h.stream_window / 2 { return }
+    h2_number(mut out, 8, id, h.stream_window - h.streams[i].credit)
+    h.streams[i].credit = h.stream_window
+}

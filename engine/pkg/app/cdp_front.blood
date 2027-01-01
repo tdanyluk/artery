@@ -47,9 +47,8 @@ priv struct Context {
     proxy: str = ""
     no_proxy: str = ""
     downloads: str = "{}"
-    /// Sessions that hear of downloads, and names of those that aren't finished, by guid.
+    /// Sessions that hear of downloads.
     watchers: Vec<u32> = []
-    names: Map<str, str> = Map.new()
     grants: str = "[]"
     databases: Vec<web.DatabaseImage> = []
     /// Ours: counts changes of `storage`.
@@ -221,6 +220,8 @@ priv struct Front {
     free_sessions: Vec<u32> = []
     free_targets: Vec<u32> = []
     dead: Vec<i32> = []
+    /// Downloads that aren't finished.
+    files: Vec<DownloadFile> = []
     env: Vec<str>
     serial: u64 = 0
     scratch: std.bytes.Bytes
@@ -412,7 +413,7 @@ priv fn seen_as(f: Front, host: str) -> str {
 /// A context of its own for client `i`, with the blank page a browser starts with.
 priv fn move_in(mut f: Front, i: u64) needs { std.sys.Host, std.os.Libc, std.sys.ProcSys, Sys } {
     let id = hex_id()
-    f.contexts.push(Context { id: id.clone(), owner: .Some(i), storage: Map.new(), names: Map.new() })
+    f.contexts.push(Context { id: id.clone(), owner: .Some(i), storage: Map.new() })
     f.peers[i].home = id.clone()
     if f.cfg.first_page { let _ = open_target(mut f, id, "about:blank", "") }
 }
@@ -739,6 +740,12 @@ priv fn page_event(mut f: Front, t: u64, ev: std.sys.PollEvent) needs { std.sys.
             else if f.targets[t].live { page_control(mut f, t, body) }
             continue
         }
+        if kind == FRAME_PIECE {
+            let body = std.slice.to_vec(f.targets[t].rx.view_range(from, end))
+            let w = f.targets.find_index({ x => x.live && (x.host ?? std.u64.MAX) == t && x.win == session }) ?? t
+            download_piece(mut f, w, body)
+            continue
+        }
         let s = session.to_u64()
         if s < f.sessions.len() && f.sessions[s].live && host_of(f, f.sessions[s].target.to_u64()) == t {
             let peer = f.sessions[s].peer
@@ -995,6 +1002,7 @@ priv fn serve_profile(move cfg: CdpConfig, profile:str) -> u8 needs { std.sys.Ho
         scratch: std.bytes.Bytes.zeroed(262_144)
     }
     defer {
+        drop_all_downloads(mut f)
         for t in 0..f.targets.len() { stop_page(mut f, t) }
         while !f.spares.is_empty() { discard_spare(mut f,0) }
         stop_launcher(mut f)
@@ -1003,7 +1011,7 @@ priv fn serve_profile(move cfg: CdpConfig, profile:str) -> u8 needs { std.sys.Ho
     }
     // Session 0 is nobody, so 0 can mean "none".
     f.sessions.push(Sess { live: false, sid: "", kind: .Browser, peer: std.u64.MAX })
-    f.contexts.push(Context { id: hex_id(), storage: Map.new(), names: Map.new() })
+    f.contexts.push(Context { id: hex_id(), storage: Map.new() })
     profile_load(mut f.contexts[0],profile)
     if listens {
         let listen_fd = listeners[0].borrow().raw_fd()

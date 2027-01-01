@@ -128,8 +128,8 @@ pub fn request_headers(i: HeaderInput) -> Vec<net.Header> {
         if !r.is_empty() { mine.push(net.Header { name: "referer", value: move r }) }
     }
     // Brotli and Zstandard only over TLS, where no old middlebox can mangle them, and not for a
-    // stream a script reads: they are decoded at the end.
-    let live = i.req.stream && (i.req.dest == .Fetch || i.req.dest == .Xhr)
+    // stream a script reads or a file: they are decoded at the end.
+    let live = i.req.stream && (i.req.dest == .Fetch || i.req.dest == .Xhr || i.req.file && i.req.dest == .Other)
     let ranged = i.req.headers.any({ h => std.text.eq_ignore_ascii_case(h.name,"range") })
     mine.push(net.Header { name: "accept-encoding", value: if ranged { "identity" } else if secure && !live { "gzip, deflate, br, zstd" } else if live { "gzip" } else { "gzip, deflate" } })
     if !i.config.accept_language.is_empty() { mine.push(net.Header { name: "accept-language", value: net.own(i.config.accept_language) }) }

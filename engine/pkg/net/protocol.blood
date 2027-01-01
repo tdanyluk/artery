@@ -115,6 +115,8 @@ pub struct Request {
     /// Send `Event.Data` as bytes arrive rather than one block with `Event.Done`. Brotli and
     /// Zstandard bodies are decoded when complete, so `Fetch` and `Xhr` streams ask for gzip only.
     pub stream: bool = false
+    /// Ours: an answer that is a file goes to the disk as it comes. See `files.blood`.
+    pub file: bool = false
 }
 
 @derive(Copy, Eq, Show)
@@ -196,6 +198,8 @@ pub enum Cmd {
     Start { id: ReqId, req: Request }
     Upload { id: ReqId, bytes: Vec<u8>, last: bool }
     Cancel(ReqId)
+    /// Ours: so many more bytes of a file have been put away. See `files.blood`.
+    Took { id: ReqId, bytes: u64 }
     PreflightAnswer { parent: ReqId, status: u16, headers: Vec<Header> }
     /// `document.cookie`: answered with `Event.Cookies`. `set` is "" to only read.
     Cookie { id: ReqId, url: str, set: str, top: str, above: Vec<str> = [] }

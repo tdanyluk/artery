@@ -1,0 +1,37 @@
+namespace net
+
+priv fn file_fields(kind: str, attached: str) -> Vec<Header> {
+    let out: Vec<Header> = []
+    if kind != "" { out.push(Header { name: "content-type", value: kind.clone() }) }
+    if attached != "" { out.push(Header { name: "content-disposition", value: attached.clone() }) }
+    out
+}
+
+test "what an answer to a navigation is: a page or a file" {
+    for t in ["text/html; charset=utf-8", "image/png", "IMAGE/SVG+XML", "application/xml", "text/csv", "application/json", "a/b+json", ""] {
+        assert !goes_to_file(200, file_fields(t, ""))
+    }
+    for t in ["application/zip", "application/octet-stream", "video/mp4", "application/pdf; x=1", "audio/mpeg"] { assert goes_to_file(200, file_fields(t, "")) }
+    assert goes_to_file(200, file_fields("text/html", "Attachment; filename=\"a.html\""))
+    assert !goes_to_file(200, file_fields("text/html", "inline; filename=attachment"))
+    assert !goes_to_file(204, file_fields("application/zip", "attachment"))
+}
+
+test "bytes of a file are kept for whoever writes it, and those of a page are not" {
+    let h = Handle.offline()?
+    h.tap.mode = .Hold
+    let tx = h.rx.sink()
+    for kind in ["application/zip", "text/html"] {
+        let id = h.start(Request { url: "http://x/", dest: .Document, stream: true, file: true })
+        h.tap.notes = []
+        let head = Head { status: 200, status_text: "OK", url: "http://x/", redirected: false, headers: file_fields(kind, ""), protocol: "http/1.1" }
+        h.tap.held = []
+        let _ = tx.send(.Head { id, head: move head })
+        assert h.next(0) is .Some(.Head { .. })
+        let _ = tx.send(.Data { id, bytes: [1, 2] })
+        assert h.next(0) is .Some(.Data { .. })
+        assert h.tap.notes[1] is .Data { bytes, .. } && bytes.len() == (if kind == "text/html" { 0 } else { 2 })
+    }
+    tx.release()
+    h.close()
+}

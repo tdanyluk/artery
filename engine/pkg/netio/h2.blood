@@ -53,6 +53,8 @@ priv struct H2Stream {
     closing: bool
     sent_end: bool = false
     answered: bool = false
+    /// Ours: the server gets no more room for now. See file_flow.blood.
+    held: bool = false
 }
 
 /// A header block that isn't complete yet.
@@ -341,7 +343,7 @@ priv fn H2.data(mut h: H2, id: u32, flags: u8, p: [u8], mut out: std.bytes.Bytes
     if size > h.streams[i].credit { return h.broken(id, H2_FLOW, "the server sent more than the stream's window", mut out)? }
     h.streams[i].credit -= size
     let end = flags & 1 != 0
-    if end { h.complete(i, mut out) } else if h.streams[i].credit < h.stream_window / 2 {
+    if end { h.complete(i, mut out) } else if h.streams[i].credit < h.stream_window / 2 && !h.streams[i].held {
         h2_number(mut out, 8, id, h.stream_window - h.streams[i].credit)
         h.streams[i].credit = h.stream_window
     }

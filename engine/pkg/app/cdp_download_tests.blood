@@ -20,3 +20,11 @@ test "download save never overwrites a file of the same name" {
         assert std.sys.Fs.read_text(second)? == "next"
     }
 }
+
+test "what goes to a file is what no document loader shows" {
+    for t in ["text/html", "image/svg+xml", "text/xml", "application/xml", "application/xhtml+xml", "image/png", "text/plain", "text/csv", "application/json", "application/ld+json",
+        "application/javascript", "application/x-javascript", "application/ecmascript", "application/x-sh", "application/manifest+json", "application/yaml", "application/toml",
+        "application/pdf", "application/zip", "video/mp4", "audio/mpeg", "font/woff2", "application/octet-stream", "x/y"] {
+        assert net.goes_to_file(200, [net.Header { name: "content-type", value: base.own(t) }]) == web.shape_of(t).is_none()
+    }
+}

@@ -1,0 +1,28 @@
+/// Answers that are files, for a request with `Request.file`. They are written to the disk as they come, so they
+/// have no limit but the disk, and never lie in memory whole: the sender stops reading a file that is far ahead of
+/// what was put away, and goes on when `Cmd.Took` says that it was. `Event.Data` and `Event.Done` tell of a file as
+/// of any stream, but one that was cut short ends with `Event.Failed`.
+namespace net
+
+priv fn named(headers: Vec<Header>, name: str) -> view str {
+    for i in 0..headers.len() { if headers[i].name == name { return headers[i].value } }
+    ""
+}
+
+priv fn first_part(value: str) -> str { lower(value[..value.find(";") ?? value.len()].trim()) }
+
+/// Whether a page shows documents of this type: HTML, XML, pictures and text.
+priv fn shown_type(t: str) -> bool {
+    t.starts_with("text/") || t.starts_with("image/") || t.ends_with("+xml") || t.ends_with("+json")
+        || t is "application/xml" | "application/json" | "application/javascript" | "application/x-javascript" | "application/ecmascript"
+        || t is "application/x-sh" | "application/manifest+json" | "application/yaml" | "application/toml"
+}
+
+/// Whether the answer to a navigation is a file instead of a page, as in Chrome: the server says so, or it has a type
+/// that no page shows.
+pub fn goes_to_file(status: u16, headers: Vec<Header>) -> bool {
+    if status == 204 || status == 205 { return false }
+    if first_part(named(headers, "content-disposition")) == "attachment" { return true }
+    let t = first_part(named(headers, "content-type"))
+    !t.is_empty() && !shown_type(t)
+}
