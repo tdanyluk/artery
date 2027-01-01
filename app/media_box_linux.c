@@ -93,13 +93,6 @@ void *block_open(uint64_t handle, size_t size) {
     return at == MAP_FAILED ? NULL : at;
 }
 
-// Here the box can connect by itself: its rules know ports, but no addresses.
-size_t box_connect(unsigned process, const char *host, unsigned port, void **data) {
-    (void)process; (void)host; (void)port;
-    *data = NULL;
-    return 0;
-}
-
 typedef union { struct cmsghdr head; char room[CMSG_SPACE(sizeof(int))]; } Extra;
 
 int wire_write(Wire *w, const void *from, size_t n, uint64_t handle) {
@@ -161,5 +154,6 @@ int box_enter(const char *argument, Wire *w) {
 
 int box_shut(void *formats) {
     (void)formats;
+    home_watch();
     return guard_shut();
 }

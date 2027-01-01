@@ -17,7 +17,7 @@ void box_free(Box *b, Wire *w);                         // When nobody reads fro
 void *block_make(Box *b, size_t size, uint64_t *handle);    // Zeros, to read. `handle` is for the media process to write
 unsigned box_number(const Box *b);                     // Of its process
 // A connection to a host in the home network or on this PC, which the box itself doesn't allow. Waits for it. What `data`
-// (to be freed) has is for the media process.
+// (to be freed) has is for the media process. On Linux that connects itself, and this is only the yes.
 size_t box_connect(unsigned process, const char *host, unsigned port, void **data);
 
 // In the media process

@@ -38,8 +38,9 @@ try {
   $ids = @(Get-Family).Id; $mine = Find-Media; [W]::PostMessageW($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null; $closed = $app.WaitForExit(5000); Start-Sleep -Milliseconds 200
   $left = @(Find-Left $ids | Where-Object { $_ }); Test-That 'nothing stays when the window closes' ($closed -and $mine.Count -eq 1 -and !$left.Count) "left: $left"
   Start-App "http://127.0.0.1:$Port/"; Wait-Title 'one more' 'Media*' 20; [W]::Click($h, 720, 86 + 245); Wait-Log 'a sound plays' '(?m)^sound resolved' 2
-  $mine = Find-Media; Stop-Process -Id $app.Id -Force; Start-Sleep -Milliseconds 300; $left = @(Find-Left $mine | Where-Object { $_ })
-  Test-That 'nor when it is killed' ($mine.Count -eq 1 -and !$left.Count) "left: $left"
+  $mine = Find-Media; Stop-Process -Id $app.Id -Force; $sw = [Diagnostics.Stopwatch]::StartNew()
+  do { Start-Sleep -Milliseconds 20; $left = @(Find-Left $mine | Where-Object { $_ }) } while ($left.Count -and $sw.ElapsedMilliseconds -lt 2000)
+  Test-That 'nor when it is killed' ($mine.Count -eq 1 -and !$left.Count) "$($sw.ElapsedMilliseconds) ms, left: $left"
 } finally {
   if ($app -and !$app.HasExited) { Stop-Process -Id $app.Id -Force }
   Stop-Process -Id $site.Id -Force -ErrorAction SilentlyContinue; Remove-Item $env:ARTERY_SETTINGS -ErrorAction SilentlyContinue
