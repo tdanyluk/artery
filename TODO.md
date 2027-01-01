@@ -46,6 +46,8 @@ Rules for this work, from the user:
   - [ ] YouTube's small pictures that load a few seconds later showed a classic broken-picture icon. Asked on 2027-01-01: not that icon, but something light and nice where needed, or nothing, as Chrome would. Written that day (`engine/pkg/paint/missing.blood`): the place stays empty while a picture loads, a soft grey place when it failed. Left: tests, engine build, a look at YouTube.
   - [x] Browser identifier "Chrome": the same Chrome version as in the other two, so 151 in the user agent. Asked and done on 2027-01-01, `test/identity.ps1`.
   - [ ] YouTube: the comment boxes that open don't work. Asked on 2027-01-01.
+  - [ ] Reading view: only the text and pictures of an article, in a calm layout. Asked on 2027-01-01, before the release of 0.1.1.
+  - [ ] Blocks ads with a standard list, on by default, with a switch in the settings and one for each site. Asked on 2027-01-01, before the release of 0.1.1.
   - [ ] After these quick fixes: an installer, marked as a new version, 0.1.1 (at least the last number goes up with every installer). Asked on 2027-01-01.
   - **Stop here after that installer, until the user says to continue.** Asked on 2027-01-01. Nothing below starts before, helpers neither.
 - [ ] **Batch 5: one network process.** Owns cookies, connections, the cache and the downloads. Steps in `docs/network-and-sandbox.md` (planned on 2027-01-01), three engine builds.
