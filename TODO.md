@@ -58,7 +58,7 @@ Rules for this work, from the user:
     - A second shortcut, "Artery for agents", with a settings file of its own and no sign-ins.
     - To test: cookies, closing tabs and private windows with `--shared`; who sizes the page and answers dialogs; whether tabs that the agent opens show up; Playwright's agent server.
     - Three choices, asked on 2027-01-01: nobody; an agent may start a private window of its own and use that; an agent may use everything. "Artery for agents" opens that private window, so it needs no settings file of its own.
-  - [ ] Right after the engine build of 2027-01-01 13:21, fix `build-engine.ps1`, and `BUILD.md` to match. No extra engine build only to test this.
+  - [x] Right after the engine build of 2027-01-01 13:21, fix `build-engine.ps1`, and `BUILD.md` to match. No extra engine build only to test this.
     - Decide "start from nothing" by what is in the files compared with the last good build, not by their dates. Test files don't count.
     - Keep the last good saved results until a new build succeeds. A failed build must not replace them.
     - Before a full build, run the code check without touching the saved results.

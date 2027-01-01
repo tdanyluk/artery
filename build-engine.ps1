@@ -8,14 +8,18 @@
 # -Compiler 21 is the unchanged one: it refuses this engine.
 # -Db is where the compiler keeps its results, so that a small change needs only a small rebuild. An empty folder
 # makes a full build. Never run `blood check` with the same folder: the next build would take many times longer.
+# -Fresh starts from nothing. It also does so by itself after changes at the very bottom: build-results.ps1. Before such a long
+# build it checks the code in another folder, so that a mistake shows early. Only a good build replaces the saved results.
+# -Remember takes the results and sources that are there now as those of a good build. -Tool: what to start instead of the compiler, for tests.
 # -Attach watches a build that already runs (the number of its cmd.exe), -Instead freezes the watcher it had until the build ends.
 # -Linux writes the Linux code instead (linux\engine.cmd, with results in a folder of its own); see BUILD.md.
 # -Test runs engine tests with the same care, such as -Test 'pkg/paint -k picture': they compile as much as a build, and one
 # without limits came before the blue screen of 2027-01-01. test-engine.cmd does that.
 # -RamMB and -LimitMB set fixed limits instead. -Show only prints the limits.
 param([int]$LimitMB = 0, [int]$RamMB = 0, [int]$Jobs = 0, [int]$KeepFreeMB = 2000, [switch]$Show,
-  [int]$PauseRamMB = 1700, [int]$ResumeRamMB = 2600, [int]$NeedRamMB = 1200, [int]$MinTotalMB = 1300, [int]$MinDiskGB = 6, [int]$Every = 30, [string]$Process = 'blood', [switch]$Dev, [string]$Compiler = '21f', [string]$Db = '../.work/db2', [int]$Attach = 0, [int]$Instead = 0, [switch]$Linux, [string]$Test = '')
+  [int]$PauseRamMB = 1700, [int]$ResumeRamMB = 2600, [int]$NeedRamMB = 800, [int]$MinTotalMB = 1300, [int]$MinDiskGB = 6, [int]$Every = 30, [string]$Process = 'blood', [switch]$Dev, [string]$Compiler = '21f', [string]$Db = '../.work/db2', [int]$Attach = 0, [int]$Instead = 0, [switch]$Linux, [string]$Test = '', [switch]$Fresh, [switch]$Remember, [string]$Tool = '', [int]$TellSec = 120)
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\build-results.ps1"
 Add-Type @'
 using System; using System.ComponentModel; using System.Runtime.InteropServices;
 public static class Cap {
@@ -65,15 +69,13 @@ if (!$Attach) { [Cap]::Self($LimitMB) }
 $env:PERF_HEAP = 'nt'; $env:BLOOD_QUERY_PROFILE = '1' # the helper's quick allocator, and numbers for progress.ps1
 if ($Jobs) { $env:BLOOD_JOBS = "$Jobs"; $env:BLOOD_THREADS = "$Jobs" } # 0: as many workers as the compiler wants
 Set-Location "$PSScriptRoot\engine"
-# After a change at the very bottom one core checks nearly everything again, for over half an hour. From nothing all cores do it.
-if ($Db -and !$Attach -and !$Linux -and !$Test -and (Test-Path $Db) -and (Test-Path out/blood-browser.exe)) {
-  $built = (Get-Item out/blood-browser.exe).LastWriteTime
-  $deep = @(Get-ChildItem pkg/awstls, pkg/netio, pkg/net, pkg/tls12, pkg/base, pkg/css, pkg/raster, pkg/paint, pkg/engine/js -Recurse -Filter *.blood | Where-Object { $_.LastWriteTime -gt $built })
-  if ($deep) {
-    "Starting from nothing, because $($deep.Count) files changed that nearly everything is built on, such as $($deep[0].Name)."
-    Remove-Item "$Db-old" -Recurse -Force -ErrorAction SilentlyContinue
-    Rename-Item $Db "$(Split-Path $Db -Leaf)-old"
-  }
+if ($Linux) { $Db = '../.work/db-linux' } # as in linux\engine.cmd
+$keeps = $Db -and !$Attach -and !$Test
+if ($keeps) { $store = [IO.Path]::GetFullPath("$PSScriptRoot\engine\$Db"); $sums = Get-Sums . }
+if ($Remember) { Save-Results $store $sums; "kept the results of $($sums.Count) source files in $store-good"; exit 0 }
+if ($keeps) {
+  $reason = if ($Fresh) { 'you asked for it' } else { Get-FreshReason $store $sums }
+  if ($reason) { "Starting from nothing, because $reason." }
 }
 $t = Get-Date
 $kind = if ($Test) { 'test' } elseif ($Linux) { 'linux' } elseif ($Dev) { 'dev' } else { 'full' }
@@ -81,13 +83,23 @@ $run = if ($Linux) { '..\linux\engine.cmd' } else { '' }
 $mode = if ($Dev) { ' --dev' } else { '' } # --dev compiles sooner, but pages run about ten times slower
 $dbFlag = if ($Db) { " --db $Db" } else { '' } # no spaces in it: env.cmd passes the words on one by one
 $words = if ($Test) { "test $Test" } else { "build app.main$mode -o out/blood-browser.exe --self-profile" }
-$build = if ($Attach) { Get-Process -Id $Attach } else { Start-Process cmd -ArgumentList "/c $(if ($run) { $run } else { "..\.tools\env.cmd $Compiler blood$(if (!$Test) { $dbFlag }) $words" })" -NoNewWindow -PassThru }
-$null = $build.Handle
+$real = !$Tool; if ($real) { $Tool = "..\.tools\env.cmd $Compiler blood" }
+$checkLog = "$PSScriptRoot\.work\check.log"
+# The check before a long build, or the build. The check's output goes to a file of its own.
+function Start-Step($step) {
+  if ($step -eq 'check') { return Start-Process cmd -ArgumentList "/c $Tool check pkg/app > `"$checkLog`" 2>&1" -NoNewWindow -PassThru }
+  if ($keeps) { Start-Results $store ([bool]$reason) }
+  Start-Process cmd -ArgumentList "/c $(if ($run) { $run } else { "$Tool$(if (!$Test) { $dbFlag }) $words" })" -NoNewWindow -PassThru
+}
+# The same files need no second check when Windows' or Linux' build of them was good.
+$known = $keeps -and $reason -and ('db2', 'db-linux' | Where-Object { Test-SameSums "$PSScriptRoot\.work\$_" $sums })
+$steps = if ($keeps -and $reason -and !$known) { 'check', 'build' } else { , 'build' }
 $n = 0; $held = @{}; $lowRam = [int]::MaxValue; $lowAt = ''; $ram = $free; $capNow = Get-RamCap 0 $free
 $paused = @(); $why = ''; $asked = $false; $since = $null; $pauses = 0; $pausedSec = 0
 $goOn = "$PSScriptRoot\.work\build-continue"; Remove-Item $goOn -ErrorAction SilentlyContinue
 # Only this project's own compiler, never another program of the same name, and none that has just ended (no handle).
-function Get-Build { Get-Process $Process -ErrorAction SilentlyContinue | Where-Object { $_.Handle -and $_.Path -like "$PSScriptRoot\.tools\$(if ($Compiler -match '^21') { 'b21' })*" } }
+$home21 = if ($real) { "$PSScriptRoot\.tools\$(if ($Compiler -match '^21') { 'b21' })*" } else { "$(Split-Path $Tool)\*" }
+function Get-Build { Get-Process $Process -ErrorAction SilentlyContinue | Where-Object { $_.Handle -and $_.Path -like $home21 } }
 # The build is never ended from here: closing it is up to the user. A paused build uses no processor and gives its RAM back.
 function Suspend-Build($reason) { $script:paused = @(Get-Build); $paused | ForEach-Object { [Cap]::Pause($_.Handle) }; $script:why = $reason; $script:asked = $false; $script:since = Get-Date; $script:pauses++ }
 function Resume-Build {
@@ -109,7 +121,7 @@ function Test-Over {
   if (Test-Path $goOn) { Remove-Item $goOn; $script:t = Get-Date; return $true }
   switch ($why) {
     # Other programs may keep the RAM for good, so after a while the build goes on with little of it.
-    'RAM' { $ram -gt $ResumeRamMB -or ((Get-Date) - $since).TotalSeconds -gt 90 -and $ram -gt $PauseRamMB + 100 -or $capNow -le 1100 -and $ram -gt $PauseRamMB }
+    'RAM' { $ram -gt $ResumeRamMB -or (((Get-Date) - $since).TotalSeconds -gt 90 -and $ram -gt $PauseRamMB + 100) -or ($capNow -le 1100 -and $ram -gt $NeedRamMB + 250) }
     'swap' { $commit -gt $MinTotalMB + 1500 }
     'disk' { (Get-PSDrive C).Free / 1GB -gt $MinDiskGB + 1 }
     default { $false }
@@ -126,7 +138,10 @@ function Update-Caps {
 }
 if ($Instead) { [Cap]::Freeze((Get-Process -Id $Instead).Handle) }
 $begun = $t # $t moves on when the user lets the build go on after a driver problem
-try { while (!$build.WaitForExit(20)) {
+try { foreach ($step in $steps) {
+if ($steps.Count -gt 1) { "$(Get-Date -f HH:mm:ss) step: $step" }
+$build = if ($Attach) { Get-Process -Id $Attach } else { Start-Step $step }; $null = $build.Handle
+while (!$build.WaitForExit(20)) {
   if ($paused) { Start-Sleep -Milliseconds 400 } else { [Cap]::Watch(400, (Get-PauseAt)) }
   $w = (@(Get-Build) | Measure-Object CPU -Sum).Sum; if ($w) { $lastWork = $w }
   $ram, $commit = [Cap]::Free()
@@ -136,15 +151,23 @@ try { while (!$build.WaitForExit(20)) {
   $n++
   if ($paused) {
     if (Test-Over) { Resume-Build }
-    elseif (!$asked -and ($why -ne 'RAM' -or ((Get-Date) - $since).TotalSeconds -gt 180)) { $asked = $true
+    elseif (!$asked -and ($why -ne 'RAM' -or ((Get-Date) - $since).TotalSeconds -gt $TellSec)) { $asked = $true
       "$(Get-Date -f HH:mm:ss) ASK: the build is paused because of too little or a problem with: $why ($ram MB RAM and $commit MB in total left). It goes on by itself when that is over; to go on now, make the file $goOn" }
-  } else { $trouble = Get-Trouble; if ($trouble) { Suspend-Build $trouble } }
+    # Said once in each pause.
+    if (!$told -and ((Get-Date) - $since).TotalSeconds -gt $TellSec) { $told = $true
+      "$(Get-Date -f HH:mm:ss) memory in use: $(Get-MemoryUsers $(if ($why -eq 'swap') { 'PrivateMemorySize64' } else { 'WorkingSet64' }))" }
+  } else { $told = $false; $trouble = Get-Trouble; if ($trouble) { Suspend-Build $trouble } }
+}
+if ($build.ExitCode) { break }
 } } finally { foreach ($p in $paused) { if ($p.Handle) { [Cap]::Resume($p.Handle) } } } # nothing may stay frozen when this script ends
 $t = $begun
 if ($Instead) { [Cap]::Resume((Get-Process -Id $Instead).Handle) }
 $code = $build.ExitCode
-if ($code -eq 0 -and $lastWork -and !$Attach -and !$Test) { "$(Get-Date -f 'yyyy-MM-dd HH:mm'),$kind,$([int]$lastWork),$([int]((Get-Date) - $t).TotalSeconds)" | Add-Content "$PSScriptRoot\.work\build-times.csv" }
+if ($step -eq 'check' -and $code) { Get-Content $checkLog; "The code check found mistakes, so nothing was built. The saved results are as they were." }
+elseif ($keeps -and $code) { Restore-Results $store; 'The build failed. The saved results are those of the last good one again.' }
+elseif ($keeps) { Save-Results $store $sums }
+if ($real -and $code -eq 0 -and $lastWork -and !$Attach -and !$Test) { "$(Get-Date -f 'yyyy-MM-dd HH:mm'),$kind,$([int]$lastWork),$([int]((Get-Date) - $t).TotalSeconds)" | Add-Content "$PSScriptRoot\.work\build-times.csv" }
 "lowest free RAM $lowRam MB at $lowAt (pause below $PauseRamMB, resume above $ResumeRamMB)"
-if (!$Attach) { "$(Get-Date -f 'yyyy-MM-dd HH:mm'),$kind,$code,$lowRam,$pauses,$([int]$pausedSec),$PauseRamMB,$ResumeRamMB" | Add-Content "$PSScriptRoot\.work\build-ram.csv" }
+if ($real -and !$Attach) { "$(Get-Date -f 'yyyy-MM-dd HH:mm'),$kind,$code,$lowRam,$pauses,$([int]$pausedSec),$PauseRamMB,$ResumeRamMB" | Add-Content "$PSScriptRoot\.work\build-ram.csv" }
 "exit $code after $([int]((Get-Date) - $t).TotalSeconds) s, peak $([Cap]::PeakMB()) MB of $LimitMB MB"
 exit $code

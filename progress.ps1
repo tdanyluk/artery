@@ -40,7 +40,7 @@ function Read-Build($path) {
   foreach ($l in $b.Lines) {
     if ($l -match '^(\d\d:\d\d:\d\d) ') { $time = [datetime]$Matches[1]; if (!$b.Began.Count) { $b.Began.check = $time } }
     if ($l -match '^\S+ work (\d+) s, (\d+) pauses \((\d+) s\); build peak (\d+) MB, may hold (\d+) MB of RAM; PC has (\d+) MB RAM and (\d+) MB') { $b.Pauses = [int]$Matches[2]; $b.PausedSec = [int]$Matches[3]; $b.Ram = [int]$Matches[6]; $b.Free = [int]$Matches[7]; $b.Last = $time }
-    elseif ($l -match 'ASK: .*because of (.*?) \(\d') { $b.Ask = $Matches[1] } elseif ($l -match ' goes on$') { $b.Ask = '' }
+    elseif ($l -match 'ASK: .*because of (.*?) \(\d') { $b.Ask = $Matches[1] } elseif ($l -match '^\S+ memory in use: (.*)') { $b.Users = $Matches[1] } elseif ($l -match ' goes on$') { $b.Ask = '' }
     elseif ($l -match '^query files=') { $b.Began.plan = $time } elseif ($l -match '^query_release') { $b.Began.code = $time }
     elseif ($l -match '^\[\w+\] rejected') { $b.Refused++ } elseif ($l -match '^exit (\S+) after (\d+) s') { $b.End = $Matches[1]; $b.Took = [int]$Matches[2] }
   }
@@ -90,7 +90,7 @@ function Show-Running($b, $pasts, $compiler) {
   Write-Host (' ' * 74); Show-Steps $b $past $e $now; Write-Host (' ' * 74)
   Write-Host ("  Time $(Format-Span $all), of it paused $(Format-Span $b.PausedSec) in $([int]$b.Pauses) pauses").PadRight(74)
   Write-Host ("  Memory: the build uses {0:N1} GB; free RAM {1:N1} GB, with swap {2:N1} GB" -f ($compiler.PagedMemorySize64 / 1GB), ($b.Ram / 1024), ($b.Free / 1024)).PadRight(74)
-  $note = if ($b.Ask) { "  PAUSED: $($b.Ask). It goes on by itself when that is over. Press G to go on now." } elseif ($b.Refused) { "  The compiler refused $($b.Refused) places in the code." } else { '' }
+  $note = if ($b.Ask) { "  PAUSED: $($b.Ask). It goes on by itself when that is over. Press G to go on now.$(if ($b.Users) { "`n  In use: $($b.Users)" })" } elseif ($b.Refused) { "  The compiler refused $($b.Refused) places in the code." } else { '' }
   Write-Host $note.PadRight(100) -ForegroundColor Yellow
 }
 

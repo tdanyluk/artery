@@ -17,6 +17,30 @@ static void other_icon(HWND w) {
     }
 }
 
+// The tests' windows stay out of the way: left of every screen, without a button in the taskbar, and never in front.
+static LRESULT CALLBACK aside(int code, WPARAM w, LPARAM l) {
+    if (code == HCBT_CREATEWND) {
+        CREATESTRUCTW *c = ((CBT_CREATEWNDW *)l)->lpcs;
+        if (!c->hwndParent && (c->style & WS_CAPTION) == WS_CAPTION) c->x = -20000;
+    }
+    if (code == HCBT_ACTIVATE) return 1;
+    return CallNextHookEx(NULL, code, w, l);
+}
+
+static LRESULT CALLBACK unlisted(int code, WPARAM w, LPARAM l) {
+    const CWPSTRUCT *m = (const CWPSTRUCT *)l;
+    if (code >= 0 && m->message == WM_SHOWWINDOW && m->wParam) SetWindowLongW(m->hwnd, GWL_EXSTYLE, GetWindowLongW(m->hwnd, GWL_EXSTYLE) | WS_EX_TOOLWINDOW);
+    return CallNextHookEx(NULL, code, w, l);
+}
+
+// Before the window opens.
+void artery_title_aside(void) {
+    WCHAR said[2];
+    if (GetEnvironmentVariableW(L"ARTERY_ASIDE", said, 2) != 1) return;
+    SetWindowsHookExW(WH_CBT, aside, NULL, GetCurrentThreadId());
+    SetWindowsHookExW(WH_CALLWNDPROC, unlisted, NULL, GetCurrentThreadId());
+}
+
 static BOOL CALLBACK tint(HWND w, LPARAM p) {
     const COLORREF *c = (const COLORREF *)p;
     if (!(GetWindowLongW(w, GWL_STYLE) & WS_CAPTION)) return TRUE;

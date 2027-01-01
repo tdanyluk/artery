@@ -1,3 +1,4 @@
+if (!$env:ARTERY_SHOWN) { $env:ARTERY_ASIDE = '1' } # the windows stay beside the screen; set ARTERY_SHOWN to 1 to watch
 $env:ARTERY_ICON = "$PSScriptRoot\test.ico" # a red D, so test windows can be told from your own
 # Sends mouse and key messages to one window and takes pictures of it.
 # `$MoreCode`: C# that goes with it, for the tests that need more.

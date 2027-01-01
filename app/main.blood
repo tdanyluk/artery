@@ -191,6 +191,7 @@ fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Pictures, Files, Capti
     let (kind, first) = started_with(one, two)
     let profile = settings_path()
     let door = if kind != .Usual { move no_door() } else { move come_in(profile, first) ?? return 0 }
+    Caption.aside()
     let sh = ui.Window.open(1200.0, 800.0, "Artery", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
     if !sh.is_open() { std.sys.Stdio.eprintln("artery: could not open a window"); Door.leave(move door); return 2 }
     defer sh.close()

@@ -25,17 +25,20 @@ Measured on 2026-12-30 on this PC (16 GB RAM, 8 cores), with other programs open
 Almost never. The compiler keeps its results in `.work\db2` and redoes only what a change touches. Use `build-engine.cmd full` only when
 
 - the compiler itself was changed,
-- something at the very bottom changed that nearly everything is built on, such as `engine\pkg\awstls` or a service's functions: with the saved results one core was still checking after 35 minutes on 2026-12-31. **The script now sees this itself** and starts from nothing (`awstls`, `netio`, `net`, `tls12`, `base`, `css`, `engine/js`; `raster` and `paint` since 2027-01-01, when one core checked for 30 minutes without an end), or
 - the build has used a single core for over five minutes: in the log, `work` then grows no faster than the clock and `build peak` stands still. Seen on 2026-12-31 after an earlier build was stopped halfway and `css` and `engine/js` had changed: 23 minutes and no end in sight, or
-- `.work\db2` is damaged or gone, or
+- `.work\db2` is damaged, or
 - a separate `blood check` was run with the same folder (see "What to avoid").
 
-A failed build does no harm: the saved results stay as they were after the last good one. `build-engine.cmd full` keeps the old folder as `.work\db2-old`.
+**The script sees by itself** when something at the very bottom changed that nearly everything is built on (`awstls`, `netio`, `net`, `tls12`, `base`, `css`, `raster`, `paint`, `engine/js`), and starts from nothing: with the saved results one core was still checking after 35 minutes on 2026-12-31. It compares what is in the files with the last good build, so a new date alone doesn't count, and neither do tests.
+
+Before a build from nothing it checks the code in another folder, about 6 minutes more. A mistake then ends it before the long part (`.work\check.log`). Files that Windows' or Linux' last good build was made of aren't checked again.
+
+Only a good build replaces the saved results. They lie twice: `.work\db2`, where the compiler works, and `.work\db2-good`, a copy from the last good build with a sum of each source file (`built-from.txt`). After a build that failed or was cut off, the copy is put back. Linux has the same with `db-linux`. All this is in `build-results.ps1`; `powershell -File test\build_results.ps1` tries it in half a minute without an engine build.
 
 ## Before a build
 
 - **Free memory:** RAM and free swap together should be about 20 GB for a small change and 26 GB for a big one. Windows enlarges its swap file by itself, which needs disk space.
-- **Free disk space:** 20 GB or more. The saved results take 2.6 GB.
+- **Free disk space:** 20 GB or more. The saved results take 2.7 GB, twice, and the same again for Linux.
 - Closing large programs helps more than anything else: the less RAM is free, the more often the build is paused.
 - Only one engine build at a time.
 
@@ -45,10 +48,10 @@ A failed build does no harm: the saved results stay as they were after the last 
 
 - It looks at the free RAM 25 times a second, because a build can take a gigabyte in less than a second.
 - When the guard itself ends, for whatever reason, it first wakes the compilers it had paused. On 2026-12-31 one stayed frozen for 10 minutes without that.
-- It leaves 1.2 GB of RAM free, whatever the PC's size, and lets the build use swap for the rest.
-- It **pauses** the build when less than 1.7 GB of RAM is free and goes on at 2.6 GB (more room since the blue screen of 2027-01-01). Once the build is down to about 1 GB of RAM, pausing gives little back, so then it pauses only below 1.2 GB.
+- It aims to leave 2 GB of RAM free, whatever the PC's size, and lets the build use swap for the rest.
+- It **pauses** the build when less than 1.7 GB of RAM is free and goes on at 2.6 GB (more room since the blue screen of 2027-01-01). Once the build is down to about 1 GB of RAM, pausing gives little back, so then it pauses only below 0.8 GB and goes on at 1.05 GB. With 1.2 GB one build stood still on 2027-01-01 while other programs kept the RAM.
 - It also pauses for too little swap, too little disk space, or a graphics driver in trouble.
-- **It never ends a build.** When a pause lasts, it asks. Press G in the progress window to go on now, or make the file `.work\build-continue`.
+- **It never ends a build.** When a pause lasts for more than 2 minutes, it asks, and says what uses the memory. Press G in the progress window to go on now, or make the file `.work\build-continue`.
 
 `progress.cmd` shows the step, the usual time of each step, memory, and pauses. It compares with the earlier build that is most like this one (`.work\build-logs`).
 
