@@ -145,6 +145,7 @@ priv fn send_databases(mut f: Front, ctx: u64, t: u64) needs { std.sys.Poll, Sys
 
 priv fn share_database(mut f: Front, ctx: u64, from: u64, v: std.json.Value) needs { std.sys.Poll, Sys , std.sys.Net} {
     if !web.replace_image(mut f.contexts[ctx].databases, database_image(v)) { return }
+    databases_changed(mut f.contexts[ctx])
     let msg = v.encode()
     for i in 0..f.targets.len() {
         if i != from && f.targets[i].live && f.targets[i].ctx == f.contexts[ctx].id { control(mut f, i, msg) }
