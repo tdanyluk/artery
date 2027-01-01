@@ -2,7 +2,7 @@
 
 **An independent web browser for people and for AI agents, built on [Blood Browser](https://github.com/context-dot-dev/blood-browser).**
 
-![Artery playing Big Buck Bunny](docs/artery.gif)
+![Artery playing Big Buck Bunny](docs/playing.webp)
 
 *Big Buck Bunny, © 2008 Blender Foundation, CC BY 3.0*
 

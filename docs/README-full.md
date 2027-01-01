@@ -2,7 +2,7 @@
 
 A super simple browser window for Windows and Linux around the [Blood Browser](https://github.com/context-dot-dev/blood-browser) engine. No Chromium.
 
-![Artery playing Big Buck Bunny](artery.gif)
+![Artery playing Big Buck Bunny](playing.webp)
 
 *Big Buck Bunny, © 2008 Blender Foundation, CC BY 3.0*
 
