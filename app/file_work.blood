@@ -2,6 +2,11 @@
 namespace artery
 
 const PATHS_ROOM: u64 = 65_536
+/// For `Files.menu`. Its answer: 1 when the menu of the desktop has Artery, 0 when not, -1 when that isn't ours to change:
+/// on Windows the installer does it, and on Linux only the AppImage knows a file to point to.
+const MENU_ASK: i32 = 0
+const MENU_ADD: i32 = 1
+const MENU_REMOVE: i32 = 2
 
 /// Where downloads go: ARTERY_DOWNLOADS, or the user's Downloads folder.
 fn downloads_folder() -> str needs { Files, std.sys.Env } {
@@ -31,4 +36,24 @@ fn tend_files(mut a: App) needs { Files, std.sys.Env } {
     let show = std.mem.replace(mut a.files.show, "")
     for path in marks { if !path.is_empty() { a.jobs.push(.Mark { path: path.clone() }) } }
     if !show.is_empty() { Files.reveal(show) }
+    tend_desktop_menu(mut a)
+}
+
+fn tend_desktop_menu(mut a: App) needs { Files } {
+    let to = std.mem.replace(mut a.files.menu_to, 0)
+    if to == 0 { return }
+    a.files.menu = Files.menu(to)
+    let done = a.files.menu == (if to == MENU_ADD { 1 } else { 0 })
+    a.p.status = if !done { "The menu could not be changed" } else if to == MENU_ADD { "Artery is in the menu now" } else { "Artery is out of the menu" }
+    a.touch()
+}
+
+fn draw_desktop_menu(a: App, mut v: ui.View<Msg>) {
+    if a.files.menu < 0 { return }
+    let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
+    let there = a.files.menu == 1
+    setting(mut v, "desktop", "Menu of the desktop") { mut v =>
+        plain_button(mut v, "change", if there { "Remove Artery" } else { "Add Artery" }, .InDesktopMenu { on: !there })
+        v.label_styled(if there { "It opens the AppImage where it is now." } else { "Keep the AppImage where it is after that." }, dim)
+    }
 }

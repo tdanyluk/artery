@@ -23,6 +23,7 @@ pub fn draw_settings(a: App, mut v: ui.View<Msg>, h: f32) {
         draw_identity(a, mut v)
         draw_signing_in(a, mut v)
         setting(mut v, "inside", "Look inside") { mut v => plain_button(mut v, "tasks", "Task manager", .Tasks) }
+        draw_desktop_menu(a, mut v)
         draw_agents(a, mut v)
         setting(mut v, "version", "About") { mut v => v.label("Artery (powered by Blood Browser), version $OUR_VERSION") }
     }

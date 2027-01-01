@@ -60,6 +60,25 @@ int artery_files_choose(int many, uint8_t *out, size_t room) {
                          "else kdialog --getopenfilename . 2>/dev/null; fi", out, room);
 }
 
+// The menu of the desktop, for the AppImage: linux/menu.sh is beside the program there and nowhere else.
+// what: 0 only asks, 1 puts Artery in, 2 takes it out. Returns 1 when it is there, 0 when not, -1 without the AppImage.
+int artery_files_menu(int what) {
+    static const char *const words[] = { "there", "add", "remove" };
+    char script[4096];
+    ssize_t n = readlink("/proc/self/exe", script, sizeof script - 9);
+    if (n <= 0 || !getenv("APPIMAGE")) return -1;
+    script[n] = 0;
+    strcpy(strrchr(script, '/') + 1, "menu.sh");
+    if (access(script, X_OK) != 0) return -1;
+    for (int i = what; ; i = 0) {
+        int end = -1;
+        pid_t child = fork();
+        if (child == 0) { execl(script, script, words[i], (char *)NULL); _exit(127); }
+        if (child > 0) waitpid(child, &end, 0);
+        if (i == 0) return end == 0;
+    }
+}
+
 // Linux itself doesn't encrypt for one user: key_linux.c and jar_lock.blood do.
 int artery_files_seal(const uint8_t *text, size_t n, uint8_t *out, size_t room) { (void)text; (void)n; (void)out; (void)room; return 0; }
 int artery_files_open(const uint8_t *text, size_t n, uint8_t *out, size_t room) { (void)text; (void)n; (void)out; (void)room; return 0; }

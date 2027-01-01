@@ -162,7 +162,7 @@ def own_screen():
 def window(port, page):
     if not os.environ.get("ARTERY_SHOWN"): own_screen()
     door = socket.socket(); door.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); door.bind(("127.0.0.1", port)); door.listen(1)
-    env = {k: v for k, v in os.environ.items() if k != "WAYLAND_DISPLAY"}  # only an X window can be sent mouse and keys
+    env = {k: v for k, v in os.environ.items() if k != "WAYLAND_DISPLAY"} | {"ARTERY_ASIDE": "1"}  # the size that the tests know; only an X window can be sent mouse and keys
     app = subprocess.Popen([os.environ.get("ARTERY_APP") or os.path.expanduser("~/artery/Artery"), *page], env=env)
     threading.Thread(target=lambda: (app.wait(), time.sleep(0.05), os._exit(app.returncode & 0xFF)), daemon=True).start()
     door.settimeout(20)

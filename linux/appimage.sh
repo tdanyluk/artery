@@ -10,6 +10,7 @@ install -m644 $app/ffmpeg/* $dir/app/ffmpeg/
 install -m644 $root/reader/* $dir/app/reader/
 install -m644 $root/adverts/list.txt $dir/app/engine/adverts.txt
 install -m644 $root/engine/LICENSE $dir/app/engine/LICENSE
+install -m755 $root/linux/menu.sh $dir/app/
 install -m644 $root/icon/artery.png $dir/artery.png; ln -s artery.png $dir/.DirIcon
 # The file can't be written to, so settings and cookies go where Linux programs keep theirs.
 cat > $dir/AppRun <<'RUN'
@@ -19,6 +20,10 @@ if [ -z "$ARTERY_SETTINGS" ]; then
   folder=${XDG_CONFIG_HOME:-$HOME/.config}/artery
   mkdir -p -m 700 "$folder" && export ARTERY_SETTINGS="$folder/settings.json"
 fi
+case $1 in
+  --add-to-menu) exec "$here/app/menu.sh" add ;;
+  --remove-from-menu) exec "$here/app/menu.sh" remove ;;
+esac
 exec "$here/app/Artery" "$@"
 RUN
 chmod 755 $dir/AppRun
@@ -29,6 +34,7 @@ Name=Artery
 Comment=A browser powered by Blood Browser
 Exec=Artery %u
 Icon=artery
+StartupWMClass=Artery
 Categories=Network;WebBrowser;
 MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
 Actions=private;agents;
