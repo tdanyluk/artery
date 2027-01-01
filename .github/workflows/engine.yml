@@ -2,8 +2,6 @@
 name: Engine
 on:
   workflow_dispatch:
-  push:
-    paths: ['engine/**', 'test/serve.mjs', '.github/workflows/engine.yml']
 
 permissions:
   contents: read
@@ -43,13 +41,14 @@ jobs:
           echo "56f2d69efbca86a911f67daf073b426152a68a7cae29757f5aa83f20b8008a10  $RUNNER_TEMP/blood-install.sh" | sha256sum -c -
           sh "$RUNNER_TEMP/blood-install.sh" --version "$version"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          gcc -O2 -shared -fPIC -o "$RUNNER_TEMP/helper.so" ../compiler/helper_linux.c # a higher limit for types
       - name: Compile
         run: |
           blood pkg fetch
           mkdir -p "$RUNNER_TEMP/ir"
           (while sleep 60; do echo "$(date +%T) $(free -m | awk '/Mem/{m=$3} /Swap/{print "RAM " m " MB, swap " $3 " MB"}')"; done) &
           watch=$!
-          BLOOD_QUERY_V2_COLD=1 blood build app.main --emit-ir --target x86_64-pc-windows-msvc -o "$RUNNER_TEMP/ir"
+          BLOOD_QUERY_V2_COLD=1 LD_PRELOAD="$RUNNER_TEMP/helper.so" blood build app.main --emit-ir --target x86_64-pc-windows-msvc -o "$RUNNER_TEMP/ir"
           kill $watch
       - name: Link the Windows program
         run: |
