@@ -35,7 +35,7 @@ VIDEO = """<!doctype html><title>Video</title><style>body{margin:0;height:9000px
 <video blood-played="1 64 36" width=160 height=90 style="left:300px;top:400px"></video><iframe src="http://localhost:PORT/other" style="left:720px;top:200px"></iframe>
 <audio id=s controls src="/clip.mp4" style="left:300px;top:500px;width:300px;height:54px"></audio><p style="left:40px;top:600px;font:60px sans-serif">TEXT</p>
 <script>const k=document.createElement('canvas');k.width=k.height=8;const x=k.getContext('2d');x.fillStyle='rgb(200,0,200)';x.fillRect(0,0,8,8);c.poster=k.toDataURL();a.onplaying=()=>document.title='Playing'</script>""".replace("TEXT", "Words below. " * 300)
-OTHER = "<!doctype html><body style='margin:0'><video width=320 height=180 src=/clip.mp4 muted loop autoplay></video>"
+OTHER = "<!doctype html><body style='margin:0'><video width=320 height=180 src=/free.mp4 muted loop autoplay></video>"
 # A large video in a page that slides, to measure how long the window takes.
 LARGE = """<!doctype html><title>Large</title><style>body{margin:0;background:#fff;font:20px sans-serif}video{display:block;width:100%}</style>
 <video src="/clip.mp4" muted loop autoplay onplaying="document.title='Playing'"></video><p>TEXT</p>""".replace("TEXT", "Words below. " * 9000)
@@ -44,12 +44,12 @@ FRAME = "<!doctype html><title>Frame</title><body style='margin:0'><iframe src=/
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def do_GET(self):
-        if self.path == "/clip.mp4": return self.clip()
+        if self.path in ("/clip.mp4", "/free.mp4"): return self.clip()
         if self.path.startswith("/say?"): LOG.append(unquote(self.path[5:]))
         kind, body = ("application/json", json.dumps(LOG)) if self.path == "/log" else ("text/html", {"/": PAGE, "/player": PLAYER, "/edges": EDGES, "/frame": FRAME, "/video": VIDEO.replace("PORT", sys.argv[1]), "/other": OTHER, "/large": LARGE}.get(self.path, ""))
         self.answer(200, kind, body.encode(), [("Set-Cookie", "key=secret; HttpOnly; SameSite=Lax; Path=/")] if kind == "text/html" else [])
     def clip(self):
-        if "key=secret" not in self.headers.get("Cookie", ""): LOG.append("clip without its cookie"); return self.answer(403, "text/plain", b"")
+        if self.path == "/clip.mp4" and "key=secret" not in self.headers.get("Cookie", ""): LOG.append("clip without its cookie"); return self.answer(403, "text/plain", b"")
         asked = self.headers.get("Range")
         a, b = (asked.split("=")[1].split("-") if asked else ("0", ""))
         a, b = int(a), min(int(b or len(CLIP) - 1), len(CLIP) - 1)

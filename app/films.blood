@@ -66,25 +66,32 @@ fn App.tend_film(mut a: App, mut sh: ui.Window, i: u64, h: Hole, place: Part) ne
     a.films[at].id = put_again(mut sh, mut a.up, a.films[at].id, a.films[at].pic)
 }
 
-/// Draw the videos where the newest frame has them. The picture is laid a second time below itself, one pixel larger on
-/// every side: the hole may reach so far, as it is rounded by the engine.
+/// Draw the videos where the newest frame has them. The engine's list doesn't say which of two is above the other. One that
+/// stays in place nearly always is, so those come last.
 fn draw_films(a: App, mut v: ui.View<Msg>, pane: Pane) {
     let n = a.newest() ?? return
-    for k in 0..a.p.scroll.pieces[n].holes.len() {
-        let h: view Hole = a.p.scroll.pieces[n].holes[k]
-        let (place, seen) = a.hole_now(n, k)
-        let edge = seen.wider(1)
-        let id = if a.film_of(h) is .Some(f) { a.films[f].id } else { ui.ImageId.none() }
-        if id.is_none() {
-            placed(mut v, pane, "dark$k", edge, edge) { mut v, size => fill(mut v, "black", size.w, size.h, 0u32) }
-        } else {
-            placed(mut v, pane, "edge$k", place.wider(1), edge) { mut v, size => v.image("picture", size, id) }
-            placed(mut v, pane, "film$k", place, edge) { mut v, size => v.image("picture", size, id) }
-        }
-        if a.player_of(h) is .Some(i) {
-            if a.media[i].controls { placed(mut v, pane, "film-keys$k", place, edge) { mut v, size => draw_video_keys(mut v, a.media[i], size) } }
+    for stays in [false, true] {
+        for k in 0..a.p.scroll.pieces[n].holes.len() {
+            if a.p.scroll.pieces[n].holes[k].still.is_some() == stays { draw_film(a, mut v, pane, n, k) }
         }
     }
+}
+
+/// The picture is laid a second time below itself, one pixel larger on every side: the hole may reach so far, as it is
+/// rounded by the engine.
+fn draw_film(a: App, mut v: ui.View<Msg>, pane: Pane, n: u64, k: u64) {
+    let h: view Hole = a.p.scroll.pieces[n].holes[k]
+    let (place, seen) = a.hole_now(n, k)
+    let edge = seen.wider(1)
+    let id = if a.film_of(h) is .Some(f) { a.films[f].id } else { ui.ImageId.none() }
+    if id.is_none() {
+        placed(mut v, pane, "dark$k", edge, edge) { mut v, size => fill(mut v, "black", size.w, size.h, 0u32) }
+    } else {
+        placed(mut v, pane, "edge$k", place.wider(1), edge) { mut v, size => v.image("picture", size, id) }
+        placed(mut v, pane, "film$k", place, edge) { mut v, size => v.image("picture", size, id) }
+    }
+    let i = a.player_of(h) ?? return
+    if a.media[i].controls { placed(mut v, pane, "film-keys$k", place, edge) { mut v, size => draw_video_keys(mut v, a.media[i], size) } }
 }
 
 /// The controls of players that are only heard. They lie over the page where its script says.
