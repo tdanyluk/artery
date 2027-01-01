@@ -1,4 +1,4 @@
-# <img src="../icon/artery.svg" alt="" width="36" align="center"> Artery (powered by Blood Browser)
+# <img src="../icon/artery.svg" alt="" width="36" align="center"> Artery (Blood Browser UI)
 
 A super simple browser window for Windows and Linux around the [Blood Browser](https://github.com/context-dot-dev/blood-browser) engine. No Chromium.
 
