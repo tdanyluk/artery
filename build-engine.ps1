@@ -13,8 +13,8 @@
 # -Test runs engine tests with the same care, such as -Test 'pkg/paint -k picture': they compile as much as a build, and one
 # without limits came before the blue screen of 2027-01-01. test-engine.cmd does that.
 # -RamMB and -LimitMB set fixed limits instead. -Show only prints the limits.
-param([int]$LimitMB = 0, [int]$RamMB = 0, [int]$Jobs = 0, [int]$KeepFreeMB = 1200, [switch]$Show,
-  [int]$PauseRamMB = 1200, [int]$ResumeRamMB = 2000, [int]$NeedRamMB = 900, [int]$MinTotalMB = 1300, [int]$MinDiskGB = 6, [int]$Every = 30, [string]$Process = 'blood', [switch]$Dev, [string]$Compiler = '21f', [string]$Db = '../.work/db2', [int]$Attach = 0, [int]$Instead = 0, [switch]$Linux, [string]$Test = '')
+param([int]$LimitMB = 0, [int]$RamMB = 0, [int]$Jobs = 0, [int]$KeepFreeMB = 2000, [switch]$Show,
+  [int]$PauseRamMB = 1700, [int]$ResumeRamMB = 2600, [int]$NeedRamMB = 1200, [int]$MinTotalMB = 1300, [int]$MinDiskGB = 6, [int]$Every = 30, [string]$Process = 'blood', [switch]$Dev, [string]$Compiler = '21f', [string]$Db = '../.work/db2', [int]$Attach = 0, [int]$Instead = 0, [switch]$Linux, [string]$Test = '')
 $ErrorActionPreference = 'Stop'
 Add-Type @'
 using System; using System.ComponentModel; using System.Runtime.InteropServices;

@@ -1,0 +1,32 @@
+/// Ours: what stands for a picture that failed. A see-through grey is pale on light pages and on dark ones.
+namespace paint
+
+priv const SOFT_AREA: base.Color = base.Color { r: 128, g: 128, b: 128, a: 32 }
+priv const SOFT_LINE: base.Color = base.Color { r: 128, g: 128, b: 128, a: 120 }
+
+/// A soft area as large as the picture, with a symbol in the middle where there is room for one.
+priv fn soft_place(mut p: Painter, area: base.Rect) {
+    p.c.fill(path(plain(area)), .NonZero, .Solid(SOFT_AREA), .SrcOver)
+    let side = min2(28.0, min2(area.w, area.h) * 0.5)
+    if side >= 8.0 { soft_symbol(mut p, area.x + (area.w - side) / 2.0, area.y + (area.h - side) / 2.0, side) }
+}
+
+/// A landscape in a round frame, drawn in a square of 16 and then made `side` large.
+priv fn soft_symbol(mut p: Painter, x: f32, y: f32, side: f32) {
+    save(mut p)
+    concat(mut p, translate(x, y).mul(scaling(side / 16.0, side / 16.0)))
+    let q = path(rounded(rect(1.0, 2.0, 14.0, 12.0), 2.5))
+    add_to(rounded(rect(2.2, 3.2, 11.6, 9.6), 1.4), mut q, true)
+    add_ellipse(mut q, 5.4, 6.3, 1.2, 1.2)
+    p.c.fill(q, .EvenOdd, .Solid(SOFT_LINE), .SrcOver)
+    p.c.fill(polygon([(3.2, 11.8), (6.2, 8.4), (7.9, 10.2), (10.2, 7.2), (12.8, 11.8)]), .NonZero, .Solid(SOFT_LINE), .SrcOver)
+    restore(mut p)
+}
+
+/// `area`, the content of box `b`, with the corners that its border leaves it.
+priv fn content_shape(v: View, b: u32, area: base.Rect) -> RBox {
+    let whole = border_box(v, b)
+    let shape = shrink(radii(v.css, style(v, b), whole, snap(whole, v.scale)), edges_add(snapped_border(v, b), v.tree.boxes[b].padding))
+    shape.r = area
+    shape
+}

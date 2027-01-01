@@ -1,0 +1,33 @@
+namespace web
+
+test "the place of a picture that is still to come is empty, and shows that it failed only when it did" {
+    let p = Page.open(net.Handle.offline()?, PageOptions { visuals: true, scripts: true, width: 100.0, height: 60.0 })
+    defer p.close()
+    let url = "https://pictures.test/slow"
+    p.host.image_ix.insert(url.clone(), 0)
+    p.host.images.push(ImageSlot { url: url.clone(), state: .Loading, w: 0.0, h: 0.0, ratio: 0.0, svg: false, users: [] })
+    let _ = p.set_content("<body style='margin:0'><img id=i alt=Words style='display:block;width:90px;height:50px'>", "https://pictures.test/")
+    let empty = p.screenshot(ShotOptions {})?
+    let _ = p.evaluate("i.src='slow';0")?
+    p.host.decide_images()
+    assert p.host.view.images.len() == 1 && p.host.images.len() == 1
+    let loading = p.screenshot(ShotOptions {})?
+    assert loading.px.all { x => x == 255 }
+    let before = std.bytes.Bytes.new()
+    p.host.mark_contents(mut before)
+    p.host.images[0].users = [p.host.at]
+    let _ = p.host.view.passive_images.insert(0)
+    image_arrived(mut p.host, 0, .None, "")
+    let after = std.bytes.Bytes.new()
+    p.host.mark_contents(mut after)
+    assert before.view_of() != after.view_of()
+    let failed = p.screenshot(ShotOptions {})?
+    assert failed.px != loading.px && failed.px != empty.px
+    // As in Chrome, round corners cut what stands for it too.
+    let _ = p.evaluate("i.removeAttribute('alt');i.style.width='50px';0")?
+    let corner = p.screenshot(ShotOptions {})?
+    assert corner.px[0] != 255
+    let _ = p.evaluate("i.style.borderRadius='50%';0")?
+    let round = p.screenshot(ShotOptions {})?
+    assert round.px[0] == 255 && round.px != loading.px
+}

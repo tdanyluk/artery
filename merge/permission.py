@@ -23,7 +23,7 @@ def git(*args):
 
 def files(ref):
     """The files that name the permission, in a commit or, without one, as they are now."""
-    lines = git("grep", "-l", NAME, *([ref] if ref else []), "--", "engine/pkg/*.blood").split()
+    lines = git("grep", "-l", NAME, *([ref] if ref else []), "--", "engine/*.blood").split()
     names = [line.split(":", 1)[1] if ref else line for line in lines]
     return [name for name in names if not name.startswith(OWN)]
 

@@ -331,6 +331,8 @@ pub struct View {
     /// Successful images already available to this document. Do not
     /// let cache choices reveal which images another frame requested.
     pub ready_images: Set<u32> = Set.new()
+    /// Ours: how many pictures will never come. Until then their places are empty.
+    pub failed_images: u32 = 0
     /// Nearby, off-screen lazy images count for network idle, not load.
     pub passive_images: Set<u32> = Set.new()
     /// Scroll position of the viewport.

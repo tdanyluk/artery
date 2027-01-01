@@ -333,7 +333,7 @@ priv fn image_arrived(mut h: Host, ix: u32, move bytes: Option<Vec<u8>>, content
     let back = h.at
     for i in 0..users.len() {
         h.enter(users[i])
-        if h.images[ix].state is .Done { h.view.ready_images.insert(ix) }
+        if h.images[ix].state is .Done { h.view.ready_images.insert(ix) } else { h.view.failed_images += 1 }
         if h.view.scripts.images.remove(ix) is .Some(nodes) {
             for n in nodes {
                 if h.view.images.lookup(n.ix) is .Some(current) && current.ix == ix {

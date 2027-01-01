@@ -125,6 +125,7 @@ priv fn paint_replaced(mut p: Painter, mut db: fonts.FontDb, v: View, b: u32) {
         }
     }
     if name == base.atom.IMG || (name == base.atom.INPUT && is_type(v.doc, n, "image")) {
+        if v.images.awaited.contains(n.ix) { return }
         // An element that never had a picture shows its alternative text, a failed one an icon too.
         paint_missing(mut p, mut db, v, b, area)
         return
@@ -174,24 +175,20 @@ priv fn sampling(v: View,b: u32) -> raster.Sampling {
     match prop(d,n,"image-rendering") { "pixelated" | "crisp-edges" => .Nearest, _ => .Smooth }
 }
 
-/// An `<img>` with nothing to show: a small icon and the alternative text.
+/// An `<img>` with nothing to show: a pale symbol and the alternative text, or a soft area: missing.blood.
 priv fn paint_missing(mut p: Painter, mut db: fonts.FontDb, v: View, b: u32, area: base.Rect) {
     let n = v.tree.boxes[b].node
     let label = layout.missing_label(v.doc, n)
     let asked = v.doc.has_attr(n, base.atom.SRC) || v.doc.has_attr(n, base.atom.SRCSET)
     if area.w < 4.0 || area.h < 4.0 { return }
     save(mut p)
-    clip_rect(mut p, area)
+    clip_box(mut p, content_shape(v, b, area))
     let x = area.x
     let y = area.y
-    if label.is_empty() && area.w > 16.0 && area.h > 16.0 {
-        // Nothing says what is missing, so a thin frame shows how big it is.
-        paint_border(mut p,v.scale,[css.BorderSide { width:1.0,style:.Solid,color:rgb(192,192,192) };4],plain(area),base.Edges { t:1.0,r:1.0,b:1.0,l:1.0 })
-        x += 2.0
-        y += 2.0
-    }
-    if (asked || !label.is_empty()) && area.right() - x >= 16.0 && area.bottom() - y >= 16.0 {
-        broken_icon(mut p, x, y)
+    if asked && label.is_empty() {
+        soft_place(mut p, area)
+    } else if asked && area.w >= 16.0 && area.h >= 16.0 {
+        soft_symbol(mut p, x, y, 16.0)
         x += 16.0
     }
     if !label.is_empty() {
@@ -217,39 +214,11 @@ priv fn paint_missing(mut p: Painter, mut db: fonts.FontDb, v: View, b: u32, are
     restore(mut p)
 }
 
-/// A landscape on a sheet of paper with a folded corner, torn across, 16 by 16.
-priv fn broken_icon(mut p: Painter, x: f32, y: f32) {
-    save(mut p)
-    concat(mut p, translate(x, y))
-    // The tear is a gap: the page shows through it.
-    broken_half(mut p, [(0.0,0.0),(16.0,0.0),(16.0,7.5),(7.5,16.0),(0.0,16.0)])
-    broken_half(mut p, [(16.0,10.5),(16.0,16.0),(10.5,16.0)])
-    restore(mut p)
-}
-
 priv fn polygon(points: [(f32, f32)]) -> raster.Path {
     let q = raster.Path.new()
     for i in 0..points.len() { if i == 0 { q.move_to(points[i].0, points[i].1) } else { q.line_to(points[i].0, points[i].1) } }
     q.close()
     q
-}
-
-priv fn broken_half(mut p: Painter, part: [(f32, f32)]) {
-    let line = rgb(155, 155, 155)
-    save(mut p)
-    p.c.clip_path(polygon(part), .NonZero)
-    p.c.fill(polygon([(0.0,0.0),(11.0,0.0),(16.0,5.0),(16.0,16.0),(0.0,16.0)]), .NonZero, .Solid(line), .SrcOver)
-    p.c.fill(polygon([(1.0,1.0),(10.0,1.0),(10.0,6.0),(15.0,6.0),(15.0,15.0),(1.0,15.0)]), .NonZero, .Solid(rgb(201, 218, 247)), .SrcOver)
-    p.c.fill(polygon([(11.0,1.4),(14.6,5.0),(11.0,5.0)]), .NonZero, .Solid(rgb(228, 228, 228)), .SrcOver)
-    let cloud = raster.Path.new()
-    add_ellipse(mut cloud, 4.6, 4.6, 2.3, 1.2)
-    add_ellipse(mut cloud, 5.4, 3.8, 1.5, 1.1)
-    p.c.fill(cloud, .NonZero, .Solid(base.WHITE), .SrcOver)
-    clip_rect(mut p, rect(1.0, 1.0, 14.0, 14.0))
-    let hill = raster.Path.new()
-    add_ellipse(mut hill, 7.6, 15.6, 6.4, 5.4)
-    p.c.fill(hill, .NonZero, .Solid(rgb(88, 170, 52)), .SrcOver)
-    restore(mut p)
 }
 
 /// Optional preparation before render_with: collect the largest visible use

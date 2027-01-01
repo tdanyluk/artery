@@ -31,6 +31,8 @@ pub struct Images {
     /// SVG `<image>`, an `<input type=image>`, a video's poster, a `<canvas>`, or an `<iframe>` painted
     /// at device scale to fill its content box. An element that isn't here has nothing to show.
     pub by_node: Map<u32, u32> = Map.new()
+    /// Ours: elements whose picture is still to come, by `NodeId.ix`. Their place stays empty, as in Chrome.
+    pub awaited: Set<u32> = Set.new()
     /// Non-unit srcset densities, by NodeId.ix. Different elements can
     /// select the same URL with different intrinsic CSS sizes.
     pub density: Map<u32, f32> = Map.new()

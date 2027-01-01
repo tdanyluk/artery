@@ -640,6 +640,7 @@ pub fn Host.prepare_pictures(mut h: Host, clip: base.Rect) {
     }
     h.view.frame_pictures.for_each { node, at => shown.push((node, at)) }
     for i in 0..shown.len() { h.pictures.by_node.insert(shown[i].0, shown[i].1) }
+    note_awaited(mut h)
     cv_pictures(mut h)
     h.clock.mark("image map")
 }
