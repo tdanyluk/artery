@@ -1,0 +1,59 @@
+namespace raster
+
+priv fn white_sheet() -> Canvas { Canvas.over(Bitmap { w: 40, h: 40, px: Vec.filled(6400, 255) }) }
+priv fn hole(mut c: Canvas) { c.fill(boxed(10.0, 10.0, 20.0, 20.0), .NonZero, .Solid(base.BLACK), .Hole) }
+
+test "a hole is see-through, and what is drawn over it blends with nothing" {
+    let c = white_sheet()
+    c.fill_rect(base.Rect { x: 0.0, y: 0.0, w: 40.0, h: 40.0 }, base.Color { r: 200, g: 0, b: 0, a: 255 })
+    hole(mut c)
+    c.fill_rect(base.Rect { x: 10.0, y: 10.0, w: 5.0, h: 20.0 }, base.Color { r: 0, g: 200, b: 0, a: 255 })
+    c.fill_rect(base.Rect { x: 15.0, y: 10.0, w: 5.0, h: 20.0 }, base.Color { r: 0, g: 0, b: 255, a: 128 })
+    let b = c.finish()
+    assert at(b, 5, 5) == (200, 0, 0, 255) && at(b, 25, 15) == (0, 0, 0, 0) && at(b, 9, 15) == (200, 0, 0, 255) && at(b, 30, 15) == (200, 0, 0, 255)
+    assert at(b, 12, 15) == (0, 200, 0, 255) && at(b, 17, 15) == (0, 0, 128, 128)
+}
+
+test "a hole goes through the groups around it, as strong as they are" {
+    let c = white_sheet()
+    c.push_layer(1.0, .SrcOver, [])
+    c.push_layer(0.5, .SrcOver, [])
+    hole(mut c)
+    c.pop_layer()
+    c.pop_layer()
+    // The next group at the same depth has none.
+    c.push_layer(1.0, .SrcOver, [])
+    c.fill_rect(base.Rect { x: 0.0, y: 0.0, w: 4.0, h: 4.0 }, base.BLACK)
+    c.pop_layer()
+    let b = c.finish()
+    assert at(b, 2, 2) == (0, 0, 0, 255) && at(b, 35, 35) == (255, 255, 255, 255)
+    let p = at(b, 20, 20)
+    assert p.0 == p.3 && p.3 >= 126 && p.3 <= 129
+}
+
+test "a group's clip and mask hold for its holes" {
+    let c = white_sheet()
+    c.save()
+    c.clip_rect(base.Rect { x: 0.0, y: 0.0, w: 20.0, h: 40.0 })
+    c.push_layer(1.0, .SrcOver, [])
+    hole(mut c)
+    c.push_layer(1.0, .DstIn, [])
+    c.fill_rect(base.Rect { x: 0.0, y: 0.0, w: 40.0, h: 20.0 }, base.BLACK)
+    c.pop_layer()
+    c.pop_layer()
+    c.restore()
+    let b = c.finish()
+    assert at(b, 15, 15) == (0, 0, 0, 0)
+    assert at(b, 25, 15) == (255, 255, 255, 255) && at(b, 15, 25) == (255, 255, 255, 255)
+}
+
+test "a hole that moves is noted as a change" {
+    let notes: Vec<Notes> = []
+    for x in [0.0f32, 0.0, 3.0] {
+        let c = Canvas.noting(40, 40, 0, 0)
+        c.fill(boxed(x, 10.0, 20.0, 20.0), .NonZero, .Solid(base.BLACK), .Hole)
+        notes.push(c.take_notes())
+    }
+    let all = Area { x0: 0, y0: 0, x1: 40, y1: 40 }
+    assert changed(notes[0].list, notes[1].list, all).is_empty() && !changed(notes[1].list, notes[2].list, all).is_empty()
+}

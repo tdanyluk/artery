@@ -98,7 +98,7 @@ priv fn tool_browser(mut f:Front) -> Option<ToolBrowser> needs { std.sys.Random 
     let dir = f.cfg.tool_policy.downloads.clone()
     if !f.cfg.pipe && dir != "" { dir = std.path.join(dir,ctx) }
     let downloads = if dir == "" { "{}" } else { "{\"behavior\":\"allow\",\"downloadPath\":${q(dir)}}" }
-    f.contexts.push(Context { id:ctx.clone(), storage:Map.new(), names:Map.new(), downloads })
+    f.contexts.push(Context { id:ctx.clone(), storage:Map.new(), downloads })
     .Some(ToolBrowser { context:ctx })
 }
 

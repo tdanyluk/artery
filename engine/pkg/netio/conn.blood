@@ -662,6 +662,7 @@ priv fn Io.conn_read(mut io: Io, ci: u32)
         }
         if n < 4096 { break }
     }
+    if io.conns[c].gen == gen { io.file_hold(ci) }
     if io.conns[c].live && io.conns[c].gen == gen && io.conns[c].tx_at < io.conns[c].tx.len() { let _ = io.conn_flush(ci) }
 }
 

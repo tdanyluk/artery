@@ -1,0 +1,33 @@
+namespace net
+
+test "a stream that is held gets no more room until it goes on" {
+    let p = joined(2)
+    let body: Vec<u8> = []
+    for _i in 0..16_384 { body.push('x') }
+    let b = std.bytes.Bytes.new()
+    for id in [1u32, 3] { h2_frame(mut b, 1, 4, id, block([(":status", "200")])) }
+    for _i in 0..3 { h2_frame(mut b, 0, 0, 1, body) }
+    p.h.hold(1)
+    let _ = told(mut p, b)
+    // The connection's window is renewed, for the other stream, and not the stream's own.
+    assert p.out.len() == 13 && p.out.view_of()[8] == 0
+    p.out.clear()
+    p.h.go_on(1, mut p.out)
+    assert p.out.len() == 13 && p.out.view_of()[8] == 1
+    assert std.bytes.load_u32_be(p.out, 9) == 3 * 16_384
+    p.out.clear()
+    p.h.go_on(1, mut p.out)
+    p.h.go_on(9, mut p.out)
+    assert p.out.is_empty()
+}
+
+test "a stream that goes on with most of its room left says nothing" {
+    let p = joined(1)
+    let b = std.bytes.Bytes.new()
+    h2_frame(mut b, 1, 4, 1, block([(":status", "200")]))
+    h2_frame(mut b, 0, 0, 1, "hello")
+    p.h.hold(1)
+    let _ = told(mut p, b)
+    p.h.go_on(1, mut p.out)
+    assert p.out.is_empty()
+}

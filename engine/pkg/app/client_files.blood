@@ -1,7 +1,20 @@
-/// Ours: a window around the engine may save downloads and choose files for a page, while pages still can't open
-/// `file:` addresses. BLOOD_BROWSER_CLIENT_FILES says so; whoever started the engine set it, no client can.
+/// Ours: what the window around the engine allows with its environment. Whoever started the engine set it, no client can.
+///
+/// BLOOD_BROWSER_CLIENT_FILES=1: a client may save downloads and choose files for a page, while pages still can't open
+/// `file:` addresses.
+///
+/// BLOOD_BROWSER_CACHE_DIR=<an absolute folder>: pages keep answers there for the next run, and only those that came
+/// without cookies or a login and aren't for one person (netio/cache.blood, cache_seal.blood). Without it nothing goes to
+/// disk: a private window doesn't set it. The files are `*.response`, each whole or absent; the window limits the folder
+/// by deleting some, at any time. To empty the cache it deletes them all and sends `Network.clearBrowserCache` to each page.
 namespace app
 
 priv fn let_client_files(mut cfg: CdpConfig) needs { std.sys.Env } {
     if std.sys.Env.var("BLOOD_BROWSER_CLIENT_FILES") is .Some(v) { cfg.page.client_files = v == "1" }
+    if std.sys.Env.var("BLOOD_BROWSER_CACHE_DIR") is .Some(dir) && std.path.OsPath.from_str(dir).is_absolute() { cfg.page.cache_dir = dir }
+}
+
+/// Only a client's own pages use the folder, not those of a context it made for something apart, as in Chrome.
+priv fn page_cache_dir(f: Front, c: u64) -> str {
+    if c == 0 || f.peers.any({ p => p.fd >= 0 && p.home == f.contexts[c].id }) { f.cfg.page.cache_dir.clone() } else { "" }
 }

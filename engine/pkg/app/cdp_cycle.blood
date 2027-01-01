@@ -261,6 +261,7 @@ priv fn serve_assignment(q: Crew, out: std.sync.Sink<Vec<u8>>, mut line: Line, m
     let settings = net_config(job) ?? return 0
     settings.block_requests = config.block_requests.clone()
     settings.allow_origins = config.allow_origins.clone()
+    settings.cache_dir = config.cache_dir.clone()
 
     let cmds = std.sync.Channel.unbounded<net.Cmd>()
     let events = std.sync.Channel.unbounded<net.Event>()

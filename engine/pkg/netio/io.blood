@@ -65,6 +65,10 @@ priv struct Job {
     validation_protocol: str = ""
     validation_headers: Vec<Header> = []
     keep: Vec<CacheKeep> = []
+    /// Ours: the answer is a file, and so much of it is on the disk. See file_flow.blood.
+    file: bool = false
+    took: u64 = 0
+    held: bool = false
 }
 
 @derive(Copy, Eq, Show)
@@ -471,6 +475,7 @@ priv fn Io.command(mut io: Io, move c: net.Cmd)
             }
         }
         .Upload { id, bytes, last } => io.upload_chunk(id,bytes,last)
+        .Took { id, bytes } => io.file_took(id, bytes)
         .Cancel(id) => { if io.ids.get_cloned(id.raw) is .Some(j) { io.job_fail(j, .Aborted, "cancelled") } }
         .Cookie { id, url, set, top, above } => {
             let text = io.document_cookie(url,set,top,above)

@@ -1,0 +1,65 @@
+namespace app
+
+priv const LASTING: str = "{\"name\":\"a\",\"value\":\"1\",\"domain\":\"a.test\",\"path\":\"/\",\"expires\":9000000000}"
+priv const SESSION: str = "{\"name\":\"s\",\"value\":\"1\",\"domain\":\"a.test\",\"path\":\"/\",\"expires\":-1}"
+priv const PAST: str = "{\"name\":\"p\",\"value\":\"1\",\"domain\":\"a.test\",\"path\":\"/\",\"expires\":5}"
+
+priv fn a_context() -> Context { Context { id: "c", storage: Map.new() } }
+priv fn parsed(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
+priv fn with_jar(list: str) -> str { cookies_json(cookies_of(parsed("[$list]"))) }
+
+test "a profile comes whole at first, then only what changed, then the mark alone" {
+    let c = a_context()
+    c.cookies = with_jar("$LASTING,$SESSION,$PAST")
+    mark_profile(mut c, 1000, true)
+    let v = parsed(profile_json(c, -1.0, 100))
+    assert j_at(v, "cookies").len() == 1 && j_has(v, "storage") && j_has(v, "databases")
+    let mark = j_num(v, "mark", 0.0)
+    assert mark >= 1000.0
+    mark_profile(mut c, 5000)
+    assert profile_json(c, mark, 100) == "{\"mark\":${mark.to_u64()}}"
+    c.storage_mark += 1
+    mark_profile(mut c, 6000)
+    let w = parsed(profile_json(c, mark, 100))
+    assert !j_has(w, "cookies") && j_has(w, "storage") && !j_has(w, "databases") && j_num(w, "mark", 0.0) == 6000.0
+    databases_changed(mut c)
+    mark_profile(mut c, 10)
+    let x = parsed(profile_json(c, 6000.0, 100))
+    assert !j_has(x, "storage") && j_has(x, "databases") && j_num(x, "mark", 0.0) == 6001.0
+    // A mark from nowhere: all of it.
+    assert j_has(parsed(profile_json(c, 9999999.0, 100)), "cookies")
+}
+
+test "a cookie of the session doesn't move the mark, a lasting one does" {
+    let c = a_context()
+    c.cookies = with_jar(LASTING)
+    mark_profile(mut c, 1000, true)
+    let mark = c.profile.mark
+    c.cookies = with_jar("$LASTING,$SESSION")
+    mark_profile(mut c, 2000)
+    assert c.profile.mark == mark
+    c.cookies = with_jar(SESSION)
+    mark_profile(mut c, 3000)
+    assert c.profile.mark == 3000 && profile_json(c, mark.to_f64(), 100) == "{\"mark\":3000,\"cookies\":[]}"
+}
+
+test "a profile given back is the one that was told, without what makes no sense" {
+    let c = a_context()
+    c.cookies = with_jar(LASTING)
+    c.storage = stores_of(parsed("[[\"https://a.test\",{\"k\":\"v\\u0000\\\"\"}]]"))
+    assert web.replace_image(mut c.databases, web.DatabaseImage { origin: "https://a.test", name: "d", body: "{\"version\":1}" })
+    mark_profile(mut c, 1000, true)
+    let text = profile_json(c, -1.0, 100)
+    let d = a_context()
+    take_profile(mut d, parsed(text), 100)
+    mark_profile(mut d, 1000, true)
+    assert profile_json(d, -1.0, 100) == text
+    let bad = "{\"cookies\":[1,{\"name\":\"x\"},$PAST,{\"name\":\"n\",\"domain\":\"a.test\",\"sameSite\":\"None\"}],\"storage\":[[\"nonsense\",{\"a\":\"b\"}],7],\"databases\":[3,{\"origin\":\"null\",\"name\":\"a\",\"body\":\"b\"},{\"origin\":\"https://a.test/x\",\"name\":\"a\",\"body\":\"b\"}]}"
+    take_profile(mut d, parsed(bad), 100)
+    assert d.cookies == "[]" && d.storage.is_empty() && d.databases.is_empty()
+    // A part that isn't given stays.
+    let e = a_context()
+    take_profile(mut e, parsed(text), 100)
+    take_profile(mut e, parsed("{\"storage\":[]}"), 100)
+    assert e.cookies != "[]" && e.storage.is_empty() && e.databases.len() == 1
+}

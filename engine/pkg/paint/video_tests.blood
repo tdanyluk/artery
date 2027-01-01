@@ -31,3 +31,65 @@ test "what lies over a video a client plays says how much shows through" {
     // The solid box, the half see-through one, the bare video, and the page beside it.
     assert at(open, 5, 5) == 0 && at(open, 5, 30) >= 126 && at(open, 5, 30) <= 129 && at(open, 50, 50) == 255 && at(open, 90, 90) == 0
 }
+
+/// A page with a video 80 by 60, and `over` lying over its left part.
+priv fn hole_page(css_text: str, mark: str) -> (dom.Document, css.Styles, layout.Tree, base.NodeId) {
+    let d = dom.Document.new()
+    let h = d.create_element("html")
+    d.append(d.root, h)
+    let body = d.create_element("body")
+    d.append(h, body)
+    let outer = d.create_element("main")
+    d.append(body, outer)
+    let v = d.create_element("video")
+    d.append(outer, v)
+    let over = d.create_element("nav")
+    d.append(body, over)
+    d.set_attr(v, d.atoms.intern(PLAYED), mark)
+    let e = css.Engine.new(css.Media {})
+    e.set_sheets([css.parse_sheet("html,body,main,nav,video{display:block;margin:0}video{width:80px;height:60px;background:#00f}nav{position:absolute;left:0;top:0;width:20px;height:20px;background:rgba(0,255,0,.5)}$css_text", "")])
+    let st = e.style_all(mut d)
+    let db = fonts.FontDb.new()
+    let t = layout.run(d, st, mut db, Map.new(), layout.Options { viewport: base.Size { w: 100.0, h: 100.0 } })
+    (move d, move st, move t, v)
+}
+
+priv fn hole_picture(css_text: str, mark: str, images: Images) -> raster.Bitmap {
+    let (d, st, t, _) = move hole_page(css_text, mark)
+    let cache = Cache.new()
+    let db = fonts.FontDb.new()
+    render_with(mut cache, t, d, st, mut db, images, Options { clip: rect(0.0, 0.0, 100.0, 100.0), video: .Some(HOLE) })
+}
+
+priv fn alpha_at(b: raster.Bitmap, x: u64, y: u64) -> u8 { b.px[(y * 100 + x) * 4 + 3] }
+
+test "a played video is a hole, and what lies over it blends with nothing" {
+    let b = hole_picture("", "7", Images.new())
+    assert alpha_at(b, 50, 50) == 0 && pixel(b, 90, 90) == base.WHITE && alpha_at(b, 79, 30) == 0 && pixel(b, 80, 30) == base.WHITE
+    assert alpha_at(b, 10, 10) >= 127 && alpha_at(b, 10, 10) <= 128 && b.px[(10 * 100 + 10) * 4] == 0
+}
+
+test "the hole is as large as the video's picture, and as round as its box" {
+    // 80 by 60 holds a picture of 2 to 1 between two stripes of 10.
+    let b = hole_picture("video{object-fit:contain}", "7 200 100", Images.new())
+    assert pixel(b, 50, 5) == base.Color { r: 0, g: 0, b: 255, a: 255 } && alpha_at(b, 50, 15) == 0 && alpha_at(b, 50, 49) == 0 && alpha_at(b, 50, 55) == 255
+    let wide = hole_picture("video{object-fit:cover}", "7 200 100", Images.new())
+    assert alpha_at(wide, 50, 5) == 0 && pixel(wide, 85, 30) == base.WHITE
+    let round = hole_picture("video{border-radius:30px;background:none}", "7", Images.new())
+    assert pixel(round, 79, 59) == base.WHITE && alpha_at(round, 50, 30) == 0
+}
+
+test "a hole in a group shows no page below it" {
+    for css_text in ["main{isolation:isolate}", "main{opacity:.999}", "main{mix-blend-mode:normal;will-change:opacity;isolation:isolate}"] {
+        assert alpha_at(hole_picture(css_text, "7", Images.new()), 50, 50) <= 1
+    }
+}
+
+test "the value of the mark is a number and a size" {
+    let (d, _, _, v) = move hole_page("", "12 640 360")
+    assert played(d, v) == (12, 640.0, 360.0)
+    for bad in ["", "x y z", "-1 1e9 99999999"] {
+        d.set_attr(v, d.atoms.intern(PLAYED), bad)
+        assert played(d, v) == (0, 0.0, 0.0)
+    }
+}

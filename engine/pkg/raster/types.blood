@@ -56,6 +56,8 @@ pub enum Blend {
     SrcOver, SrcIn, SrcOut, SrcAtop, DstOver, DstIn, DstOut, DstAtop, Xor, Copy, Lighter
     Multiply, Screen, Overlay, Darken, Lighten, ColorDodge, ColorBurn, HardLight, SoftLight
     Difference, Exclusion, Hue, Saturation, Color, Luminosity
+    /// Ours: see-through down to what is below the canvas. Only for `Canvas.fill`: hole.blood.
+    Hole
 }
 
 /// `Smooth` is what `<img>` and CSS backgrounds use: mipmaps when shrinking, bilinear otherwise.

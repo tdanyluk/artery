@@ -1,0 +1,130 @@
+namespace app
+
+priv const GUID: str = "0123456789ABCDEF0123456789ABCDEF"
+
+/// A front process with two windows whose page processes are still to come, so what they are told is kept.
+priv fn a_front(dir: str) -> Front needs { std.sys.Host } fails { std.sys.IoError } {
+    let cfg = CdpConfig { page: CdpPageConfig { client_files: true } }
+    let f = Front { cfg: move cfg, poller: std.sys.Poll.open()?, port: 0, browser_id: "b", by_sid: Map.new(), env: [], scratch: std.bytes.Bytes.new() }
+    f.contexts.push(Context { id: "c", storage: Map.new(), downloads: "{\"behavior\":\"allow\",\"downloadPath\":${q(dir)}}" })
+    for id in ["t", "u"] { f.targets.push(Target { id: base.own(id), tab: "", ctx: "c", waiting: true, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() }) }
+    move f
+}
+
+priv fn tab_says(mut f: Front, t: u64, text: str) needs { std.sys.Host, Sys } { front_download(mut f, t, 0, std.json.Value.parse(text) ?? .Null) }
+
+priv fn a_piece(at: u64, bytes: [u8]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_str(GUID)
+    b.push_u64_le(at)
+    b.push_bytes(bytes)
+    std.slice.to_vec(b.view_of())
+}
+
+priv fn names_in(dir: str) -> str needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list(dir) ?? [] { names.push(e.name.clone()) }
+    names.sort()
+    std.text.join(names, ",")
+}
+
+/// What the front process told the page of a window since the last time.
+priv fn told_page(mut f: Front, t: u64) -> str {
+    let all = ""
+    while take_frame(mut f.targets[t].tx) is .Some(x) { all.push(std.text.from_utf8_lossy(x.body)) }
+    all
+}
+
+priv const BEGIN: str = "{\"op\":\"download\",\"guid\":\"0123456789ABCDEF0123456789ABCDEF\",\"url\":\"http://a/x\",\"name\":\"../a.txt\",\"total\":5}"
+priv const DONE: str = "{\"op\":\"downloaded\",\"guid\":\"0123456789ABCDEF0123456789ABCDEF\",\"size\":5}"
+
+test "a download is written in pieces, and has its name only when it is whole" {
+    provide { std.sys.Host, Sys } {
+        let tmp = std.r#test.TempDir.with_prefix("pieces")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let f = a_front(tmp.path())?
+        for want in [".._a.txt", ".._a (1).txt"] {
+            tab_says(mut f, 0, BEGIN)
+            download_piece(mut f, 0, a_piece(0, b"he"))
+            assert names_in(tmp.path()).contains(".._a.txt.part")
+            // Another page knows the guid, and may do nothing with it.
+            download_piece(mut f, 1, a_piece(2, b"XX"))
+            tab_says(mut f, 1, DONE)
+            tab_says(mut f, 1, BEGIN)
+            download_piece(mut f, 0, a_piece(2, b"llo"))
+            tab_says(mut f, 0, DONE)
+            assert f.files.is_empty() && std.sys.Fs.read_text(std.path.join(tmp.path(), want))? == "hello"
+        }
+        assert names_in(tmp.path()) == ".._a (1).txt,.._a.txt"
+        std.sys.Poll.close(mut f.poller)?
+    }
+}
+
+test "the page hears what is written, a piece at a time" {
+    provide { std.sys.Host, Sys } {
+        let tmp = std.r#test.TempDir.with_prefix("took")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let f = a_front(tmp.path())?
+        tab_says(mut f, 0, BEGIN)
+        let half: Vec<u8> = []
+        half.resize_u8(PIECE / 2, 7)
+        download_piece(mut f, 0, a_piece(0, half))
+        assert told_page(mut f, 0) == ""
+        download_piece(mut f, 0, a_piece(PIECE / 2, half))
+        assert told_page(mut f, 0) == "{\"op\":\"took\",\"guid\":\"$GUID\",\"bytes\":1048576}"
+        drop_all_downloads(mut f)
+        assert names_in(tmp.path()) == ""
+        std.sys.Poll.close(mut f.poller)?
+    }
+}
+
+test "a download that breaks the rules, fails, is cancelled or loses its page leaves nothing" {
+    provide { std.sys.Host, Sys } {
+        let tmp = std.r#test.TempDir.with_prefix("broken")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let f = a_front(tmp.path())?
+        let large: Vec<u8> = []
+        large.resize_u8(PIECE + 1, 7)
+        for how in 0..7 {
+            tab_says(mut f, 0, BEGIN)
+            download_piece(mut f, 0, a_piece(0, b"he"))
+            assert f.files.len() == 1 && f.files[0].written == 2
+            match how {
+                0 => download_piece(mut f, 0, a_piece(1, b"llo"))
+                1 => download_piece(mut f, 0, a_piece(3, b"llo"))
+                2 => download_piece(mut f, 0, a_piece(2, large))
+                3 => tab_says(mut f, 0, DONE)
+                4 => tab_says(mut f, 0, "{\"op\":\"downloaded\",\"guid\":\"$GUID\",\"failed\":true}")
+                5 => front_cancel_download(mut f, 0, GUID)
+                _ => drop_downloads_of(mut f, 0)
+            }
+            assert f.files.is_empty() && names_in(tmp.path()) == ""
+            // The page stops, unless it was the one that said so.
+            assert (told_page(mut f, 0) != "") == (how != 3 && how != 4)
+        }
+        std.sys.Poll.close(mut f.poller)?
+    }
+}
+
+test "a download that isn't allowed, has no good guid or is one too many is never written" {
+    provide { std.sys.Host, Sys } {
+        let tmp = std.r#test.TempDir.with_prefix("denied")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let f = a_front(tmp.path())?
+        for guid in ["", "../../../../../../../../../../abcd", "0123456789abcdef0123456789abcdef"] {
+            tab_says(mut f, 0, "{\"op\":\"download\",\"guid\":${q(guid)},\"name\":\"a\"}")
+        }
+        assert f.files.is_empty()
+        for i in 0..MOST_DOWNLOADS + 1 { tab_says(mut f, 0, "{\"op\":\"download\",\"guid\":\"${hex_id()}\",\"name\":\"a$i\"}") }
+        assert f.files.len() == MOST_DOWNLOADS
+        drop_all_downloads(mut f)
+        let allowed = std.mem.replace(mut f.contexts[0].downloads, "{\"behavior\":\"deny\"}")
+        tab_says(mut f, 0, BEGIN)
+        f.contexts[0].downloads = move allowed
+        f.cfg.page.files = false
+        f.cfg.page.client_files = false
+        tab_says(mut f, 0, BEGIN)
+        assert f.files.is_empty() && names_in(tmp.path()) == ""
+        std.sys.Poll.close(mut f.poller)?
+    }
+}

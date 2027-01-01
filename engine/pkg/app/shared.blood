@@ -101,15 +101,17 @@ priv fn shared_shot(mut c: Cdp, mut p: web.Page, v: std.json.Value) -> str needs
     let was = p.host.o.scale
     p.host.o.scale = was * std.f64.clamp(j_num(k, "scale", 1.0), 0.01, 4.0).to_f32()
     p.host.o.without_still = j_bool(v, "withoutStill", false)
-    p.host.o.video = .Some(base.BLACK)
+    let hole = j_bool(v, "hole", casts_hole(c))
+    p.host.o.video = .Some(if hole { paint.HOLE } else { base.BLACK })
     let shot = try {
         let area = p.screenshot_clip(web.ShotOptions { clip: .Some(clip), transparent: false })?
         screenshot(mut p, area, false)?
     }
+    let videos = if hole { ",${hole_list(c, mut p, clip)}" } else { "" }
     p.host.o.scale = was
     p.host.o.without_still = false
     p.host.o.video = .None
     let m = match move shot { .Ok(m) => move m, .Err(e) => fail cdp_fail("Unable to capture screenshot: ${e.message}") }
     let lent = c.shelf.lend(m.w, m.h, m.px.view_of()) ?? fail cdp_fail("No shared memory for a picture")
-    "{${page_rows(p)},\"shared\":$lent}"
+    "{${page_rows(p)},\"shared\":$lent$videos}"
 }

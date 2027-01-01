@@ -1,0 +1,92 @@
+namespace net
+
+priv const SEALED_URL: str = "https://a.test/site.css"
+
+priv fn kept_answer() -> CacheKeep {
+    CacheKeep {
+        meta: Metadata {
+            url: SEALED_URL, reason: "OK", partition: "https://top.test https://top.test true", stored: 1000, until: 2000, disk: true
+            absent: ["cookie", "authorization"], vary: [Header { name: "cookie", value: "" }, Header { name: "authorization", value: "" }]
+            headers: [Header { name: "cache-control", value: "max-age=1000" }, Header { name: "content-length", value: "9" }]
+        }, bytes: std.bytes.of_str("body{a:b}")
+    }
+}
+
+priv fn loaded(dir: str, move k: CacheKeep) -> Option<CacheKeep> needs { std.sys.Fs } {
+    let c = Cache.new(1_000_000, dir)
+    restore_entry(mut c, move k, true)
+    cache_load(dir, SEALED_URL, 1_000_000)
+}
+
+test "an answer on disk comes back whole, and nothing is written without a folder" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("cache")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let .Some(back) = loaded(tmp.path(), kept_answer()) else { assert false; return }
+        assert back.bytes == std.bytes.of_str("body{a:b}") && back.meta.until == 2000 && back.meta.headers.len() == 2
+        assert std.sys.Fs.list(tmp.path())?.len() == 1
+        assert cache_load(tmp.path(), "https://a.test/other.css", 1_000_000).is_none()
+        let private = kept_answer()
+        private.meta.disk = false
+        private.meta.url = "https://a.test/mine.css"
+        let c = Cache.new(1_000_000, tmp.path())
+        restore_entry(mut c, move private, true)
+        let memory = Cache.new(1_000_000, "")
+        restore_entry(mut memory, kept_answer(), true)
+        assert memory.count == 1 && std.sys.Fs.list(tmp.path())?.len() == 1
+    }
+}
+
+test "a file of the cache that is cut, changed, or another address's is a miss" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("cache")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        assert loaded(tmp.path(), kept_answer()).is_some()
+        let path = cache_path(tmp.path(), SEALED_URL)
+        let whole = std.sys.Fs.read(path)?
+        for n in 0..whole.len() {
+            std.sys.Fs.write_atomic(path, whole[..n])?
+            assert cache_load(tmp.path(), SEALED_URL, 1_000_000).is_none()
+            let bent = whole.clone()
+            bent[n] = bent[n] ^ 1
+            std.sys.Fs.write_atomic(path, bent)?
+            assert cache_load(tmp.path(), SEALED_URL, 1_000_000).is_none()
+        }
+        let long = whole.clone()
+        long.push_bytes(b"x")
+        std.sys.Fs.write_atomic(path, long)?
+        assert cache_load(tmp.path(), SEALED_URL, 1_000_000).is_none()
+        std.sys.Fs.write_atomic(cache_path(tmp.path(), "https://b.test/"), whole)?
+        assert cache_load(tmp.path(), "https://b.test/", 1_000_000).is_none()
+        std.sys.Fs.write_atomic(path, whole)?
+        assert cache_load(tmp.path(), SEALED_URL, 1_000_000).is_some()
+        assert cache_load(tmp.path(), SEALED_URL, 4).is_none()
+    }
+}
+
+test "a file with a right sum still has to be an answer the cache would have kept" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("cache")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        for i in 0..9 {
+            let k = kept_answer()
+            match i {
+                0 => k.meta.headers.push(Header { name: "set-cookie", value: "a=b" })
+                1 => k.meta.headers.push(Header { name: "x", value: "a\r\nset-cookie: b=c" })
+                2 => k.meta.headers.push(Header { name: "Set-Cookie", value: "a=b" })
+                3 => k.meta.headers[0].value = "private, max-age=1000"
+                4 => k.meta.absent = ["authorization"]
+                5 => k.meta.status = 99
+                6 => k.meta.until = std.i64.MAX
+                7 => k.meta.headers[1].value = "8"
+                _ => k.meta.age = -5
+            }
+            assert loaded(tmp.path(), move k).is_none()
+        }
+        assert cache_unseal(cache_seal(b"no answer at all")) == .Some(std.bytes.of_str("no answer at all"))
+        std.sys.Fs.write_atomic(cache_path(tmp.path(), SEALED_URL), cache_seal(b"no answer at all"))?
+        assert cache_load(tmp.path(), SEALED_URL, 1_000_000).is_none()
+        std.sys.Fs.write_atomic(cache_path(tmp.path(), SEALED_URL), cache_seal(b"{}\n"))?
+        assert cache_load(tmp.path(), SEALED_URL, 1_000_000).is_none()
+    }
+}

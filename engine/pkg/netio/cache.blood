@@ -134,11 +134,11 @@ priv fn cache_load(dir: str, url: str, limit: u64) -> Option<CacheKeep> needs { 
     let .Some(s) = (try std.sys.Fs.stat(path)).ok() else { return .None }
     if !(s.kind is .File) || (s.len > limit && s.len - limit > 524288) { return .None }
     let .Some(blob) = (try std.sys.Fs.read_regular_bounded_nofollow(path, s.len)).ok() else { return .None }
-    let raw = std.bytes.Bytes.into_vec(move blob)
+    let raw = cache_unseal(blob) ?? return .None
     let n = std.bytes.find_byte(raw, 0, raw.len(), '\n')
     if n >= raw.len() || n > 524288 || raw.len() - n - 1 > limit { return .None }
     let .Some(meta) = (try std.json.decode<Metadata>(std.bytes.to_str(raw.view_of()[0..n]) ?? "")).ok() else { return .None }
-    if meta.url != url || !meta.disk { return .None }
+    if meta.url != url || !meta.disk || !cache_plausible(meta, raw.len() - n - 1) { return .None }
     .Some(CacheKeep { meta: move meta, bytes: raw.slice(n + 1, raw.len()) })
 }
 
@@ -194,7 +194,7 @@ priv fn Cache.save(mut cache: Cache, move k: CacheKeep, write: bool) needs { std
         data.push_byte('\n')
         data.push_bytes(k.bytes)
         let _ = try std.sys.Fs.make_dir_all(cache.dir)
-        let _ = try std.sys.Fs.write_atomic(cache_path(cache.dir, k.meta.url), data)
+        let _ = try std.sys.Fs.write_atomic(cache_path(cache.dir, k.meta.url), cache_seal(data))
     }
     let dup: Vec<u32> = []
     if cache.by_url.get_view(k.meta.url) is .Some(list) {
@@ -507,8 +507,8 @@ pub fn Io.cache_end(mut io: Io, j: u64) needs { std.sys.Fs } {
 }
 
 /// Restore without writing to disk or bypassing eviction.
-priv fn restore_entry(mut cache: Cache, move item: CacheKeep) needs { std.sys.Fs } {
-    cache.save(move item, false)
+priv fn restore_entry(mut cache: Cache, move item: CacheKeep, write: bool = false) needs { std.sys.Fs } {
+    cache.save(move item, write)
 }
 
 /// Conditional requests are author-controlled validations. Do not mix

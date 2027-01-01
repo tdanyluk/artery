@@ -43,3 +43,76 @@ priv fn frame_plays(mut h: Host, depth: u32) -> bool {
     }
     false
 }
+
+/// A video that a client plays. `place` is that of its picture, all of it, and `shown` what the boxes around it let
+/// through, both from the corner of the viewport in CSS pixels. `number`: the client's own, from the mark.
+pub struct PlayedVideo { pub doc: u32, pub node: base.NodeId, pub number: u32, pub place: base.Rect, pub shown: base.Rect }
+
+priv const MOST_VIDEOS: u64 = 64
+priv const EVERYWHERE: base.Rect = base.Rect { x: -1.0e7, y: -1.0e7, w: 2.0e7, h: 2.0e7 }
+
+/// All of them on the page, also outside of what the viewport shows now, and those in its frames.
+pub fn Host.played_videos(mut h: Host) -> Vec<PlayedVideo> {
+    let out: Vec<PlayedVideo> = []
+    played_in(mut h, mut out, EVERYWHERE, 0)
+    out
+}
+
+/// Those of the current document that show in `port` of its viewport.
+priv fn played_in(mut h: Host, mut out: Vec<PlayedVideo>, port: base.Rect, depth: u32) {
+    if h.doc.atoms.find(paint.PLAYED).is_some() {
+        for i in 0..h.view.tree.boxes.len() {
+            let n = h.view.tree.boxes[i].node
+            if !paint.plays(h.doc, n) || n.ix >= h.view.tree.of_node.len() || h.view.tree.of_node[n.ix].to_u64() != i { continue }
+            if out.len() < MOST_VIDEOS && played_one(h, i.to_u32(), n, port) is .Some(v) { out.push(v) }
+        }
+    }
+    if depth > 4 { return }
+    for (node, d) in frame_docs(h) { played_inside(mut h, mut out, port, base.NodeId { ix: node }, d, depth) }
+}
+
+priv fn played_one(h: Host, b: u32, n: base.NodeId, port: base.Rect) -> Option<PlayedVideo> {
+    let x: view layout.LBox = h.view.tree.boxes[b]
+    let area = base.Rect { x: x.border.l + x.padding.l, y: x.border.t + x.padding.t, w: x.w - x.border.l - x.border.r - x.padding.l - x.padding.r, h: x.h - x.border.t - x.border.b - x.padding.t - x.padding.b }
+    let picture = paint.video_box(h.view.styles, h.view.styles.pool[x.style], h.doc, n, area)
+    let m = box_matrix(h, b, layout.NONE)
+    let (number, _, _) = paint.played(h.doc, n)
+    let place = map_bounds(m, picture)
+    let shown = shared_rect(h, IntersectionObserver {}, n, port)?.intersect(map_bounds(m, area)).intersect(place)
+    if shown.is_empty() { .None } else { .Some(PlayedVideo { doc: h.at, node: n, number, place, shown }) }
+}
+
+/// Those of document `d`, which frame element `n` shows, moved to where that is.
+priv fn played_inside(mut h: Host, mut out: Vec<PlayedVideo>, port: base.Rect, n: base.NodeId, d: u32, depth: u32) {
+    let me = h.at
+    let found: Vec<PlayedVideo> = []
+    h.enter(d)
+    let own = base.Rect { x: 0.0, y: 0.0, w: h.view.size.w, h: h.view.size.h }
+    played_in(mut h, mut found, own, depth + 1)
+    h.enter(me)
+    if found.is_empty() { return }
+    let m = frame_matrix(mut h, n) ?? return
+    let around = shared_rect(h, IntersectionObserver {}, n, port) ?? return
+    for v in found {
+        let shown = map_bounds(m, v.shown).intersect(around)
+        if out.len() < MOST_VIDEOS && !shown.is_empty() { out.push(PlayedVideo { doc: v.doc, node: v.node, number: v.number, place: map_bounds(m, v.place), shown }) }
+    }
+}
+
+/// Where the picture of the current document's viewport has holes, as parts of it. None unless the page is painted with
+/// holes.
+priv fn frame_holes(mut h: Host) -> Vec<base.Rect> {
+    if h.o.video != .Some(paint.HOLE) { return [] }
+    let own = base.Rect { x: 0.0, y: 0.0, w: h.view.size.w, h: h.view.size.h }
+    if own.is_empty() { return [] }
+    let found: Vec<PlayedVideo> = []
+    played_in(mut h, mut found, own, 0)
+    let out: Vec<base.Rect> = []
+    for v in found { out.push(base.Rect { x: v.shown.x / own.w, y: v.shown.y / own.h, w: v.shown.w / own.w, h: v.shown.h / own.h }) }
+    out
+}
+
+priv fn keep_holes(mut h: Host, frame: u32, move holes: Vec<base.Rect>) {
+    let at = h.view.frame_pictures.lookup(frame) ?? return
+    if holes.is_empty() { let _ = h.pictures.holes.remove(at) } else { h.pictures.holes.insert(at, move holes) }
+}

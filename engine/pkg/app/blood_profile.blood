@@ -1,0 +1,114 @@
+/// Ours: what a window keeps of a browser context for its next start, asked for every 2 s and given back at once.
+///
+/// `Blood.getProfile {since?}` answers `{mark}` and, of these three, the parts that changed after the mark `since`:
+///   `cookies`: as `Storage.getCookies`, only those with an end date that isn't past;
+///   `storage`: localStorage, a list of `[origin, {key: value}]`;
+///   `databases`: IndexedDB, a list of `{origin, name, body}`, at most 8 MiB together.
+/// A part always comes whole and takes the place of the last one. Without `since`, or with a mark this engine didn't give,
+/// all three come. Marks only grow, also from one engine to the next, and a mark alone is a small answer.
+///
+/// `Blood.setProfile {cookies?, storage?, databases?}` puts the given parts in place of what the context has and answers
+/// `{mark}`, so that they aren't told again. Cookies count at once; the other two for pages opened later. What isn't an
+/// entry of its list is left out.
+namespace app
+
+/// When each part changed last. `jar` and `stores` are what the last look saw.
+priv struct ProfileMarks {
+    mark: u64 = 0
+    cookies: u64 = 0
+    storage: u64 = 0
+    databases: u64 = 0
+    jar: str = "[]"
+    lasting: u64 = 0
+    stores: u64 = 0
+}
+
+priv fn ProfileMarks.next(mut m: ProfileMarks, now_ms: u64) -> u64 {
+    m.mark = std.num.max(m.mark + 1, now_ms)
+    m.mark
+}
+
+priv fn databases_changed(mut context: Context) { context.profile.databases = 0 }
+
+/// Cookies worth keeping: a session's end with it, and so does what has run out.
+priv fn lasting_cookies(json: str, unix: i64) -> str {
+    let all = cookies_of(std.json.Value.parse(json) ?? .Null)
+    all.retain { c => c.expires is .Some(end) && end > unix }
+    cookies_json(all)
+}
+
+/// Look what changed since the last look. The jar is read only when its text is another one.
+priv fn mark_profile(mut context: Context, now_ms: u64, all: bool = false) {
+    if context.cookies != context.profile.jar || all {
+        context.profile.jar = context.cookies.clone()
+        let sum = std.hash.xxh64(std.bytes.of_str(lasting_cookies(context.cookies, 0)), 0)
+        if sum != context.profile.lasting || all {
+            context.profile.lasting = sum
+            context.profile.cookies = context.profile.next(now_ms)
+        }
+    }
+    if context.storage_mark != context.profile.stores || all {
+        context.profile.stores = context.storage_mark
+        context.profile.storage = context.profile.next(now_ms)
+    }
+    if context.profile.databases == 0 { context.profile.databases = context.profile.next(now_ms) }
+}
+
+priv fn databases_json(all: Vec<web.DatabaseImage>) -> str {
+    let out: Vec<str> = []
+    for d in all { if !d.body.is_empty() { out.push("{\"origin\":${q(d.origin)},\"name\":${q(d.name)},\"body\":${q(d.body)}}") } }
+    "[${std.text.join(out, ",")}]"
+}
+
+priv fn databases_of(list: std.json.Value) -> Vec<web.DatabaseImage> {
+    let out: Vec<web.DatabaseImage> = []
+    for i in 0..std.num.min(list.len(), 128) {
+        let .Some(one) = list.at_view(i) else { continue }
+        let d = database_image(one.to_owned())
+        if origin_of(d.origin) == d.origin && d.origin != "://" && !d.body.is_empty() { let _ = web.replace_image(mut out, move d) }
+    }
+    out
+}
+
+/// Parts of a context that has been looked at, by the mark the client has.
+priv fn profile_json(context: Context, since: f64, unix: i64) -> str {
+    let m: view ProfileMarks = context.profile
+    let from = if since < 0.0 || since > m.mark.to_f64() { 0 } else { since.to_u64() }
+    let out = "{\"mark\":${m.mark}"
+    if m.cookies > from { out.push(",\"cookies\":${lasting_cookies(context.cookies, unix)}") }
+    if m.storage > from { out.push(",\"storage\":${stores_json(context.storage)}") }
+    if m.databases > from { out.push(",\"databases\":${databases_json(context.databases)}") }
+    out.push("}")
+    out
+}
+
+priv fn take_profile(mut context: Context, v: std.json.Value, unix: i64) {
+    if j_at(v, "cookies").is_array() {
+        let all = cookies_of(j_at(v, "cookies"))
+        all.retain { c => (c.expires is .None || c.expires is .Some(end) && end > unix) && (c.same_site != "None" || c.secure) }
+        context.cookies = cookies_json(all)
+    }
+    if j_at(v, "storage").is_array() {
+        context.storage = stores_of(j_at(v, "storage"))
+        context.storage_mark += 1
+    }
+    if j_at(v, "databases").is_array() {
+        context.databases = databases_of(j_at(v, "databases"))
+        databases_changed(mut context)
+    }
+}
+
+priv fn profile_command(mut f: Front, s: u32, method: str, params: std.json.Value) -> str
+    needs { std.sys.Host, std.os.Libc, std.sys.ProcSys, Sys } fails { CdpError } {
+    let c = context_of(f, s, params)?
+    let ms = std.sys.Clock.wall().ns / 1_000_000
+    let first = f.contexts[c].profile.mark == 0
+    if method == "Blood.setProfile" {
+        take_profile(mut f.contexts[c], params, ms / 1000)
+        mark_profile(mut f.contexts[c], ms.to_u64(), first)
+        if j_has(params, "cookies") { share_cookies(mut f, c) }
+        return "{\"mark\":${f.contexts[c].profile.mark}}"
+    }
+    mark_profile(mut f.contexts[c], ms.to_u64(), first)
+    profile_json(f.contexts[c], j_num(params, "since", -1.0), ms / 1000)
+}

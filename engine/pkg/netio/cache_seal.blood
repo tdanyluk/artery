@@ -1,0 +1,42 @@
+/// Ours: what a file of the cache on disk has to show before its answer counts. Files are written by several page
+/// processes, and a crash, a full disk or another program can leave anything there. What isn't whole is a miss.
+///
+/// A file is a line with the BLAKE3 of all that follows, then the line of `Metadata` and the body, as cache.blood makes
+/// them. The sum finds damage. It is no secret: who may write to the folder can make a file that fits it, so what it
+/// says is held against the rules for keeping an answer as well.
+namespace net
+
+priv const SEAL: u64 = 65
+
+priv fn cache_seal(rest: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(SEAL + rest.len())
+    out.push_str(std.enc.hex_32(std.hash.blake3(rest)))
+    out.push_byte('\n')
+    out.push_bytes(rest)
+    out
+}
+
+/// What was sealed, or nothing when a byte of it is different or missing.
+priv fn cache_unseal(file: [u8]) -> Option<Vec<u8>> {
+    if file.len() < SEAL || file[SEAL - 1] != '\n' { return .None }
+    let sum = std.bytes.to_str(file[..SEAL - 1]) ?? return .None
+    if std.enc.hex_32(std.hash.blake3(file[SEAL..])) != sum { return .None }
+    .Some(std.slice.to_vec(file[SEAL..]))
+}
+
+/// The longest an answer may say it stays fresh, as `cache_seconds` reads it.
+priv const LONGEST: i64 = 315360000
+
+/// Whether `cache_begin` could have written this: a complete answer to a request without cookies or a login, that
+/// neither sets cookies nor is for one person only.
+priv fn cache_plausible(m: Metadata, size: u64) -> bool {
+    if m.status < 200 || m.status > 599 || m.status == 304 || m.age < 0 || m.stored < 0 || m.until > m.stored.saturating_add(LONGEST) { return false }
+    for name in ["cookie", "authorization"] { if !m.absent.contains(name) { return false } }
+    if has_header(m.headers, "set-cookie") || m.headers.len() > 4096 || m.vary.len() > 65 { return false }
+    for h in m.headers { if !header_ok(h) || net.lower(h.name) != h.name { return false } }
+    let cc = net.lower(header_all(m.headers, "cache-control"))
+    if header_has(cc, "no-store") || header_has(cc, "private") { return false }
+    // The body is kept decoded, so only without a coding does the length of the answer speak of it.
+    if m.status == 206 || has_header(m.headers, "content-encoding") { return true }
+    match header_get(m.headers, "content-length") { .Some(n) => (std.num.parse_u64(n) ?? std.u64.MAX) == size, .None => true }
+}
