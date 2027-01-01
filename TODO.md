@@ -30,7 +30,7 @@ Rules for this work, from the user:
   - [ ] A tab that slept has no Back any more, and what it kept for the session only (sessionStorage) is gone. Chrome keeps both.
 - [ ] **Batch 3: engine build A.**
   - [ ] Drawing thread: scrolling stays sharp while scripts run. A test page with a busy script, a hiding header, shifting text and endless comments.
-  - [ ] Video as a see-through hole in the page, the video under it.
+  - [x] Video as a see-through hole in the page, the video under it. `app/holes.blood`, `app/films.blood`, `test/video.ps1`; 2027-01-01. Left: the engine's list doesn't say which of two overlapping videos is above the other.
   - [ ] Real cache files on disk (the engine's own cache switched on), at most 512 MB, nothing from private windows. The size is our own choice.
   - [ ] `Blood.getProfile`: asked every 2 s, also keeps IndexedDB.
   - [ ] Downloads go to disk in pieces; now they fail above 64 MB.

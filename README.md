@@ -60,10 +60,12 @@ The window plays them itself with [FFmpeg](https://ffmpeg.org) (`app/media*`), a
 
 Pages that hand a video over in pieces, as YouTube does, use the window's own `MediaSource` (`app/media_stream_script.blood`, `app/media_feed.c`). Copy-protected video (Netflix and the like) doesn't play.
 
+A video is a layer of its own below the page's pictures (`app/films.blood`). The engine leaves a see-through hole in them where a video shows and lists where it is (`app/holes.blood`), so the page's own buttons lie over it as in any browser. A new picture of the video uploads only that.
+
 ## Build
 
 `build.cmd` rebuilds the window, `build-engine.cmd` the engine. [BUILD.md](BUILD.md) says how to do it safely and fast, what it needs, and how long it takes. The portable tools are in `.tools`; Visual Studio 2022's C++ tools and a Windows SDK must be installed.
 
 `.github/workflows/engine.yml` builds and tests the engine on GitHub instead.
 
-Tests: `test.cmd` for the window's logic, `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `quick.ps1`, `media.ps1`, `pieces.ps1`, `find.ps1`, `files.ps1`, `last_tabs.ps1`, `signed_in.ps1`, `private.ps1`, `one_profile.ps1`, `player.ps1`, `boxes.ps1`, `ask.ps1`, `trouble.ps1` and `telex.ps1` for the real window (their windows have a red D as their icon), `node test\serve.mjs dist\engine\blood-browser.exe` for the engine.
+Tests: `test.cmd` for the window's logic, `test\e2e.ps1`, `tabs.ps1`, `marks.ps1`, `menus.ps1`, `switches.ps1`, `quick.ps1`, `media.ps1`, `pieces.ps1`, `find.ps1`, `files.ps1`, `last_tabs.ps1`, `signed_in.ps1`, `private.ps1`, `one_profile.ps1`, `player.ps1`, `video.ps1`, `boxes.ps1`, `ask.ps1`, `trouble.ps1` and `telex.ps1` for the real window (their windows have a red D as their icon), `node test\serve.mjs dist\engine\blood-browser.exe` for the engine.
