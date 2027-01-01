@@ -453,6 +453,7 @@ fn stretch(m: base.Affine) -> f32 { max32((m.a * m.a + m.b * m.b).sqrt(), (m.c *
 pub fn Canvas.stroke(mut c: Canvas, p: Path, st: Stroke, s: Source, blend: Blend) {
     if c.clip.is_empty() { return }
     if c.notes.on { c.note_stroke(p, st, s, blend, c.m); return }
+    if c.tape.on { c.tape_stroke(p, st, s, blend, .None); return }
     let ink = Ink { sh: shader(s, c.m), tex: Texture {}, alpha: 255, blend }
     if st.width == 0.0 {
         // The width stays a device pixel; dashes still scale with the path.
@@ -473,6 +474,7 @@ pub fn Canvas.stroke(mut c: Canvas, p: Path, st: Stroke, s: Source, blend: Blend
 pub fn Canvas.stroke_fixed(mut c: Canvas, p: Path, st: Stroke, s: Source, blend: Blend, host: base.Affine) {
     if c.clip.is_empty() { return }
     if c.notes.on { c.note_stroke(p, st, s, blend, host); return }
+    if c.tape.on { c.tape_stroke(p, st, s, blend, .Some(host)); return }
     let .Some(back) = invert(host) else { return }
     let ink = Ink { sh: shader(s, c.m), tex: Texture {}, alpha: 255, blend }
     let o = outline(p.transformed(back.mul(c.m)), st, stretch(host))

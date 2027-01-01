@@ -99,7 +99,7 @@ priv fn paint_projection(mut p:Painter,mut db:fonts.FontDb,v:View,ix:u32,r:base.
     let w = (dst.w*k).round().to_u32()
     let h = (dst.h*k).round().to_u32()
     let cost = sw.to_u64()*sh.to_u64()+w.to_u64()*h.to_u64()
-    if sw > 65535 || sh > 65535 || w > 65535 || h > 65535 || cost > p.project_budget { return }
+    if sw > 65535 || sh > 65535 || w > 65535 || h > 65535 || cost > p.project_budget { leave_out(mut p); return }
     p.project_budget -= cost
     let old = std.mem.replace(mut p.c,Device { canvas:raster.Canvas.new(sw,sh) })
     let before = State { m:p.m,cull:p.cull }

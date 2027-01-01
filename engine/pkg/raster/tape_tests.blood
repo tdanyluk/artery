@@ -1,0 +1,292 @@
+namespace raster
+
+/// A page drawn directly and from a tape, strip by strip. `steps`: what is drawn, in points of the page.
+priv fn same_strips(name: str, scale: f32, dark: base.Color, steps: (mut Canvas) -> ()) {
+    let (w, h) = ((300.0 * scale).to_u32(), (1000.0 * scale).to_u32())
+    let (x, y) = (7i32, 311i32)
+    let rec = Canvas.taping(w, h, x, y, scale, dark, Set.new())
+    steps(mut rec)
+    let t = rec.take_tape()
+    assert !t.list.is_empty() && t.gaps.is_empty()
+    let plates = plates_of(mut t)
+    for (sx, sy, sw, sh) in [(7i32, 311i32, 300u32, 128u32), (7, 439, 300, 77), (20, 516, 200, 256), (7, 311 + h.to_i32() - 256, 300, 256), (60, 400, 31, 400)] {
+        let (got, whole) = t.strip(plates, sx, sy, sw, sh) { mut c, clip, m, gx, gy, color => stripe(mut c, clip, m, gx, gy, color) }
+        let want = direct(scale, dark, sx, sy, sw, sh) { mut c => steps(mut c) }
+        let off = if !whole { "incomplete" } else { first_off(got, want) }
+        let said = if off == "" { "" } else { "$name at scale $scale, strip $sx, $sy, $sw by $sh: $off" }
+        assert said == ""
+    }
+}
+
+priv fn direct(scale: f32, dark: base.Color, x: i32, y: i32, w: u32, h: u32, steps: (mut Canvas) -> ()) -> Bitmap {
+    let bm = Bitmap.new(w, h)
+    fill_span(mut bm.px, premul(dark))
+    let c = Canvas.over(move bm)
+    c.bound_work()
+    c.concat(at_place(scale, x, y))
+    steps(mut c)
+    c.finish()
+}
+
+priv fn plates_of(mut t: Tape) -> Plates {
+    let out = Plates {}
+    for item in move std.mem.take(mut t.pixels) { let (id, bm) = move item; out.pixels.insert(id, move bm) }
+    move out
+}
+
+priv fn first_off(a: Bitmap, b: Bitmap) -> str {
+    if a.w != b.w || a.h != b.h || a.px.len() != b.px.len() { return "another size" }
+    let n: u64 = 0
+    let at: u64 = 0
+    for i in 0..a.px.len() { if a.px[i] != b.px[i] { if n == 0 { at = i }; n += 1 } }
+    if n == 0 { return "" }
+    let p = at / 4
+    "$n bytes differ, the first at ${p % a.w.to_u64()}, ${p / a.w.to_u64()}: ${a.px[at]} for ${b.px[at]}"
+}
+
+/// A stand-in for paint's `draw_lcd`.
+priv fn stripe(mut c: Canvas, clip: base.Rect, m: Mask, x: i32, y: i32, color: base.Color) {
+    let (x0, y0) = (imax(clip.x.to_i32(), x + m.x), imax(clip.y.to_i32(), y + m.y))
+    let (x1, y1) = (imin(clip.right().to_i32(), x + m.x + (m.w / 3).to_i32()), imin(clip.bottom().to_i32(), y + m.y + m.h.to_i32()))
+    let w = c.w.to_i32()
+    c.edit_pixels { mut px => for j in y0..y1 { for i in x0..x1 {
+        let at = ((j * w + i) * 4).to_u64()
+        let from = ((j - y - m.y) * m.w.to_i32() + (i - x - m.x) * 3).to_u64()
+        for k in 0u64..3 { px[at + k] = ((px[at + k].to_u32() * (255 - m.a[from + k].to_u32()) + color.g.to_u32() * m.a[from + k].to_u32()) / 255).to_u8() }
+    } } }
+}
+
+priv fn glyph_pair() -> (Mask, Mask) {
+    let wide: Vec<u8> = []
+    let grey: Vec<u8> = []
+    for y in 0..14u32 { for x in 0..30u32 { wide.push(((x * 37 + y * 91) % 256).to_u8()); if x % 3 == 0 { grey.push(((x * 37 + y * 91) % 256).to_u8()) } } }
+    (Mask { x: 1, y: -11, w: 30, h: 14, a: wide }, Mask { x: 1, y: -11, w: 10, h: 14, a: grey })
+}
+
+/// As `draw_run` of paint chooses.
+priv fn put_stripes(mut c: Canvas, x: f32, y: f32, color: base.Color) {
+    let at = c.transform().apply(x, y)
+    let (ix, iy) = (at.x.floor().to_i32(), (at.y + 0.5).floor().to_i32())
+    let (wide, grey) = glyph_pair()
+    if c.tapes() { c.tape_stripes(wide, grey, ix, iy, color); return }
+    let clip = c.direct_clip()
+    if clip.is_some() || c.direct_inside((ix + wide.x).to_i64(), (iy + wide.y).to_i64(), wide.w / 3, wide.h) { stripe(mut c, clip ?? c.clip_bounds(), wide, ix, iy, color) }
+    else { c.draw_coverage(grey, ix, iy, color) }
+}
+
+priv fn put_glyph(mut c: Canvas, x: f32, y: f32, color: base.Color) {
+    let at = c.transform().apply(x, y)
+    let (_, grey) = glyph_pair()
+    c.draw_mask(grey, at.x.floor().to_i32(), (at.y + 0.5).floor().to_i32(), color)
+}
+
+priv fn ink(r: u8, g: u8, b: u8, a: u8) -> base.Color { base.Color { r, g, b, a } }
+
+priv fn blob(x: f32, y: f32, s: f32) -> Path {
+    let p = Path.new()
+    p.move_to(x, y)
+    p.cubic_to(x + s, y - s * 0.4, x + s * 1.3, y + s, x + s * 0.5, y + s * 1.2)
+    p.quad_to(x - s * 0.7, y + s * 0.8, x, y)
+    p.close()
+    p
+}
+
+priv fn box_path(r: base.Rect) -> Path { let p = Path.new(); p.rect(r); p }
+priv fn stops() -> Vec<Stop> { [Stop { at: 0.0, color: ink(250, 40, 10, 255) }, Stop { at: 0.4, color: ink(10, 200, 90, 120) }, Stop { at: 1.0, color: ink(20, 30, 250, 255) }] }
+
+priv fn picture(w: u32, h: u32) -> Bitmap {
+    let b = Bitmap.new(w, h)
+    for i in 0..(w * h).to_u64() {
+        let a: u8 = if i % 11 == 0 { 120 } else { 255 }
+        b.px[i * 4] = ((i * 7) % 120).to_u8()
+        b.px[i * 4 + 1] = ((i * 13 / 5) % 120).to_u8()
+        b.px[i * 4 + 2] = ((i / 3) % 120).to_u8()
+        b.px[i * 4 + 3] = a
+    }
+    b
+}
+
+/// Points all over the page, and a few outside of what the tape holds.
+priv fn places() -> Vec<base.Point> {
+    let out: Vec<base.Point> = []
+    for i in 0..26u32 { out.push(base.Point { x: -12.0 + (i * 47 % 290).to_f32() + 0.3, y: 240.0 + i.to_f32() * 41.7 }) }
+    out
+}
+
+priv fn shapes(mut c: Canvas) {
+    for p in places() {
+        c.fill_rect(rect(p.x, p.y, 40.0, 12.0), ink(200, 30, 30, 255))
+        c.fill_rect(rect(p.x.round(), p.y.round(), 33.0, 9.0), ink(20, 130, 30, 130))
+        c.fill(blob(p.x + 20.0, p.y, 30.0), .EvenOdd, .Solid(ink(10, 40, 200, 180)), .SrcOver)
+        c.fill(blob(p.x + 60.0, p.y, 24.0), .NonZero, .Linear { from: p, to: base.Point { x: p.x + 90.0, y: p.y + 20.0 }, stops: stops(), spread: .Reflect }, .Multiply)
+    }
+}
+
+test "strips from a tape: rectangles, fills and blending" {
+    for s in [1.0f32, 1.5] { same_strips("shapes", s, base.WHITE) { mut c => shapes(mut c) }; same_strips("shapes on dark", s, ink(18, 18, 24, 255)) { mut c => shapes(mut c) } }
+}
+
+test "strips from a tape: gradients and strokes" {
+    for s in [1.0f32, 1.25] { same_strips("gradients", s, base.WHITE) { mut c => for p in places() {
+        let map = base.Affine { a: 1.0, b: 0.0, c: 0.0, d: 0.6, e: 0.0, f: p.y * 0.4 }
+        c.fill(box_path(rect(p.x, p.y, 120.0, 33.5)), .NonZero, .Radial { c0: p, r0: 0.0, c1: p, r1: 70.0, stops: stops(), spread: .Pad, map }, .SrcOver)
+        c.fill(blob(p.x + 130.0, p.y, 40.0), .NonZero, .Conic { center: p, angle: 0.7, stops: stops(), spread: .Pad }, .SrcOver)
+        c.stroke(blob(p.x, p.y, 50.0), Stroke { width: 3.3, join: .Round, dash: [7.0, 3.0], dash_offset: 2.0 }, .Solid(ink(0, 0, 0, 200)), .SrcOver)
+        c.stroke(blob(p.x + 90.0, p.y, 30.0), Stroke { width: 0.0 }, .Solid(ink(90, 0, 0, 255)), .SrcOver)
+        let host = c.transform()
+        c.save()
+        c.concat(base.Affine { a: 2.0, b: 0.3, c: -0.2, d: 1.4, e: p.x, f: p.y })
+        c.stroke_fixed(blob(5.0, 2.0, 12.0), Stroke { width: 2.0 }, .Solid(ink(0, 90, 0, 255)), .SrcOver, host)
+        c.restore()
+    } } }
+}
+
+test "strips from a tape: saved states, transforms and clips" {
+    for s in [1.0f32, 1.5] { same_strips("clips", s, base.WHITE) { mut c => for p in places() {
+        c.save()
+        c.clip_rect(rect(p.x + 3.25, p.y - 4.5, 150.0, 31.0))
+        c.fill_rect(rect(p.x, p.y - 20.0, 400.0, 90.0), ink(240, 220, 90, 255))
+        c.save()
+        c.clip_path(blob(p.x + 30.0, p.y, 60.0), .NonZero)
+        c.fill_rect(rect(p.x, p.y - 20.0, 400.0, 90.0), ink(40, 20, 90, 200))
+        c.concat(base.Affine { a: 0.9, b: 0.44, c: -0.44, d: 0.9, e: p.x + 40.0, f: p.y })
+        c.clip_rect(rect(0.0, -10.0, 30.0, 40.0))
+        c.fill_rect(rect(-50.0, -50.0, 200.0, 200.0), ink(0, 200, 200, 255))
+        put_glyph(mut c, 3.0, 9.0, base.BLACK)
+        c.restore()
+        put_glyph(mut c, p.x + 9.0, p.y + 9.0, ink(200, 0, 0, 255))
+        c.restore()
+        put_glyph(mut c, p.x + 160.0, p.y + 9.0, ink(0, 0, 200, 220))
+    } } }
+}
+
+test "strips from a tape: layers, filters, shadows and what is below" {
+    for s in [1.0f32, 1.5] { same_strips("layers", s, base.WHITE) { mut c =>
+        shapes(mut c)
+        for p in places() {
+            c.shadow(box_path(rect(p.x + 30.0, p.y, 50.0, 20.0)), 5.0, ink(0, 0, 0, 160))
+            c.shadow(blob(p.x + 120.0, p.y, 30.0), 3.0, ink(0, 0, 90, 255))
+            c.push_layer(0.5, .SrcOver, [])
+            c.fill(blob(p.x + 50.0, p.y + 10.0, 30.0), .NonZero, .Solid(ink(0, 0, 0, 255)), .SrcOver)
+            put_glyph(mut c, p.x + 60.0, p.y + 9.0, ink(200, 0, 0, 255))
+            c.pop_layer()
+            c.push_layer(1.0, .Screen, [.Blur { x: 4.0, y: 2.5 }, .DropShadow { dx: 3.0, dy: 9.0, sigma: 2.0, color: ink(90, 0, 90, 255) }])
+            c.fill_rect(rect(p.x + 90.0, p.y, 44.0, 20.0), ink(0, 120, 250, 255))
+            c.pop_layer()
+        }
+        c.save()
+        c.clip_rect(rect(40.0, 300.0, 200.0, 800.0))
+        c.push_layer(1.0, .SrcOver, [.Blur { x: 6.0, y: 6.0 }])
+        c.copy_backdrop(rect(40.0, 300.0, 200.0, 800.0))
+        c.pop_layer()
+        c.restore()
+    } }
+}
+
+test "strips from a tape: layers that change more than they draw on" {
+    let invert: [f32; 20] = [-1.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.2, 0.5]
+    same_strips("whole layers", 1.0, base.WHITE) { mut c =>
+        shapes(mut c)
+        c.push_layer(1.0, .SrcOver, [])
+        shapes(mut c)
+        c.push_layer(1.0, .DstIn, [])
+        for p in places() { c.fill(blob(p.x, p.y, 120.0), .NonZero, .Solid(base.BLACK), .SrcOver) }
+        c.pop_layer()
+        c.pop_layer()
+        c.save()
+        c.clip_rect(rect(60.0, 400.0, 90.0, 500.0))
+        c.push_layer(0.8, .SrcOver, [.Matrix(invert), .Offset { dx: 5.0, dy: -4.0 }])
+        c.pop_tinted_layer(.Some([0.2, 0.5, 0.1, 1.0]))
+        c.push_layer(1.0, .SrcOver, [.LinearMatrix(invert)], true)
+        shapes(mut c)
+        c.pop_layer()
+        c.restore()
+    }
+}
+
+test "strips from a tape: noise" {
+    same_strips("noise", 1.0, base.WHITE) { mut c =>
+        let inv = invert(c.transform()) ?? base.IDENTITY
+        c.push_layer(1.0, .SrcOver, [.Noise(Noise { fx: 0.05, fy: 0.03, octaves: 3, seed: 4, fractal: true, linear: false, stitch: false, within: rect(20.0, 300.0, 200.0, 900.0), inv })])
+        c.pop_layer()
+    }
+}
+
+test "strips from a tape: pictures and patterns" {
+    let small = picture(40, 30)
+    let large = picture(400, 330)
+    for s in [1.0f32, 1.5] { same_strips("pictures", s, base.WHITE) { mut c => for p in places() {
+        c.image(small, rect(0.0, 0.0, 40.0, 30.0), rect(p.x, p.y, 77.0, 35.0), .Smooth, 1.0, .SrcOver)
+        c.image(large, rect(30.0, 20.0, 300.0, 290.0), rect(p.x + 90.0, p.y, 60.5, 50.0), .Smooth, 0.7, .SrcOver)
+        c.image(small, rect(0.0, 0.0, 40.0, 30.0), rect(p.x + 160.0, p.y, 77.0, 35.0), .Nearest, 1.0, .Darken)
+        c.tile(small, rect(p.x, p.y + 20.0, 250.0, 15.0), rect(p.x + 4.0, p.y, 20.0, 9.0), base.Size { w: 1.0, h: 2.0 }, .Smooth, 1.0, .SrcOver)
+        c.fill_pattern(blob(p.x + 200.0, p.y, 50.0), .NonZero, small, base.Affine { a: 0.5, b: 0.1, c: 0.0, d: 0.5, e: p.x, f: p.y }, true, true, .Linear, 1.0, .SrcOver)
+    } } }
+}
+
+test "strips from a tape: glyphs for the stripes of an LCD" {
+    for s in [1.0f32, 1.5] { same_strips("stripes", s, base.WHITE) { mut c => for p in places() {
+        put_stripes(mut c, p.x, p.y, base.BLACK)
+        c.save()
+        c.clip_rect(rect(p.x + 20.5, p.y - 9.5, 60.0, 30.0))
+        put_stripes(mut c, p.x + 16.0, p.y, ink(200, 9, 9, 255))
+        put_stripes(mut c, p.x + 40.0, p.y, ink(200, 9, 9, 255))
+        c.restore()
+        c.save()
+        c.clip_path(blob(p.x + 90.0, p.y - 9.0, 40.0), .NonZero)
+        put_stripes(mut c, p.x + 88.0, p.y, ink(0, 99, 9, 255))
+        put_stripes(mut c, p.x + 103.0, p.y + 9.0, ink(0, 99, 9, 255))
+        c.restore()
+        c.push_layer(0.9, .SrcOver, [])
+        put_stripes(mut c, p.x + 150.0, p.y, ink(0, 9, 99, 255))
+        c.pop_layer()
+    } } }
+}
+
+test "a tape sends the same pixels and glyphs once, and nothing the other side has" {
+    let bm = picture(40, 30)
+    let c = Canvas.taping(300, 300, 0, 0, 1.0, base.WHITE, Set.new())
+    for i in 0..50u32 {
+        c.image(bm, rect(0.0, 0.0, 40.0, 30.0), rect(i.to_f32(), i.to_f32(), 40.0, 30.0), .Smooth, 1.0, .SrcOver)
+        put_glyph(mut c, i.to_f32(), 50.0, base.BLACK)
+    }
+    let t = c.take_tape()
+    assert t.pixels.len() == 1 && t.uses.len() == 1 && t.masks.len() == 1 && t.list.len() == 100
+    let again = Canvas.taping(300, 300, 0, 0, 1.0, base.WHITE, t.uses)
+    again.image(bm, rect(0.0, 0.0, 40.0, 30.0), rect(0.0, 0.0, 40.0, 30.0), .Smooth, 1.0, .SrcOver)
+    let u = again.take_tape()
+    assert u.pixels.is_empty() && u.uses.len() == 1 && u.list.len() == 1
+    // The other side doesn't have it after all: the strip says so.
+    let (_, whole) = u.strip(Plates {}, 0, 0, 100, 100) { mut _c, _r, _m, _x, _y, _i => {} }
+    assert !whole
+}
+
+test "groups without anything in sight leave nothing on a tape" {
+    let c = Canvas.taping(100, 100, 0, 0, 1.0, base.WHITE, Set.new())
+    c.save()
+    c.clip_path(blob(20.0, 20.0, 30.0), .NonZero)
+    c.push_layer(0.5, .SrcOver, [.Blur { x: 3.0, y: 3.0 }])
+    c.fill_rect(rect(500.0, 0.0, 50.0, 50.0), base.BLACK)
+    c.pop_layer()
+    c.restore()
+    let t = c.take_tape()
+    assert t.list.is_empty() && t.paths.is_empty() && t.sheets.is_empty() && t.gaps.is_empty()
+}
+
+test "a tape that is full has gaps instead of wrong pictures" {
+    let bm = picture(2000, 2000)
+    let c = Canvas.taping(400, 4000, 0, 0, 1.0, base.WHITE, Set.new())
+    c.fill_rect(rect(0.0, 0.0, 400.0, 100.0), base.BLACK)
+    for i in 0..4u32 {
+        bm.px[0] = i.to_u8()
+        c.image(bm, rect(0.0, 0.0, 2000.0, 2000.0), rect(0.0, 200.0 + 900.0 * i.to_f32(), 400.0, 400.0), .Smooth, 1.0, .SrcOver)
+    }
+    let t = c.take_tape()
+    assert t.bytes <= MOST_TAPE && t.pixels.len() == 2 && t.gaps.len() == 2
+    assert t.is_whole(Area { x0: 0, y0: 0, x1: 400, y1: 1900 }) && !t.is_whole(Area { x0: 0, y0: 2000, x1: 400, y1: 2100 })
+    let plates = plates_of(mut t)
+    let (_, first) = t.strip(plates, 0, 1000, 400, 256) { mut _c, _r, _m, _x, _y, _i => {} }
+    let (_, second) = t.strip(plates, 0, 1900, 400, 256) { mut _c, _r, _m, _x, _y, _i => {} }
+    let (_, outside) = t.strip(plates, 0, 3900, 400, 256) { mut _c, _r, _m, _x, _y, _i => {} }
+    assert first && !second && !outside
+}

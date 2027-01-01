@@ -11,7 +11,7 @@ priv fn foreign_object(mut p: Painter, mut db: fonts.FontDb, g: Svg, n: base.Nod
     if r.is_empty() || !sees(p,r) { return }
     // A sub-layout still needs index tables for the enclosing document.
     let cost = g.d.nodes.len() + st.pool.len() + st.exprs.len() + 256
-    if cost > p.foreign_budget { return }
+    if cost > p.foreign_budget { leave_out(mut p); return }
     p.foreign_budget -= cost
     p.in_foreign = true
     let scale = scale_of(p.m)

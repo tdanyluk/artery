@@ -1,0 +1,128 @@
+/// A strip drawn from a tape is the strip that painting the page there gives, to the last bit.
+namespace paint
+
+/// What a strip needs, as the thread that draws prepares it.
+priv fn plates_for(move r: Recorded) -> (raster.Tape, raster.Plates) {
+    let Recorded { tape, files, .. } = move r
+    let plates = raster.Plates {}
+    for item in move std.mem.take(mut tape.pixels) { let (id, bm) = move item; plates.pixels.insert(id, move bm) }
+    let all = raster.Area { x0: 0, y0: 0, x1: tape.w.to_i32(), y1: tape.h.to_i32() }
+    for want in tape.wants(all) { for f in files { if f.0 == want.id {
+        if plates.photos.get_view(want.id) is .Some(had) { if f.1.enough(had, want.need) { continue } }
+        plates.photos.insert(want.id, f.1.decode(want.need.w, want.need.h) ?? raster.Bitmap { w: 0, h: 0, px: [] })
+    } } }
+    (move tape, move plates)
+}
+
+priv fn first_wrong(a: raster.Bitmap, b: raster.Bitmap, loose: bool) -> str {
+    if a.w != b.w || a.h != b.h { return "another size" }
+    let (n, at, most) = (0u64, 0u64, 0i32)
+    for i in 0..a.px.len() {
+        let off = (a.px[i].to_i32() - b.px[i].to_i32()).abs()
+        if off > 0 { if n == 0 { at = i / 4 }; n += 1; if off > most { most = off } }
+    }
+    // Under a turned transform the last bit of a coordinate depends on where the strip begins, and of a dotted line only
+    // the dots that show are drawn. As between two painted strips, that shows as a rounding in a few bytes of an edge.
+    if n == 0 || (loose && most == 1 && n * 5000 < a.px.len()) { "" } else { "$n by $most at ${at % a.w.to_u64()}, ${at / a.w.to_u64()}" }
+}
+
+/// `page`: the area on the tape. Strips from it at a few places against the same ones painted.
+priv fn compare(t: layout.Tree, d: dom.Document, st: css.Styles, mut db: fonts.FontDb, images: Images, page: base.Rect, o: Options, loose: bool = false) -> str {
+    let cache = Cache.new()
+    // A picture is decoded for its largest use, which the painter only knows once it has been everywhere.
+    if !images.items.is_empty() { let _ = render_with(mut cache, t, d, st, mut db, images, Options { clip: page, ..o }) }
+    let all = Options { clip: page, tape: true, ..o }
+    let _ = render_with(mut cache, t, d, st, mut db, images, all)
+    let .Some(r) = cache.take_recorded() else { return "no tape" }
+    let (tape, plates) = plates_for(move r)
+    let bad: Vec<str> = []
+    for (x, y, w, h) in [(0.0f32, 0.0f32, 1.0f32, 0.25f32), (0.0, 0.25, 1.0, 0.5), (0.2, 0.5, 0.6, 0.25), (0.0, 0.75, 1.0, 0.25)] {
+        let clip = rect(page.x + page.w * x, page.y + page.h * y, page.w * w, page.h * h)
+        let want = render_with(mut cache, t, d, st, mut db, images, Options { clip, ..o })
+        let (got, whole) = tape_strip(tape, plates, (clip.x * o.scale).round().to_i32(), (clip.y * o.scale).round().to_i32(), want.w, want.h)
+        let said = if whole { first_wrong(got, want, loose) } else { "incomplete" }
+        if said != "" { bad.push("y ${clip.y}: $said") }
+    }
+    std.text.join(bad, "; ")
+}
+
+priv fn styled(mut s: Steps, sheet: str, y: f32, o: Options) -> str {
+    let e = css.Engine.new(css.Media {})
+    e.set_sheets([css.parse_sheet("$sheet", "")])
+    let st = e.style_all(mut s.d)
+    let t = layout.run(s.d, st, mut s.db, Map.new(), layout.Options { viewport: base.Size { w: 400.0, h: 200.0 } })
+    t.repin(base.Point { x: 0.0, y })
+    compare(t, s.d, st, mut s.db, Images.new(), rect(0.0, y, 400.0, 400.0), o, sheet.contains("rotate") || sheet.contains("dotted"))
+}
+
+/// What is wrong with the strips of pages in these styles.
+priv fn wrongs_of(sheets: [str]) -> str {
+    let s = steps()
+    let wrongs: Vec<str> = []
+    let plain = "html,body,p,nav,header,section,aside,footer{display:block;margin:0}body{font-size:16px}p{height:150px}"
+    for sheet in sheets {
+        for o in [Options { clip: EMPTY }, Options { clip: EMPTY, scale: 1.5, lcd: true, bars: true }, Options { clip: EMPTY, without_still: true }] {
+            for y in [0.0f32, 88.0] {
+                let said = styled(mut s, "$plain$sheet", y, o)
+                if said != "" { wrongs.push("$sheet ${o.scale} $y: $said") }
+            }
+        }
+    }
+    std.text.join(wrongs, "\n")
+}
+
+test "strips from a tape are the painted ones, whatever the boxes" {
+    assert wrongs_of([
+        "", "body{background:linear-gradient(#fff,#ccc)}", "p{background:#eef;border-radius:9px}", "p{border:1px solid #999;box-shadow:0 3px 9px #888}"
+        "body{padding:20px;border-radius:30px;background:#fee;overflow:hidden}", "nav{position:fixed;right:0;top:80px;width:200px;height:300px;background:#fd0}"
+        "html{background:radial-gradient(#fff,#ddd);background-attachment:fixed}", "html{color-scheme:dark}p{background:conic-gradient(red,blue)}", "p{outline:2px dashed #00f;border:3px dotted red}"
+        "section{position:absolute;top:0;left:300px;width:99px;height:2000px;background:#09f8}", "p{overflow:auto;height:20px}", "p{background:repeating-linear-gradient(45deg,#fff,#eee 20px)}"
+        "p{background:linear-gradient(#f00,#00f) 0 0/16px 8px}", "body{column-count:2}", "p{display:list-item;margin-left:30px}", "body{display:flex;flex-direction:column}"
+        "body{background:repeating-linear-gradient(#fff,#eee 40px)}", "html{background:url(none.png),radial-gradient(#fff,#ddd)}", "html{background:#abc}body{background:#fff;margin:0 100px}"
+    ]) == ""
+}
+
+test "strips from a tape are the painted ones, whatever the effects" {
+    assert wrongs_of([
+        LOOKS, "body{opacity:.9}", "body{filter:grayscale(1)}", "p{text-shadow:1px 1px 2px #888;text-decoration:underline wavy}", "body{transform:translateY(10px)}"
+        "header{position:sticky;top:0;height:60px;background:rgba(255,255,255,.8);backdrop-filter:blur(8px)}", "p{clip-path:inset(3px round 9px);background:#fcc}", "p{clip-path:circle(40%);background:#fcc}"
+        "p{filter:drop-shadow(2px 2px 3px #000) blur(1px)}", "p{transform:rotate(1deg) scale(1.1);background:#cfc}", "p{mix-blend-mode:multiply;background:#ccf}"
+        "p{background:#f00;-webkit-background-clip:text;color:transparent;font-size:40px}", "body{mask-image:linear-gradient(#000,#0008)}", "p{transform:perspective(400px) rotateY(30deg);background:#9cf}"
+    ]) == ""
+}
+
+test "pictures from files are on a tape by number, with the file once" {
+    let px: Vec<u8> = []
+    for i in 0..128u32 * 128 { for v in [i % 251, i / 128 * 2, 90, 255] { px.push(v.to_u8()) } }
+    let p = page(300.0, 400.0)
+    let _ = p.im.add("a.png", probe(png_encode(raster.Bitmap { w: 128, h: 128, px })?))
+    for (x, y, w) in [(10.0f32, 20.0f32, 40.0f32), (70.5, 90.25, 200.0), (20.0, 300.0, 77.0)] {
+        let b = add_box(mut p, 1, "img", rect(x, y, w, w), base.TRANSPARENT)
+        p.t.boxes[b].kind = .Replaced
+        let node = p.t.boxes[b].node
+        p.im.by_node.insert(node.ix, 0)
+    }
+    for (repeat, size) in [(css.Repeat.Repeat, 24.0f32), (.Space, 31.0), (.NoRepeat, 90.0)] {
+        let b = add_box(mut p, 1, "div", rect(60.0, 5.0 + size * 3.0, 220.0, 70.0), base.Color { r: 200, g: 220, b: 250, a: 255 })
+        p.s.pool[b].bg_layers = [css.BgLayer {
+            image: .Url("a.png"), x: .Px(3.0), y: .Px(2.0), size: .Dims { w: .Len(.Px(size)), h: .Len(.Px(size)) }, repeat_x: repeat, repeat_y: repeat, origin: .PaddingBox, clip: .BorderBox
+        }]
+    }
+    for scale in [1.0f32, 1.5] { assert compare(p.t, p.d, p.s, mut p.db, p.im, rect(0.0, 0.0, 300.0, 400.0), Options { clip: EMPTY, scale }) == "" }
+    let cache = Cache.new()
+    let o = Options { clip: rect(0.0, 0.0, 300.0, 400.0), tape: true }
+    let sent: Vec<u64> = []
+    for _ in 0..2 {
+        let _ = render_with(mut cache, p.t, p.d, p.s, mut p.db, p.im, o)
+        let .Some(r) = cache.take_recorded() else { assert false; return }
+        sent.push(r.files.len())
+        assert r.shown.len() == 1
+    }
+    assert sent == [1u64, 0]
+}
+
+test "of a page without an element everything is missing" {
+    let t = Recorded.blank(rect(0.0, 10.0, 100.0, 50.0), 2.0).tape
+    assert t.w == 200 && t.h == 100 && t.y == 20
+    assert !t.is_whole(raster.Area { x0: 0, y0: 0, x1: 200, y1: 1 })
+}

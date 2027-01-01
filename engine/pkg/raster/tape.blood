@@ -1,0 +1,348 @@
+/// Ours: a canvas that writes its commands down instead of carrying them out, so that another thread can draw any strip
+/// of a page later, while the page's scripts run: replay.blood. The list ("tape") owns all that is in it, and moves to
+/// that thread as a whole.
+///
+/// Transforms are kept as they were asked for, one after the other, without the place of the tape itself. A strip begins
+/// with its own place and goes through the same arithmetic as one that is painted directly, down to the last bit.
+/// Each command has the box of pixels it can touch. Groups know where they end and what all in them touches, so a strip
+/// passes over whatever lies elsewhere.
+namespace raster
+
+/// A command. Numbers are places in the tape's lists of longer things.
+@derive(Copy)
+enum Op {
+    Save, Restore
+    Concat(base.Affine)
+    ClipRect(base.Rect)
+    ClipPath(u32, FillRule)
+    Rect(base.Rect, base.Color)
+    Fill { path: u32, rule: FillRule, ink: u32, blend: Blend }
+    Stroke { path: u32, pen: u32, ink: u32, blend: Blend }
+    Shadow { path: u32, sigma: f32, color: base.Color }
+    Print(u32), Photo(u32)
+    /// `table` is the one of `Canvas.cover`.
+    Glyph { mask: u32, x: i32, y: i32, px: u32, table: u32 }
+    /// A glyph for the stripes of an LCD, and the grey one for where the canvas can't take it.
+    Stripes { mask: u32, grey: u32, x: i32, y: i32, color: base.Color }
+    Backdrop(base.Rect)
+    Layer(u32), End(Option<[f32; 4]>)
+}
+
+/// `box` is in pixels of the tape. `end`: for the beginning of a group, the command after it.
+@derive(Copy)
+struct Step { op: Op, box: Area, end: u32 = 0 }
+
+/// A group in progress, and how long the lists were before it. `own`: how far its filters spread; `reach`: with those
+/// around it. `all`: it changes everything within `most`, whatever is drawn in it.
+@derive(Copy)
+priv struct Open { at: u64, paths: u64, sheets: u64, box: Area, most: Area, own: i32, reach: i32, all: bool }
+
+/// A fill with a bitmap (`Canvas.fill_texture`), whose pixels have the number `id`.
+@derive(Copy)
+struct Print { id: u64, path: u32, rule: FillRule, m: base.Affine, src: base.Rect, step_x: f32, step_y: f32, clamp: bool, q: Sampling, alpha: f32, blend: Blend }
+
+/// A picture from a file that is decoded where the tape is played. `part` is the piece to show, as fractions of its size.
+/// `tiled`: `area` is filled with copies, `gap` apart.
+@derive(Copy)
+pub struct Photo {
+    pub id: u64
+    pub dst: base.Rect
+    pub part: base.Rect = base.Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }
+    pub q: Sampling = .Smooth
+    pub alpha: f32 = 1.0
+    /// How large it is wanted, in device pixels.
+    pub need: base.Size
+    pub tiled: bool = false
+    pub area: base.Rect = base.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    pub gap: base.Size = base.Size { w: 0.0, h: 0.0 }
+}
+
+/// `host`: for a stroke that is measured in a space of its own.
+struct PenKept { st: Stroke, host: Option<base.Affine> }
+struct Sheet { alpha: f32, blend: Blend, filters: Vec<Filter>, discard: bool }
+
+pub struct Tape {
+    on: bool = false
+    /// The place of its first pixel on the page, and its size, in device pixels.
+    pub x: i32 = 0
+    pub y: i32 = 0
+    pub w: u32 = 0
+    pub h: u32 = 0
+    pub scale: f32 = 1.0
+    pub backdrop: base.Color = base.WHITE
+    list: Vec<Step> = []
+    paths: Vec<Path> = []
+    inks: Vec<Source> = []
+    pens: Vec<PenKept> = []
+    sheets: Vec<Sheet> = []
+    prints: Vec<Print> = []
+    photos: Vec<Photo> = []
+    masks: Vec<Mask> = []
+    /// Ready bitmaps that the other side doesn't have yet, and the numbers of all that the tape shows. Numbers are made
+    /// from the pixels, so what stays the same is sent once.
+    pub pixels: Vec<(u64, Bitmap)> = []
+    pub uses: Set<u64> = Set.new()
+    priv held: Set<u64> = Set.new()
+    priv mask_at: Map<u64, u32> = Map.new()
+    priv open: Vec<Open> = []
+    /// Where something is missing: nothing may be drawn from the tape there.
+    pub gaps: Vec<Area> = []
+    /// How far filters pull in pixels from outside a strip, at most.
+    reach: i32 = 0
+    pub bytes: u64 = 0
+}
+
+/// A tape is cut off here, and the rest of the page counts as missing.
+pub const MOST_TAPE: u64 = 48_000_000
+priv const NOWHERE: Area = Area { x0: 0, y0: 0, x1: 0, y1: 0 }
+priv const ANYWHERE: Area = Area { x0: -2_000_000_000, y0: -2_000_000_000, x1: 2_000_000_000, y1: 2_000_000_000 }
+
+/// One with nothing on it.
+pub fn Tape.new() -> Tape { Tape {} }
+
+/// For `w` by `h` pixels of a page whose first one is at `x`, `y`. `held`: the bitmaps the other side has.
+pub fn Canvas.taping(w: u32, h: u32, x: i32, y: i32, scale: f32, backdrop: base.Color, held: Set<u64>) -> Canvas {
+    let c = Canvas.over(no_image())
+    c.w = w
+    c.h = h
+    c.clip = Clip { x0: 0, y0: 0, x1: w.to_i32(), y1: h.to_i32() }
+    c.m = at_place(scale, x, y)
+    c.tape = Tape { on: true, x, y, w, h, scale, backdrop, held: held.clone() }
+    move c
+}
+
+/// The transform from points of a page to the pixels of a canvas whose first one is at `x`, `y` of the page.
+pub fn at_place(scale: f32, x: i32, y: i32) -> base.Affine {
+    base.Affine { a: scale, b: 0.0, c: 0.0, d: scale, e: 0.0 - x.to_f32(), f: 0.0 - y.to_f32() }
+}
+
+pub fn Canvas.tapes(c: Canvas) -> bool { c.tape.on }
+
+pub fn Canvas.take_tape(mut c: Canvas) -> Tape {
+    while !c.tape.open.is_empty() {
+        let at = c.tape.open[c.tape.open.len() - 1].at
+        c.tape.finish_group(if c.tape.list[at].op is .Layer(_) { .End(.None) } else { .Restore })
+    }
+    let t = std.mem.replace(mut c.tape, Tape {})
+    t.on = false
+    t.mask_at = Map.new()
+    t.held = Set.new()
+    move t
+}
+
+/// Whether nothing that belongs in this area of the tape is missing.
+pub fn Tape.is_whole(t: Tape, a: Area) -> bool {
+    for g in t.gaps { if !g.both(a).is_empty() { return false } }
+    true
+}
+
+priv fn Area.spread(a: Area, by: i32) -> Area { Area { x0: a.x0 - by, y0: a.y0 - by, x1: a.x1 + by, y1: a.y1 + by } }
+
+priv fn Tape.touch(mut t: Tape, a: Area) {
+    let n = t.open.len()
+    if n > 0 { t.open[n - 1].box = if t.open[n - 1].box.is_empty() { a } else { t.open[n - 1].box.with(a) } }
+}
+
+/// A command that draws on `a`.
+priv fn Tape.draw(mut t: Tape, op: Op, a: Area) {
+    t.list.push(Step { op, box: a })
+    t.bytes += 64
+    t.touch(a)
+}
+
+/// One that only changes how the next ones are drawn.
+fn Canvas.tape_state(mut c: Canvas, op: Op) { c.tape.list.push(Step { op, box: NOWHERE }); c.tape.bytes += 64 }
+
+priv fn Tape.begin_group(mut t: Tape, op: Op, most: Area, own: i32, all: bool) {
+    let n = t.open.len()
+    let reach = own + if n > 0 { t.open[n - 1].reach } else { 0 }
+    t.reach = imax(t.reach, reach)
+    t.open.push(Open { at: t.list.len(), paths: t.paths.len(), sheets: t.sheets.len(), box: NOWHERE, most, own, reach, all })
+    t.list.push(Step { op, box: NOWHERE })
+}
+
+/// Close the group, or forget it when nothing was drawn in it.
+priv fn Tape.finish_group(mut t: Tape, op: Op) {
+    let g = t.open.try_pop() ?? return
+    let a = if g.all { g.most } else if g.box.is_empty() { NOWHERE } else { g.box.spread(g.own).both(g.most) }
+    if a.is_empty() {
+        t.list.truncate(g.at)
+        t.paths.truncate(g.paths)
+        t.sheets.truncate(g.sheets)
+        return
+    }
+    t.list.push(Step { op, box: a })
+    t.list[g.at].box = a
+    t.list[g.at].end = t.list.len().to_u32()
+    t.touch(a)
+}
+
+fn Canvas.tape_save(mut c: Canvas) { c.tape.begin_group(.Save, ANYWHERE, 0, false) }
+fn Canvas.tape_restore(mut c: Canvas) { c.tape.finish_group(.Restore) }
+
+/// Something that belongs on `a` isn't on the tape.
+priv fn Tape.miss(mut t: Tape, a: Area) {
+    let n = t.open.len()
+    add_area(mut t.gaps, a.spread(if n > 0 { t.open[n - 1].reach } else { 0 }))
+}
+
+/// The same for a part of the page in the units of the current transform.
+pub fn Canvas.tape_miss(mut c: Canvas, r: base.Rect) {
+    if !c.tape.on { return }
+    let p = Path.new()
+    p.rect(r)
+    let a = c.tape_area(device_bounds(p, c.m))
+    if !a.is_empty() { c.tape.miss(a) }
+}
+
+/// Something was asked of the canvas that no tape can hold.
+fn Canvas.tape_miss_all(mut c: Canvas) { c.tape.miss(Area { x0: 0, y0: 0, x1: c.w.to_i32(), y1: c.h.to_i32() }) }
+
+priv fn Canvas.tape_clip_area(c: Canvas) -> Area { Area { x0: c.clip.x0, y0: c.clip.y0, x1: c.clip.x1, y1: c.clip.y1 } }
+
+priv fn Canvas.tape_area(c: Canvas, b: Option<Box>) -> Area {
+    let b = b ?? return NOWHERE
+    Area { x0: to_px(b.x0.floor()), y0: to_px(b.y0.floor()), x1: to_px(b.x1.ceil()), y1: to_px(b.y1.ceil()) }.both(c.tape_clip_area())
+}
+
+/// Where a command draws that is to be written down. Nothing when it doesn't show, or when the tape is full.
+priv fn Canvas.tape_room(mut c: Canvas, a: Area) -> Option<Area> {
+    if a.is_empty() { return .None }
+    if c.tape.bytes > MOST_TAPE { c.tape.miss(a); return .None }
+    .Some(a)
+}
+
+priv fn Tape.keep_path(mut t: Tape, p: Path) -> u32 {
+    t.bytes += p.verbs.len() + p.pts.len() * 8 + 48
+    t.paths.push(p.clone())
+    (t.paths.len() - 1).to_u32()
+}
+
+priv fn Tape.keep_ink(mut t: Tape, s: Source) -> u32 {
+    t.bytes += match s { .Solid(_) => 96, .Linear { stops, .. } | .Radial { stops, .. } | .Conic { stops, .. } => 96 + stops.len() * 8 }
+    t.inks.push(s.clone())
+    (t.inks.len() - 1).to_u32()
+}
+
+fn Canvas.tape_rect(mut c: Canvas, r: base.Rect, color: base.Color) {
+    let p = Path.new()
+    p.rect(r)
+    let a = c.tape_room(c.tape_area(device_bounds(p, c.m))) ?? return
+    c.tape.draw(.Rect(r, color), a)
+}
+
+fn Canvas.tape_fill(mut c: Canvas, p: Path, rule: FillRule, s: Source, blend: Blend) {
+    let a = c.tape_room(c.tape_area(device_bounds(p, c.m))) ?? return
+    let op = Op.Fill { path: c.tape.keep_path(p), rule, ink: c.tape.keep_ink(s), blend }
+    c.tape.draw(op, a)
+}
+
+/// `host`: the space its width is measured in, if it isn't the path's own.
+fn Canvas.tape_stroke(mut c: Canvas, p: Path, st: Stroke, s: Source, blend: Blend, host: Option<base.Affine>) {
+    let b = device_bounds(p, c.m) ?? return
+    let k = (st.width * max32(st.miter, 1.5) + 1.0) * stretch(host ?? c.m) + 1.0
+    let a = c.tape_room(c.tape_area(.Some(Box { x0: b.x0 - k, y0: b.y0 - k, x1: b.x1 + k, y1: b.y1 + k }))) ?? return
+    c.tape.pens.push(PenKept { st: st.clone(), host })
+    c.tape.bytes += 80
+    let op = Op.Stroke { path: c.tape.keep_path(p), pen: (c.tape.pens.len() - 1).to_u32(), ink: c.tape.keep_ink(s), blend }
+    c.tape.draw(op, a)
+}
+
+/// `s` is `sigma` in device pixels.
+fn Canvas.tape_shadow(mut c: Canvas, p: Path, sigma: f32, s: f32, color: base.Color) {
+    let b = device_bounds(p, c.m) ?? return
+    let k = s * 3.0 + 3.0
+    let a = c.tape_room(c.tape_area(.Some(Box { x0: b.x0 - k, y0: b.y0 - k, x1: b.x1 + k, y1: b.y1 + k }))) ?? return
+    c.tape.draw(.Shadow { path: c.tape.keep_path(p), sigma, color }, a)
+}
+
+fn Canvas.tape_texture(mut c: Canvas, p: Path, rule: FillRule, img: Bitmap, m: base.Affine, src: base.Rect, step_x: f32, step_y: f32, clamp: bool, q: Sampling, alpha: f32, blend: Blend) {
+    let a = c.tape_room(c.tape_area(device_bounds(p, c.m))) ?? return
+    let id = stir(stir(sum_bytes(img.px), img.w.to_u64()), img.h.to_u64())
+    if !c.tape.uses.contains(id) {
+        // Too large for what is left: it isn't copied in the first place.
+        let size = if c.tape.held.contains(id) { 0 } else { img.px.len() }
+        if c.tape.bytes + size > MOST_TAPE { c.tape.miss(a); return }
+        if size > 0 { c.tape.pixels.push((id, img.clone())) }
+        c.tape.bytes += size
+        c.tape.uses.insert(id)
+    }
+    let path = c.tape.keep_path(p)
+    c.tape.prints.push(Print { id, path, rule, m, src, step_x, step_y, clamp, q, alpha, blend })
+    c.tape.bytes += 112
+    c.tape.draw(.Print((c.tape.prints.len() - 1).to_u32()), a)
+}
+
+pub fn Canvas.tape_photo(mut c: Canvas, x: Photo) {
+    let p = Path.new()
+    p.rect(if x.tiled { x.area } else { x.dst })
+    let a = c.tape_room(c.tape_area(device_bounds(p, c.m))) ?? return
+    c.tape.photos.push(x)
+    c.tape.bytes += 112
+    c.tape.draw(.Photo((c.tape.photos.len() - 1).to_u32()), a)
+}
+
+/// The same glyph comes thousands of times on a page.
+priv fn Tape.keep_mask(mut t: Tape, m: Mask) -> u32 {
+    let id = stir(stir(sum_bytes(m.a), (m.w.to_u64() << 32) | m.h.to_u64()), (m.x.to_i64().to_u64() << 32) ^ m.y.to_i64().to_u64())
+    if t.mask_at.lookup(id) is .Some(i) { return i }
+    let i = t.masks.len().to_u32()
+    t.masks.push(Mask { x: m.x, y: m.y, w: m.w, h: m.h, a: m.a.clone() })
+    t.bytes += m.a.len() + 64
+    t.mask_at.insert(id, i)
+    i
+}
+
+/// `across`: how many samples of the mask make a pixel.
+priv fn mask_area(m: Mask, x: i32, y: i32, across: u32) -> Area {
+    let (l, t) = (x.wrapping_add(m.x), y.wrapping_add(m.y))
+    Area { x0: l, y0: t, x1: l.saturating_add((m.w / across).to_i32()), y1: t.saturating_add(m.h.to_i32()) }
+}
+
+fn Canvas.tape_mask(mut c: Canvas, m: Mask, x: i32, y: i32, px: u32, table: u64) {
+    let a = c.tape_room(mask_area(m, x, y, 1).both(c.tape_clip_area())) ?? return
+    c.tape.draw(.Glyph { mask: c.tape.keep_mask(m), x, y, px, table: table.to_u32() }, a)
+}
+
+/// A glyph with three samples a pixel. Whether the canvas can take it depends on the strip, so that is left to the replay.
+pub fn Canvas.tape_stripes(mut c: Canvas, m: Mask, grey: Mask, x: i32, y: i32, color: base.Color) {
+    let a = c.tape_room(mask_area(m, x, y, 3).with(mask_area(grey, x, y, 1)).both(c.tape_clip_area())) ?? return
+    c.tape.draw(.Stripes { mask: c.tape.keep_mask(m), grey: c.tape.keep_mask(grey), x, y, color }, a)
+}
+
+/// A clip that isn't an upright rectangle: its box takes the place of the shape.
+fn Canvas.tape_clip(mut c: Canvas, p: Path, rule: FillRule) {
+    c.tape_state(.ClipPath(c.tape.keep_path(p), rule))
+    let a = c.tape_area(device_bounds(p, c.m))
+    c.clip = Clip { x0: a.x0, y0: a.y0, x1: a.x1, y1: a.y1, mask: c.masks.len().to_u32() }
+    c.masks.push(ClipMask { m: Mask { x: a.x0, y: a.y0, w: 0, h: 0, a: [] }, solid: [] })
+}
+
+/// What is in the layer is written down as far as its filters can bring it into sight.
+fn Canvas.tape_layer(mut c: Canvas, alpha: f32, blend: Blend, move filters: Vec<Filter>, discard: bool) {
+    let b = filter_reach(filters)
+    let own = imax(imax(b.x0, b.x1), imax(b.y0, b.y1))
+    let all = !leaves_rest(blend) || !filters.all({ f => keeps_clear(f) })
+    let n = c.tape.sheets.len().to_u32()
+    c.tape.begin_group(.Layer(n), c.tape_clip_area(), own, all)
+    c.tape.sheets.push(Sheet { alpha, blend, filters: move filters, discard })
+    c.states.push(State { m: c.m, clip: c.clip, masks: c.masks.len() })
+    c.layers.push(Layer { bm: no_image(), half: [], ox: 0, oy: 0, drawn: c.drawn, states: c.states.len(), alpha: 255, blend: .SrcOver, filters: [] })
+    let r = c.clip
+    c.clip = Clip { x0: r.x0, y0: r.y0, x1: if discard { r.x0 } else { r.x1 }, y1: r.y1 }
+    if c.clip.is_empty() { return }
+    c.clip = Clip { x0: r.x0 - b.x0, y0: r.y0 - b.y0, x1: r.x1 + b.x1, y1: r.y1 + b.y1 }
+}
+
+fn Canvas.tape_layer_end(mut c: Canvas, tint: Option<[f32; 4]>) {
+    let l = c.layers.try_pop() ?? return
+    while c.states.len() > l.states { c.tape.finish_group(.Restore); c.pop_state() }
+    c.pop_state()
+    c.tape.finish_group(.End(tint))
+}
+
+/// What is below the layer just begun is copied into it, all over.
+fn Canvas.tape_backdrop(mut c: Canvas, r: base.Rect) {
+    let a = c.tape_room(c.tape_clip_area()) ?? return
+    c.tape.draw(.Backdrop(r), a)
+}
