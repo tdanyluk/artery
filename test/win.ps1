@@ -51,7 +51,7 @@ public static class W {
   // The colour at one point of the window, as "r,g,b".
   public static string Color(IntPtr h, double x, double y) { int a=(int)(x*S(h)), b=(int)(y*S(h)); using (var bmp = new Bitmap(a+1, b+1)) { using (var g = Graphics.FromImage(bmp)) { var dc = g.GetHdc(); PrintWindow(h, dc, 3); g.ReleaseHdc(dc); }
     var c = bmp.GetPixel(a, b); return c.R + "," + c.G + "," + c.B; } }
-  public static void Shot(IntPtr h, string path) { R r; GetClientRect(h, out r); using (var b = new Bitmap(r.Ri, r.B)) { using (var g = Graphics.FromImage(b)) { var dc = g.GetHdc(); PrintWindow(h, dc, 3); g.ReleaseHdc(dc); } b.Save(path); } }
+  public static void Shot(IntPtr h, string path) { System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))); R r; GetClientRect(h, out r); using (var b = new Bitmap(r.Ri, r.B)) { using (var g = Graphics.FromImage(b)) { var dc = g.GetHdc(); PrintWindow(h, dc, 3); g.ReleaseHdc(dc); } b.Save(path); } }
 }
 '@
 # The window under test with its engine and their helpers; which of them are still there; and the end of one.
