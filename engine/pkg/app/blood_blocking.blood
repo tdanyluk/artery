@@ -20,7 +20,7 @@ priv fn sites_in(v: std.json.Value) -> Vec<str> {
 }
 
 /// What a new page process begins with.
-priv fn first_blocking(mut io: net.Handle, config: CdpPageConfig) needs { std.sys.Fs } {
+priv fn first_blocking(mut io: net.Handle, config: CdpPageConfig) needs { std.sys.Fs, std.sys.Stdio } {
     if config.block_list == "" { return }
     let list = std.sys.Fs.read_text(config.block_list) ?? { std.sys.Stdio.eprintln("blood-browser: the list of adverts can't be read"); return }
     io.blocking.set(config.block_on, config.block_except.clone(), move list)

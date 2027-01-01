@@ -68,6 +68,7 @@ fn App.news_came(mut a: App, n: News) -> bool {
     match n {
         .Settings { now } => {
             let old = std.mem.replace(mut a.settings, now.clone())
+            a.blocking_changed(old)
             if old.photos != a.settings.photos || old.scripts != a.settings.scripts { a.limit_all() }
             if old.who.text() != a.settings.who.text() { a.identify_all() }
             return true

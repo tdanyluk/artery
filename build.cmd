@@ -12,6 +12,9 @@ cmd /c .tools\env.cmd 28 editbin /nologo /subsystem:windows dist\Artery.exe || e
 if not exist dist\engine mkdir dist\engine
 copy /y engine\out\blood-browser.exe dist\engine\ >nul || exit /b 1
 copy /y engine\LICENSE dist\engine\ >nul
+copy /y adverts\list.txt dist\engine\adverts.txt >nul || exit /b 1
+if not exist dist\reader mkdir dist\reader
+copy /y reader\* dist\reader\ >nul || exit /b 1
 rem Sound and video. Without these files everything else still works.
 set "FF=.work\ffmpeg-N-131207\files\ffmpeg-N-131207-gda8c815cd5-win64-lgpl-shared"
 if exist "%FF%\bin" (

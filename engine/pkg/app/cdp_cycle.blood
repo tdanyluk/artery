@@ -253,7 +253,7 @@ priv fn set_network(mut job: Job, config: CdpPageConfig) {
 /// Return the ticket only after the page, its popups, workers and heaps
 /// have been destroyed and both input threads have dropped their handles.
 priv fn serve_assignment(q: Crew, out: std.sync.Sink<Vec<u8>>, mut line: Line, mut seed: web.WindowSeed, mut direct: bool) -> u64
-    needs { Shared, std.sys.Env, std.sys.Stdio, std.sys.Poll, std.tasks.Tasks, std.sys.Net, Sys, jsjit.Native } {
+    needs { Shared, std.sys.Env, std.sys.Stdio, std.sys.Poll, std.tasks.Tasks, std.sys.Net, std.sys.Fs, Sys, jsjit.Native } {
     let head: [u8; 4] = [0; 4]
     if !read_full(line.wire, mut head) { return 0 }
     let n = std.bytes.load_u32_le(head, 0).to_u64()

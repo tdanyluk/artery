@@ -1,0 +1,34 @@
+/// The reading view: only the text and pictures of an article. Readability.js, from Firefox, finds it, and reader/view.js
+/// shows it in the page's place. Both files lie beside this program and are read when they are needed.
+namespace artery
+
+pub const ID_READER: u64 = 20
+const LEAVE: str = "(() => { const e = document.querySelector('artery-reader'); if (e && e.leave) e.leave(); return 'left'; })()"
+
+/// The button was pressed: show the article, or the page again.
+pub fn App.toggle_reader(mut a: App) {
+    if a.p.session.is_empty() || a.p.url.is_empty() { return }
+    if a.p.reading { a.ask_reader(LEAVE) } else { a.want_reader = true }
+}
+
+fn App.ask_reader(mut a: App, source: str) {
+    let session = a.p.session.clone()
+    a.command(ID_READER, session, "Runtime.evaluate", "{\"expression\":${std.json.encode(source)},\"returnByValue\":true}")
+}
+
+fn App.tend_reader(mut a: App) needs { std.sys.Fs } {
+    if !std.mem.replace(mut a.want_reader, false) { return }
+    let source = ""
+    for name in ["Readability.js", "view.js"] {
+        source.push(std.sys.Fs.read_text(std.path.join_in(std.path.host_flavor(), a.reader_folder, name)) catch { _ => { a.p.status = "The reading view is missing: ${a.reader_folder}"; return } })
+        source.push("\n")
+    }
+    a.ask_reader(source)
+}
+
+fn App.reader_came(mut a: App, r: std.json.Value) {
+    let said = if r.get_view("result") is .Some(x) { field_str(x, "value") } else { "" }
+    a.p.reading = said == "shown"
+    a.p.scroll.stale_ms = a.now_ms
+    a.p.status = match said { "shown" => "Reading view", "left" => "Done", "none" => "There is no article on this page", _ => "The reading view doesn't work on this page" }
+}

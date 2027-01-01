@@ -39,7 +39,7 @@ fn tick_title_menu(s: Settings) needs { Caption } {
 }
 
 fn show_title(a: App, sh: ui.Window) needs { ui.WindowHost } {
-    let name = if a.private { "Artery (private)" } else { "Artery" }
+    let name = if a.private { "Artery (private)" } else if a.profile.ends_with("agents.json") { "Artery for agents" } else { "Artery" }
     let _ = sh.set_title(if a.p.title.is_empty() { name.clone() } else { "${a.p.title} - $name" })
 }
 
@@ -74,6 +74,8 @@ fn tend(mut a: App, mut link: Link, move conn: Option<Wire>, window: u64) -> Opt
     }
     a.command(100, "", "Target.setDiscoverTargets", "{\"discover\":true}")
     a.connected = true
+    a.agents.port = link.port
+    a.tell_blocking()
     a.allow_downloads()
     a.fill_sites()
     a.want_page()
@@ -84,6 +86,8 @@ fn tend(mut a: App, mut link: Link, move conn: Option<Wire>, window: u64) -> Opt
 fn begin(profile: str, first: str, private: bool) -> App needs { Files, std.sys.Host } {
     let a = App { private, profile: profile.clone() }
     a.settings = read_settings(a.profile) ?? Settings {}
+    a.adverts = adverts_path(engine_path())
+    a.reader_folder = beside_me("reader")
     if !private { a.jobs.push(.Sweep { settings: a.profile.clone() }) }
     a.nap_room = room_from(std.sys.Env.var("ARTERY_NAP") ?? "")
     a.files.folder = downloads_folder()
@@ -119,8 +123,9 @@ fn launch(mut a: App) -> (Link, Option<std.sys.IoChild>) needs { std.sys.Host } 
     let exe = engine_path()
     // Without a secret token the engine must not run at all.
     let token = random_token() catch { _ => "" }
+    a.agents = Agents { on: a.settings.agents && !a.private, token: token.clone() }
     let folder = port_folder(random_token() catch { _ => "" })
-    let child: Option<std.sys.IoChild> = if token.is_empty() || folder.ends_with("-") { .None } else { try { .Some(start_engine(exe, folder, token, a.settings.aws, if a.private { "" } else { cache_path(a.profile) })?) } catch { _ => .None } }
+    let child: Option<std.sys.IoChild> = if token.is_empty() || folder.ends_with("-") { .None } else { try { .Some(start_engine(exe, folder, token, a.settings.aws, if a.private { "" } else { cache_path(a.profile) }, a.agents.on)?) } catch { _ => .None } }
     if child.is_none() { a.engine_missing("It couldn't be started. It belongs here: $exe") }
     let link = Link { folder, token, lost: child.is_none(), give_up: std.sys.Clock.now() + 20_000 * MS }
     (move link, move child)
@@ -163,6 +168,8 @@ fn tend_rest(mut a: App, files: FileThread) needs { Files, Pictures, Caption, Pr
     a.tend_cache()
     a.keep_changes()
     a.keep_last_tabs(false)
+    a.tend_agents()
+    a.tend_reader()
     if files.tend(mut a) { tick_title_menu(a.settings) }
     tend_private(mut a)
     a.tend_tasks()
@@ -179,18 +186,19 @@ fn show(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut seen: Seen) nee
 }
 
 fn run(one: str, two: str) -> u8 needs { std.sys.Threads, Pictures, Files, Caption, Processes, Media, Feeds, Single, Waking, ui.WindowHost, std.sys.Host, http.HostLookup, tls.Tls } {
-    let (private, first) = started_with(one, two)
-    let profile = settings_path()
+    let (kind, first) = started_with(one, two)
+    let private = kind is .Private
+    let profile = if kind is .Agents { first_for_agents(agents_path(settings_path())) } else { settings_path() }
     let door = if private { move no_door() } else { move come_in(profile, first) ?? return 0 }
     let sh = ui.Window.open(1200.0, 800.0, "Artery", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: 480.0, min_h_pt: 320.0 })
     if !sh.is_open() { std.sys.Stdio.eprintln("artery: could not open a window"); Door.leave(move door); return 2 }
     defer sh.close()
     let a = begin(profile, first, private)
     Media.begin(sh.host_handle())
+    let (link, child) = move launch(mut a)
     tint_title_bar(a.strip_colour())
     show_title(a, sh)
     tick_title_menu(a.settings)
-    let (link, child) = move launch(mut a)
     defer { if move child is .Some(c) { std.sys.IoChild.abort(move c) } }
     let conn: Option<Wire> = .None
     let files = move FileThread.start(file_pause())

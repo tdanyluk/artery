@@ -1,0 +1,59 @@
+/// Lets an agent control this browser, over the same connection that the window uses: the engine shares its pages with
+/// everybody who has the password. Off, unless somebody switches it on. "Artery for agents" is a window with a settings
+/// file, cookies and tabs of its own, so that an agent can have a browser without sign-ins.
+namespace artery
+
+const FOR_AGENTS: str = "--agents"
+const C_AGENT: u32 = 0x5A3510
+const AGENT_BADGE_W: f32 = 118.0
+pub const AGENT_WARNING: [str; 3] = [
+    "An agent can do anything you can do here, and read the cookies that keep you signed in."
+    "Text on a web page can trick the agent into misusing that. So can any program that gets the password."
+    "Safer: \"Artery for agents\" in the start menu. It has its own cookies. Don't sign in to anything there."
+]
+
+/// `on`: the engine that runs now lets agents in. `seen`: pages that came without this window asking for one.
+pub struct Agents { on: bool = false, port: u16 = 0, token: str = "", seen: Vec<str> = [] }
+
+/// The settings of the window for agents, beside the usual ones.
+fn agents_path(settings: str) -> str { beside(settings, "agents.json", ".agents") }
+
+/// Its first start writes them: whoever opens this window wants an agent in it.
+fn first_for_agents(path: str) -> str needs { std.sys.Fs, std.sys.Clock } {
+    if !(std.sys.Fs.exists(path) ?? true) { let _ = keep_file(path, std.bytes.of_str(Settings { agents: true }.text())) }
+    path.clone()
+}
+
+/// Where an agent connects: Playwright's `connectOverCDP` takes this.
+pub fn Agents.address(g: Agents) -> str { if g.port == 0 { "" } else { "ws://127.0.0.1:${g.port}/?token=${g.token}" } }
+
+/// A page came that no tab of this window asked for. One that it did ask for may also come before the answer does.
+fn App.stranger(mut a: App, id: str) { if a.agents.on && !a.agents.seen.contains(id) { a.agents.seen.push(id.clone()) } }
+
+/// Show the pages that an agent opened as tabs.
+fn App.tend_agents(mut a: App) {
+    if a.agents.seen.is_empty() || a.p.create_id != 0 && a.p.target.is_empty() || a.tabs.any({ t => t.create_id != 0 && t.target.is_empty() }) { return }
+    for id in std.mem.replace(mut a.agents.seen, []) { if a.find_tab({ t => t.target == id }).is_none() { a.page_opened(id, "") } }
+}
+
+pub fn draw_agent_badge(mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { bg: .Some(rgb(0xD9822B)), color: .Some(rgb(0x1B1206)), radius: 9.0, pad: ui.Insets.xy(12.0, 2.0) })
+    v.row("agents", ui.Box { w: .Fixed(AGENT_BADGE_W), h: .Fixed(24.0), align: .Center, justify: .Center, style }) { mut v => v.label("Agent access") }
+    v.on_click(.Settings)
+}
+
+fn draw_agents(a: App, mut v: ui.View<Msg>) {
+    let warn = v.style(ui.Style { color: .Some(rgb(0xF0A04B)) })
+    let small = v.style(ui.Style { color: .Some(rgb(C_DIM)), font: ui.Font.sized(11.0, 0u8) })
+    let on = a.settings.agents
+    setting(mut v, "agents", "Agents") { mut v => checkbox(mut v, "Let an agent control this browser", on, .LetAgents { on: !on }) }
+    for i in 0..AGENT_WARNING.len() { setting(mut v, "agentwarning$i", "") { mut v => v.label_styled(AGENT_WARNING[i], warn) } }
+    if a.agents.on {
+        setting(mut v, "agentaddress", "Address and password") { mut v =>
+            v.text_box("agentbox", a.agents.address(), .Fill, .Fixed(34.0), small)
+            plain_button(mut v, "copy", "Copy", .CopyAgentAddress)
+        }
+        setting(mut v, "agentnote", "") { mut v => v.label("They are new at each start. Whoever has them controls this browser.") }
+    }
+    if on != a.agents.on { setting(mut v, "agentlater", "") { mut v => v.label("The change applies the next time Artery starts.") } }
+}

@@ -334,7 +334,8 @@ pub struct View {
     /// Ours: how many pictures will never come. Until then their places are empty.
     pub failed_images: u32 = 0
     /// Ours: for which settings and which address adverts were hidden last.
-    pub advert_styles: (u32, str) = (0, "")
+    pub adverts_edition: u32 = 0
+    pub adverts_url: str = ""
     /// Nearby, off-screen lazy images count for network idle, not load.
     pub passive_images: Set<u32> = Set.new()
     /// Scroll position of the viewport.

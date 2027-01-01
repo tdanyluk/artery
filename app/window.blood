@@ -16,6 +16,11 @@ pub enum Msg {
     Identity { who: Who }
     KeepTabs { on: bool }
     Encrypt { aws: bool }
+    BlockAdverts { on: bool }
+    ShieldMenu
+    Reader
+    LetAgents { on: bool }
+    CopyAgentAddress
     Allow { kind: Kind, on: bool }
     Settings
     Tasks
@@ -103,7 +108,10 @@ fn draw_bar(a: App, mut v: ui.View<Msg>) {
             }
         }
         v.on_right_click(.BoxMenu { field: .Address, x: 170.0, y: a.top_h() - 8.0 })
+        draw_shield(a, mut v)
+        if is_page(a.p.url) { icon_button(mut v, "reader", if a.p.reading { "Show the whole page" } else { "Reading view" }, .Article, !a.p.loading, .Reader, 34.0, 20.0, a.p.reading) }
         if !a.loads.is_empty() { icon_button(mut v, "loads", "Downloads", .Download, true, .Loads) }
+        icon_button(mut v, "newprivate", "New private window", .Private, true, .Private)
         icon_button(mut v, "favorites", "Favorites", .Favorites, true, .Favorites)
         icon_button(mut v, "settings", "Settings", .Settings, true, .Settings)
     }
@@ -230,6 +238,11 @@ fn App.on_choice(mut a: App, move msg: Msg) {
         .Private => a.want_private = true
         .ClearCookies => a.clear_asks = true
         .ClearSure { yes } => { a.clear_asks = false; if yes { a.clear_sites() } }
+        .BlockAdverts { on } => a.changes.push(.Block { on })
+        .ShieldMenu => a.shield_menu()
+        .Reader => a.toggle_reader()
+        .LetAgents { on } => a.changes.push(.Agents { on })
+        .CopyAgentAddress => a.copied = .Some(a.agents.address())
         .Encrypt { aws } => a.changes.push(.Aws { on: aws })
         .Allow { kind, on } => a.changes.push(.Allow { kind, on })
         .Settings => { let open = !a.panel; a.show_settings(open); a.tasks.open = false }
@@ -255,5 +268,5 @@ pub fn App.looks(a: App) -> str {
     let page = "${a.p.loading}|${a.p.status}|${a.p.url}|${a.p.title}|${a.p.history_at}/${a.p.history_len}|${a.front}/${a.tabs.len()}|${a.p.trouble.is_some()}|${a.p.asks}${a.p.ask.is_some()}${a.p.answer.rev}:${a.p.answer.selection.anchor}:${a.p.answer.selection.caret}"
     let typed = "${a.address.rev}:${a.address.selection.anchor}:${a.address.selection.caret}|${a.name.rev}:${a.name.selection.anchor}:${a.name.selection.caret}|${a.home.rev}:${a.home.selection.anchor}:${a.home.selection.caret}"
     let open = "${a.loads_open}${a.clear_asks}${a.panel}${a.tasks.open}${a.favorites}${a.menu.is_some()}${a.renaming.is_some()}${a.find.open}${a.find.missing}${a.find.text.rev}:${a.find.text.selection.anchor}:${a.find.text.selection.caret}|${a.turned}|${a.bar_looks()}"
-    "$page|$typed|$open|${s.home}|${s.marks.len()}|${s.aws}${s.who.text()}${s.photos}${s.audio}${s.video}${s.scripts}"
+    "$page|$typed|$open|${s.home}|${s.marks.len()}|${s.aws}${s.who.text()}${s.photos}${s.audio}${s.video}${s.scripts}|${s.block}${s.unblocked.len()}${a.p.reading}|${s.agents}${a.agents.on}${a.agents.port}"
 }

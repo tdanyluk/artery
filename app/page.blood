@@ -70,6 +70,13 @@ pub struct App {
     /// The open tabs as they were last written down, and when: last_tabs.blood.
     kept: str = ""
     kept_ms: u64 = 0
+    /// The list of adverts, and a page that is to be loaded again once the engine knows a change: adverts.blood.
+    adverts: str = ""
+    reload_due: bool = false
+    /// The reading view is wanted, and where its scripts are: reader.blood.
+    want_reader: bool = false
+    reader_folder: str = ""
+    agents: Agents = Agents {}
     /// What sites keep: sites.blood. And when the cache was trimmed: cache_room.blood.
     sites: Sites = Sites {}
     trimmed_ms: u64 = 0

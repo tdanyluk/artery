@@ -14,7 +14,7 @@ pub const C_TEAL: u32 = 0x29D0C6
 /// A ground that goes with turquoise.
 pub const C_TEAL_DARK: u32 = 0x15302F
 
-pub enum Icon { Back, Forward, Reload, Stop, Plus, Home, Star { full: bool }, Favorites, Settings, Tick, Edit, Trash, Download, Folder }
+pub enum Icon { Back, Forward, Reload, Stop, Plus, Home, Star { full: bool }, Favorites, Settings, Tick, Edit, Trash, Download, Folder, Shield { off: bool }, Article, Private }
 
 /// Draw an icon as strokes on a 24 by 24 grid.
 fn draw_icon(mut c: ui.canvas.Ctx, icon: Icon, ink: ui.Color, px: f32) {
@@ -34,10 +34,18 @@ fn draw_icon(mut c: ui.canvas.Ctx, icon: Icon, ink: ui.Color, px: f32) {
         .Trash => [(5.0, 7.0, 19.0, 7.0), (10.0, 7.0, 10.0, 4.5), (10.0, 4.5, 14.0, 4.5), (14.0, 4.5, 14.0, 7.0), (7.0, 7.0, 8.0, 20.0), (8.0, 20.0, 16.0, 20.0), (16.0, 20.0, 17.0, 7.0)]
         .Download => [(12.0, 4.0, 12.0, 15.0), (7.0, 10.5, 12.0, 15.5), (12.0, 15.5, 17.0, 10.5), (5.0, 20.0, 19.0, 20.0)]
         .Folder => [(4.0, 6.0, 9.5, 6.0), (9.5, 6.0, 11.5, 8.5), (11.5, 8.5, 20.0, 8.5), (20.0, 8.5, 20.0, 18.5), (20.0, 18.5, 4.0, 18.5), (4.0, 18.5, 4.0, 6.0)]
+        .Shield { off } => {
+            let out = [(12.0, 3.5, 19.0, 6.0), (19.0, 6.0, 18.5, 12.5), (18.5, 12.5, 12.0, 20.5), (12.0, 20.5, 5.5, 12.5), (5.5, 12.5, 5.0, 6.0), (5.0, 6.0, 12.0, 3.5)]
+            if off { out.push((4.0, 20.0, 20.0, 4.0)) } else { out.push((8.8, 11.5, 11.2, 14.0)); out.push((11.2, 14.0, 15.5, 8.8)) }
+            out
+        }
+        .Article => [(5.0, 5.0, 19.0, 5.0), (5.0, 9.5, 19.0, 9.5), (5.0, 14.0, 19.0, 14.0), (5.0, 18.5, 13.0, 18.5)]
+        .Private => [(4.0, 11.0, 20.0, 11.0), (7.0, 11.0, 8.5, 5.0), (8.5, 5.0, 15.5, 5.0), (15.5, 5.0, 17.0, 11.0), (10.2, 16.0, 13.8, 16.0)]
         .Home | .Star { .. } => []
         .Stop => [(6.5, 6.5, 17.5, 17.5), (17.5, 6.5, 6.5, 17.5)]
     }
     for (x0, y0, x1, y1) in lines { c.line(ui.canvas.Pt { x: x0 * k, y: y0 * k }, ui.canvas.Pt { x: x1 * k, y: y1 * k }, st) }
+    if icon is .Private { for x in [7.6f32, 16.4] { c.arc(ui.canvas.Pt { x: x * k, y: 16.5 * k }, 2.7 * k, 0.0, 6.284, st) } }
     if icon is .Reload { c.arc(ui.canvas.Pt { x: 12.0 * k, y: 12.0 * k }, 7.0 * k, 0.0, 5.47, st) }
 }
 
@@ -99,7 +107,7 @@ pub fn draw_tabs(a: App, mut v: ui.View<Msg>) {
             v.on_right_click(.TabMenu { i })
         }
         icon_button(mut v, "new", "New tab", .Plus, true, .NewTab, 30.0, 18.0)
-        if a.private { draw_badge(mut v) }
+        if a.private { draw_badge(mut v) } else if a.agents.on { draw_agent_badge(mut v) }
     }
 }
 
@@ -116,13 +124,13 @@ pub fn short(s: str, most: u64) -> str {
 }
 
 /// A square button with an icon. When it's off it can't be pressed.
-pub fn icon_button(mut v: ui.View<Msg>, key: str, name: str, icon: Icon, on: bool, move msg: Msg, side: f32 = 34.0, px: f32 = 20.0) {
+pub fn icon_button(mut v: ui.View<Msg>, key: str, name: str, icon: Icon, on: bool, move msg: Msg, side: f32 = 34.0, px: f32 = 20.0, lit: bool = false) {
     let style = v.style(ui.Style {
         radius: 8.0
         hover_bg: if on { .Some(rgb(0x2B303B)) } else { .None }
         pressed_bg: if on { .Some(rgb(0x353B48)) } else { .None }
     })
-    let ink = if on { rgb(0xC3C8D4) } else { rgb(0x4A5060) }
+    let ink = if lit { rgb(C_TEAL) } else if on { rgb(0xC3C8D4) } else { rgb(0x4A5060) }
     v.row(key, ui.Box { w: .Fixed(side), h: .Fixed(std.f32.min(side, 32.0)), align: .Center, justify: .Center, style }) { mut v =>
         v.canvas("icon", ui.Size { w: px, h: px }) { mut c, _ => draw_icon(mut c, icon, ink, px) }
     }

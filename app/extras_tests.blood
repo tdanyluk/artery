@@ -1,0 +1,98 @@
+/// Tests of the reading view, of blocking adverts and of letting agents in.
+namespace artery
+
+test "the reading view comes and goes, and another page ends it" {
+    let a = ready()
+    a.toggle_reader()
+    assert !a.want_reader
+    a.p.url = "https://a.test/"
+    a.toggle_reader()
+    assert a.want_reader && a.outbox.is_empty()
+    a.receive("{\"id\":20,\"sessionId\":\"S1\",\"result\":{\"result\":{\"value\":\"shown\"}}}")
+    assert a.p.reading
+    a.toggle_reader()
+    assert a.outbox[0].contains("leave")
+    a.receive("{\"id\":20,\"sessionId\":\"S1\",\"result\":{\"result\":{\"value\":\"none\"}}}")
+    assert !a.p.reading && a.p.status.contains("no article")
+    a.p.reading = true
+    a.receive("{\"method\":\"Page.frameNavigated\",\"sessionId\":\"S1\",\"params\":{\"frame\":{\"id\":\"F\",\"url\":\"https://b.test/\"}}}")
+    assert !a.p.reading
+}
+
+test "a site is spared, and the engine hears of it before the page loads again" {
+    let a = ready()
+    a.adverts = "C:/x/adverts.txt"
+    a.p.url = "https://www.news.test/a"
+    a.on_choice(.ShieldMenu)
+    assert a.menu is .Some(m) && m.items.len() == 2
+    a.pick(.SiteAdverts)
+    assert a.changes.len() == 1 && a.changes[0] is .Spare { site, on } && site == "news.test" && on
+    let old = a.settings.clone()
+    a.settings.apply(a.changes[0])
+    a.blocking_changed(old)
+    assert a.spared() && a.outbox[0].contains("\"on\":true,\"except\":[\"news.test\"]") && a.outbox[1].contains("Page.reload")
+    a.settings.apply(.Spare { site: "news.test", on: false })
+    assert !a.spared()
+    a.changes = []
+    a.on_choice(.ShieldMenu)
+    a.pick(.AllAdverts)
+    assert a.changes.len() == 1 && a.changes[0] is .Block { on: off } && !off
+    assert adverts_path("/a/engine/blood-browser").ends_with("adverts.txt")
+}
+
+test "blocking is on unless the file says otherwise" {
+    let s = settings_in("{}") ?? { assert false; return }
+    assert s.block && s.unblocked.is_empty() && !s.agents
+    s.apply(.Block { on: false })
+    s.apply(.Spare { site: "a.test", on: true })
+    s.apply(.Spare { site: "a.test", on: true })
+    s.apply(.Agents { on: true })
+    let back = settings_in(s.text()) ?? { assert false; return }
+    assert !back.block && back.unblocked == ["a.test"] && back.agents
+}
+
+test "agents have their own files, and tabs for the pages they open" {
+    assert agents_path("C:/a/settings.json") == "C:/a/agents.json" && jar_path(agents_path("C:/a/settings.json")) == "C:/a/agents.json.cookies"
+    assert !Settings {}.agents && Agents {}.address() == ""
+    let a = ready()
+    a.target_event("Target.targetCreated", std.json.Value.parse("{\"targetInfo\":{\"targetId\":\"X\",\"type\":\"page\",\"url\":\"about:blank\"}}") ?? .Null)
+    assert a.agents.seen.is_empty()
+    a.agents.on = true
+    a.p.create_id = 7
+    a.p.target = ""
+    a.target_event("Target.targetCreated", std.json.Value.parse("{\"targetInfo\":{\"targetId\":\"X\",\"type\":\"page\",\"url\":\"about:blank\"}}") ?? .Null)
+    a.tend_agents()
+    assert a.tabs.len() == 1 && a.agents.seen == ["X"]
+    // The answer: this one was the window's own.
+    a.p.target = "X"
+    a.tend_agents()
+    assert a.tabs.len() == 1 && a.agents.seen.is_empty()
+    a.stranger("Y")
+    a.tend_agents()
+    assert a.tabs.len() == 2
+}
+
+test "strips beside the screen are there before a small, quick turn of the wheel needs them" {
+    let a = long_page()
+    a.p.scroll.engine = 150.0
+    a.p.scroll.target = 150.0
+    a.p.scroll.shown = 150.0
+    a.keep(piece(150.0, -1))
+    a.p.scroll.moved_ms = 1_000
+    // The frame shows the middle of strips 1 and 2. While the page rests, both are drawn.
+    a.now_ms = 1_400
+    let (k, n) = a.next_strips(false)
+    assert k == 1 && n == 2
+    a.keep(piece(100.0, 1))
+    a.keep(piece(200.0, 2))
+    assert a.covers(110.0) && a.covers(190.0)
+    // While the wheel turns, what the screen lacks is drawn, and nothing that the frame shows anyway.
+    let b = long_page()
+    b.p.scroll.engine = 150.0
+    b.p.scroll.target = 150.0
+    b.keep(piece(150.0, -1))
+    b.p.scroll.moved_ms = b.now_ms
+    assert b.need(1) == 0u32
+    b.p.scroll.target = 170.0
+    assert b.need(2) == 2u32
+}

@@ -7,13 +7,17 @@ const PRIVATE: str = "--private"
 const C_PRIVATE: u32 = 0x3B1F5C
 const BADGE_W: f32 = 78.0
 
-/// What the program was started with: a private window or not, and the first address.
-fn started_with(one: str, two: str) -> (bool, str) { if one == PRIVATE { (true, two.clone()) } else { (false, one.clone()) } }
+/// What the program was started with: what kind of window, and the first address.
+@derive(std.Eq)
+enum Window { Usual, Private, Agents }
+fn started_with(one: str, two: str) -> (Window, str) {
+    if one == PRIVATE { (.Private, two.clone()) } else if one == FOR_AGENTS { (.Agents, two.clone()) } else { (.Usual, one.clone()) }
+}
 
-pub fn App.strip_colour(a: App) -> u32 { if a.private { C_PRIVATE } else { C_TITLE } }
+pub fn App.strip_colour(a: App) -> u32 { if a.private { C_PRIVATE } else if a.agents.on { C_AGENT } else { C_TITLE } }
 
 /// What the window has room for beside its tabs.
-pub fn App.beside_tabs(a: App) -> f32 { if a.private { 46.0 + BADGE_W } else { 46.0 } }
+pub fn App.beside_tabs(a: App) -> f32 { if a.private { 46.0 + BADGE_W } else if a.agents.on { 46.0 + AGENT_BADGE_W } else { 46.0 } }
 
 /// Says that the window is a private one, after the tabs.
 pub fn draw_badge(mut v: ui.View<Msg>) {
@@ -53,6 +57,7 @@ fn open_private() -> bool needs { std.sys.Process } {
 }
 
 test "the first word tells a private window" {
-    assert started_with("--private", "https://one.example/") == (true, "https://one.example/")
-    assert started_with("https://one.example/", "") == (false, "https://one.example/")
+    assert started_with("--private", "https://one.example/") == (Window.Private, "https://one.example/")
+    assert started_with("--agents", "") == (Window.Agents, "")
+    assert started_with("https://one.example/", "") == (Window.Usual, "https://one.example/")
 }

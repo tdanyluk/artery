@@ -97,6 +97,7 @@ fn App.answer(mut a: App, id: u64, r: std.json.Value) {
         ID_MENU => a.menu_came(r)
         ID_FIND => a.found(r)
         ID_PRINT => a.printed(r)
+        ID_READER => a.reader_came(r)
         ID_USE => a.use_came(r)
         ID_PAGES => a.pages_came(r)
         ID_NAP => a.nap_came(r)
@@ -148,6 +149,7 @@ fn App.navigated(mut a: App, session: str, p: std.json.Value) {
     if p.get_view("frame") is .Some(f) {
         if session == a.p.session && field_str(f, "parentId").is_empty() {
             a.new_page()
+            a.p.reading = false
             a.forget_asks()
             a.p.pace = Pace { began_ms: a.now_ms, went_ms: a.now_ms, pictures: a.p.pace.pictures.clone() }
             a.show_url(field_str(f, "url"))
@@ -242,7 +244,8 @@ fn App.target_info(mut a: App, t: std.json.Value) {
     }
     // A link or script that wants a new window gets a tab.
     let opener = field_str(t, "openerId")
-    if opener.is_empty() || field_str(t, "type") != "page" { return }
+    if field_str(t, "type") != "page" { return }
+    if opener.is_empty() { a.stranger(id); return }
     if a.find_tab({ x => x.target == opener }).is_some() { a.page_opened(id, if url.starts_with("http") { url } else { "" }) }
 }
 
@@ -300,10 +303,11 @@ const ENGINE_ENV: [str; 14] = [
 
 /// Start the engine, which writes its port to `folder`. It ends with this program. The token keeps other
 /// programs and web pages on this computer from controlling it. `aws`: AWS-LC encrypts connections. `cache`: where it keeps answers
-/// for the next start, nowhere when empty.
-pub fn start_engine(exe: str, folder: str, token: str, aws: bool, cache: str) -> std.sys.IoChild needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+/// for the next start, nowhere when empty. `agents`: others who have the token see the same pages.
+pub fn start_engine(exe: str, folder: str, token: str, aws: bool, cache: str, agents: bool) -> std.sys.IoChild needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
     let cmd = std.sys.command(exe)
     for x in ["serve", "--cdp", "--port", "0", "--user-data-dir=$folder", "--allow-private-networks"] { cmd.args.push(x.clone()) }
+    if agents { cmd.args.push("--shared"); cmd.args.push("--no-first-page") }
     let env: Vec<str> = []
     for name in ENGINE_ENV {
         if std.sys.Env.var(name) is .Some(value) { env.push("$name=$value") }

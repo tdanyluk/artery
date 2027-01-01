@@ -15,6 +15,13 @@ fn settings_path() -> str needs { std.sys.Env, std.sys.Process } {
     std.path.join_in(flavor, std.path.parent_in(flavor, me) ?? ".", "settings.json")
 }
 
+/// A folder that lies beside this program.
+fn beside_me(name: str) -> str needs { std.sys.Process } {
+    let me = std.sys.Process.self_path() catch { _ => return name.clone() }
+    let flavor = std.path.host_flavor()
+    std.path.join_in(flavor, std.path.parent_in(flavor, me) ?? ".", name)
+}
+
 /// The file `name` that belongs to the settings in `settings`. When those have a name of their own, it's theirs with `ending`.
 fn beside(settings: str, name: str, ending: str) -> str {
     if settings.ends_with("settings.json") { "${settings[..settings.len() - 13]}$name" } else { "$settings$ending" }

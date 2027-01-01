@@ -1,0 +1,50 @@
+/// Blocks adverts. The engine does it, with the list beside it: EasyList, adverts/make.py. The settings have a switch for
+/// all sites. The shield in the toolbar has the same one, and one for the site on screen.
+namespace artery
+
+/// The list lies beside the engine.
+fn adverts_path(engine: str) -> str {
+    let flavor = std.path.host_flavor()
+    std.path.join_in(flavor, std.path.parent_in(flavor, engine) ?? ".", "adverts.txt")
+}
+
+/// Tell the engine, for open pages and new ones.
+fn App.tell_blocking(mut a: App) {
+    let list = a.settings.unblocked.map({ s => std.json.encode(s) })
+    a.command(ID_REST, "", "Blood.setBlocking", "{\"list\":${std.json.encode(a.adverts)},\"on\":${a.settings.block},\"except\":[${std.text.join(list, ",")}]}")
+}
+
+/// Whether the site on screen may show adverts although they are blocked elsewhere.
+pub fn App.spared(a: App) -> bool { let site = site_name(a.p.url); a.settings.unblocked.any({ s => s == site }) }
+
+/// Block adverts on this site, or not any more.
+fn App.toggle_site(mut a: App) {
+    if !is_page(a.p.url) { return }
+    a.changes.push(.Spare { site: site_name(a.p.url), on: !a.spared() })
+    a.reload_due = true
+}
+
+fn App.toggle_all_adverts(mut a: App) {
+    a.changes.push(.Block { on: !a.settings.block })
+    a.reload_due = is_page(a.p.url)
+}
+
+/// A click on the shield.
+fn App.shield_menu(mut a: App) {
+    let site = is_page(a.p.url) && a.settings.block
+    let items: Vec<Item> = []
+    if site { items.push(Item { name: if a.spared() { "Block adverts on this site" } else { "Allow adverts on this site" }, act: .SiteAdverts }) }
+    items.push(Item { name: if a.settings.block { "Allow adverts everywhere" } else { "Block adverts" }, act: .AllAdverts })
+    a.menu = .Some(Menu { x: a.view_w - MENU_W - 110.0, y: TABS_H + 42.0, items })
+}
+
+/// The settings changed. A page that was waiting for that is loaded again.
+fn App.blocking_changed(mut a: App, old: Settings) {
+    if old.block != a.settings.block || old.unblocked != a.settings.unblocked { a.tell_blocking() }
+    if std.mem.replace(mut a.reload_due, false) { a.reload() }
+}
+
+fn draw_shield(a: App, mut v: ui.View<Msg>) {
+    let off = !a.settings.block || a.spared()
+    icon_button(mut v, "shield", if off { "Adverts are shown" } else { "Adverts are blocked" }, .Shield { off }, true, .ShieldMenu)
+}

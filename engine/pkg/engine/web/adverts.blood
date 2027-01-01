@@ -18,7 +18,7 @@ priv fn refuse_advert(mut h: Host, req: net.Request, what: Load) -> net.ReqId {
     let id = h.io.fresh_id()
     if what is .Image(ix) { let _ = h.adverts.pictures.insert(ix) }
     if req.dest is .Frame {
-        let headers = [net.Header { name: "content-type", value: "text/html" }]
+        let headers: Vec<net.Header> = [net.Header { name: "content-type", value: "text/html" }]
         h.backlog.push(.Head { id, head: net.Head { status: 200, status_text: "OK", url: req.url.clone(), redirected: false, headers, protocol: "http/1.1" } })
         h.backlog.push(.Done { id, bytes: [] })
     } else { h.backlog.push(.Failed { id, kind: .Aborted, message: "net::ERR_BLOCKED_BY_CLIENT" }) }
@@ -28,11 +28,12 @@ priv fn refuse_advert(mut h: Host, req: net.Request, what: Load) -> net.ReqId {
 /// Give the document the styles that hide adverts. Again only when it or the settings are others.
 priv fn hide_adverts(mut h: Host) {
     let edition = h.io.blocking.edition
-    if edition == 0 || h.view.advert_styles.0 == edition && h.view.advert_styles.1 == h.doc.url { return }
+    if edition == 0 || h.view.adverts_edition == edition && h.view.adverts_url == h.doc.url { return }
     let host = net.host_in(h.doc.url)
-    let same = h.view.advert_styles.0 == edition && net.host_in(h.view.advert_styles.1) == host
-    let before = h.view.advert_styles.0
-    h.view.advert_styles = (edition, h.doc.url.clone())
+    let before = h.view.adverts_edition
+    let same = before == edition && net.host_in(h.view.adverts_url) == host
+    h.view.adverts_edition = edition
+    h.view.adverts_url = h.doc.url.clone()
     if same { return }
     let text = if h.io.blocking.counts_for(page_address(h)) { h.io.blocking.styles(host) } else { "" }
     if text.is_empty() && before == 0 { return }

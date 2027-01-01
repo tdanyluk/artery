@@ -26,21 +26,22 @@ fn App.room(a: App) -> i64 {
 
 fn App.side(a: App, down: bool) -> i64 { if down == !a.p.scroll.up { a.room() * 2 / 3 } else { a.room() / 3 - 1 } }
 
-/// Whether strip `k` has to be drawn: 2 when it's missing, 1 when its picture is old, 0 when it's fine.
+/// Whether strip `k` has to be drawn: 2 when it's missing, 3 when it's missing but the frame shows all of it, 1 when its
+/// picture is old, 0 when it's fine.
 fn App.need(a: App, k: i64) -> u32 {
     let h = a.page_h
     let y = k.to_f32() * h
     if k < 0 || y >= a.p.scroll.length - 1.0 { return 0u32 }
     let resting = a.now_ms > a.p.scroll.moved_ms + 300
-    // Bars that stay in place would be drawn into a strip the engine's window touches, and the frame shows that part anyway.
-    // Where the engine leaves them out, the strip shows what is under them, but it can wait until the page rests.
-    if !(a.has_still() && resting) && y < a.p.scroll.engine + h - 1.0 && y + h > a.p.scroll.engine + 1.0 && !(resting && !a.covers(a.p.scroll.target)) { return 0u32 }
+    // The frame shows most of a strip that the engine's window touches. So that one can wait until the page rests, but no
+    // longer: the next frame takes the place of this one, and then a small turn of the wheel has nothing else to show.
+    if !resting && y < a.p.scroll.engine + h - 1.0 && y + h > a.p.scroll.engine + 1.0 && a.covers(a.p.scroll.target) { return 0u32 }
     for p in a.p.scroll.pieces {
         // Too short: the rest no longer fitted, or the page has become longer.
         if p.strip == k && p.y + p.h + 2.0 < std.f32.min(y + h, a.p.scroll.length) { return 2u32 }
         if p.strip == k { return if p.off || a.outdated(p) || p.at_ms < a.p.scroll.stale_ms || a.now_ms > p.at_ms + FRESH_MS && a.p.scroll.frames != a.p.scroll.frames_seen { 1u32 } else { 0u32 } }
     }
-    2u32
+    if y >= a.p.scroll.engine - 1.0 && y + h <= a.p.scroll.engine + h + 1.0 && a.covers(a.p.scroll.target) { 3u32 } else { 2u32 }
 }
 
 /// The strips worth drawing next: the first one and how many. Nearest first, like a browser's tiles, and
@@ -54,6 +55,7 @@ pub fn App.next_strips(a: App, apart: bool) -> (i64, i64) {
     let back = a.side(false)
     let resting = a.now_ms > a.p.scroll.moved_ms + 300
     let again = resting && a.now_ms > a.p.scroll.strip_ms + 2_000
+    let last = -1i64
     let old = -1i64
     let old_step = 0i64
     for away in 0..std.num.max(ahead, back) + 1 {
@@ -65,9 +67,11 @@ pub fn App.next_strips(a: App, apart: bool) -> (i64, i64) {
             if a.not_mine(k, apart) { continue }
             let state = a.need(k)
             if state == 2u32 { return a.run_of(k, step, 2u32, apart) }
+            if state == 3u32 { last = k }
             if state == 1u32 && (again || apart && a.p.scroll.pieces.any({ p => p.strip == k && a.outdated(p) })) && old < 0 && away <= 2 { old = k; old_step = step }
         }
     }
+    if last >= 0 { return (last, 1) }
     if old >= 0 { a.run_of(old, old_step, 1u32, apart) } else { (0, 0) }
 }
 

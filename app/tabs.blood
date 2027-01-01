@@ -7,6 +7,8 @@ pub struct Tab {
     title: str = ""
     status: str = ""
     loading: bool = false
+    /// The page's article is shown in its place: reader.blood.
+    reading: bool = false
     target: str = ""
     session: str = ""
     /// The questions whose answers are this tab's target and session.

@@ -53,8 +53,8 @@ def shipped():
     missing = [p for p in ("Artery.exe", "engine/blood-browser.exe") if not (DIST / p).is_file()]
     if missing:
         sys.exit(f"dist has no {' and no '.join(missing)}")
-    files = [DIST / "Artery.exe", *(DIST / "engine").glob("*"), *(DIST / "ffmpeg").glob("*")]
-    return {p.relative_to(DIST).as_posix(): p for p in files if p.is_file() and p.suffix.lower() in (".exe", ".dll", ".txt", ".md", "", ".argon2", ".aws-lc")
+    files = [DIST / "Artery.exe", *(DIST / "engine").glob("*"), *(DIST / "reader").glob("*"), *(DIST / "ffmpeg").glob("*")]
+    return {p.relative_to(DIST).as_posix(): p for p in files if p.is_file() and p.suffix.lower() in (".exe", ".dll", ".js", ".txt", ".md", "", ".argon2", ".aws-lc")
             and ".old" not in p.name}
 
 
