@@ -9,7 +9,7 @@ Rules for this work, from the user:
 - Early versions get a quick check only. All tests, films, times and Linux come after batch 3; then the installer, `main`, GitHub, and the branch is deleted. Nothing is pushed before.
 - Window tests run hidden, so that they don't disturb: beside the screen, without a taskbar button and without taking the focus (`ARTERY_ASIDE`, set by `test/win.ps1`). Asked on 2027-01-01, "for now".
 - No test takes the focus from the user (asked on 2027-01-01). Window tests run on a desktop of their own, which nobody sees: `test/apart.ps1`. Hidden windows beside the screen still took the focus away for a moment at each start. `test/quiet.ps1` opens a real window, so it only runs with `-Away`, when nobody uses the PC.
-- Before every release, the same version is also built and quickly tested on Linux: engine tests (`test/engine.sh`), and in the window start, scrolling, a video, tabs, signed in and private (`.work/linux-tests.sh`). Asked on 2027-01-01.
+- Before every release, the same version is also built and quickly tested on Linux: engine tests (`test/engine.sh`), and in the window start, scrolling, a video, tabs, signed in and private (`.work/linux-tests.sh`). Asked on 2027-01-01. The AppImage also has to start on a clean Debian 13 (`linux/on_debian.sh`): the first one of 0.1.3 only ran on the system that built it.
 - Time limits on tasks. One engine build or engine check at a time. Helpers work on separate files.
 
 ## The plan
