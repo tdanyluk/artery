@@ -13,6 +13,11 @@ Rules for this work, from the user:
 
 ## The plan
 
+- [ ] **Urgent, before the release of 0.1.1, without changing the engine:** pages sometimes still don't load fully after a click on something, and need a reload. Scrolling is great now and must stay as it is. Asked on 2027-01-01.
+  - Found on 2027-01-01: the engine ends a page's script after 5 s (`settle_ms`, `engine/pkg/engine/web/give_way.blood`, `task_limit`), and after each one that it ended the page's next scripts get half of that: 2.5, 1.25, 0.6 s. What they were building stays half done. YouTube stays the same page from video to video, so only a reload brings the 5 s back. Shown with a small page (`.work/cut.mjs`): after three slow clicks one that needs a second is cut off, after loading it again it isn't.
+  - Seen on YouTube while the PC was busy with two windows: side pictures and buttons missing, "Script execution timed out" in 3 of 5 clicks from video to video. With one window alone in none of 3. CNN's hidden menu comes with the same message. Not proven that it is what the user sees.
+  - There is no option or command for it, so a fix needs a small engine change, or the user's word to leave it.
+  - Not the cause: what the window shows was the same as what the engine had, on telex.hu, Wikipedia, BBC, GitHub and YouTube, once the page was calm.
 - [x] **Batch 1: one owner, safe files.** Window only. Built on 2027-01-01; the file thread of batch 2 came with it.
   - [x] One Artery program for each profile: a second start opens a tab in the first. Private windows stay separate. Chrome has one program too; Chrome would open a second window, which comes later.
   - [x] All files of the profile are written beside the old one and then swapped in.
@@ -47,11 +52,11 @@ Rules for this work, from the user:
   - [x] FFmpeg in a process of its own with few rights, on Windows an AppContainer: `app/media_box_win.c`, `app/media_link.c`, `test/media_process.ps1`; 2027-01-01. On Linux too, tried on 2027-01-01.
   - [ ] YouTube's small pictures that load a few seconds later showed a classic broken-picture icon. Asked on 2027-01-01: not that icon, but something light and nice where needed, or nothing, as Chrome would. Written that day (`engine/pkg/paint/missing.blood`): the place stays empty while a picture loads, a soft grey place when it failed. Left: tests, engine build, a look at YouTube.
   - [x] Browser identifier "Chrome": the same Chrome version as in the other two, so 151 in the user agent. Asked and done on 2027-01-01, `test/identity.ps1`.
-  - [ ] YouTube: the comment boxes that open don't work. Asked on 2027-01-01.
-  - [ ] White parts at the edge of the screen when scrolling up and down by a tiny amount, very fast. Found on 2027-01-01, before the release of 0.1.1.
-  - [ ] Reading view: only the text and pictures of an article, in a calm layout. Asked on 2027-01-01, before the release of 0.1.1.
-  - [ ] Blocks ads with a standard list, on by default, with a switch in the settings and one for each site. Asked on 2027-01-01, before the release of 0.1.1.
-  - [ ] Icons in the toolbar for a private window, and for turning ad blocking off: on this site, and everywhere. Asked on 2027-01-01, before the release of 0.1.1.
+  - [x] YouTube: the comment boxes that open don't work. Asked on 2027-01-01. Looked at that day with the engine of 0.1.1: the replies and the box for a comment open, by real clicks in the window; "Read more" opens too, tried in the engine alone. No cause was found in our code. While YouTube saves the choice in its cookie window (7 s in one look), that window covers the page and takes every click.
+  - [x] White parts at the edge of the screen when scrolling up and down by a tiny amount, very fast. Found and fixed on 2027-01-01: `app/ahead.blood`, `test/jitter.ps1` (white in 3 of 3 rounds before, in none after).
+  - [x] Reading view: only the text and pictures of an article, in a calm layout. Asked and done on 2027-01-01: `app/reader.blood`, `reader/`, `test/extras.ps1`.
+  - [x] Blocks ads with a standard list (EasyList), on by default, with a switch in the settings and one for each site. Asked and done on 2027-01-01: `engine/pkg/net/blocking.blood`, `app/adverts.blood`. Looked at on CNN, Index, the Guardian and speedtest.net: the empty places of ads are gone. The ads inside YouTube's videos aren't blocked, and the list only gets newer with a release.
+  - [x] Icons in the toolbar for a private window, and for turning ad blocking off: on this site, and everywhere. Asked and done on 2027-01-01.
   - [ ] "Let an agent control this browser", asked on 2027-01-01, before the release of 0.1.1:
     - A setting, off by default, with a clear warning: an agent can do anything the user can, and read the cookies that keep them signed in. The warning itself also says that text on a web page can trick the agent into misusing that.
     - When it's on, the engine starts with `--shared`. The settings show the address and the password to copy, new ones at each start, and the window has a clear sign.
@@ -137,6 +142,7 @@ Rules for this work, from the user:
   - [x] Staying signed in after a restart, only if the user turns it on (cookies are private data on the disk) (`app/signed_in.blood`: off at first, cookies encrypted by Windows for this user, only those with an end date) Replaced since: always on, without a switch.
   - [x] A fast installer, asked on 2026-12-31. After the next engine build, so it packs the newest version.
 - [ ] Engine: with eight big pages at once some fail with "network worker could not initialize page": the network part does not answer `BeginPage` within 2 s (`engine/pkg/netio/worker_io.blood`, `next_page`). 4 of 50 pages on 2026-12-31, none in Chrome. Tried on 2026-12-31: with a limit of 10 s it fails after 10 s, so the network thread never answers at all; a longer limit is no cure. Repeat with `.work/perpage.mjs … many` (1 to 3 of 50 pages).
+- [ ] CNN's menu (US, World, Politics, ...) stays hidden in some rounds, with and without ad blocking. A script of the page ends there with "Script execution timed out". Seen on 2027-01-01.
 - [ ] Engine: CNN takes 5.2 s of one core, Chrome's window 1.6 s. 3.8 of 6.5 s are styles computed again while scripts run, over 2 s of that because of changed attributes ("why attr | beside").
 - [ ] Window: it kept 796 MB with ten tabs when FFmpeg was there, 208 MB in an earlier run without it. Suspect: a video on GitHub's homepage.
 - [ ] Compare times the way Blood Browser does (`test/times.mjs start|small-on|small-off|big-on|big-off`), with the charger plugged in and no other Artery open: their small pages and our big ones, photos on and off, a line for the engine alone. Then the ten tabs again with the engine-only column, and the results into the README.

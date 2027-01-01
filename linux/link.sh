@@ -7,10 +7,12 @@ out=$app/engine/blood-browser; libs=
 if [ "$1" = window ]; then
   out=$app/Artery; cp -u $root/.work/linux/wgpu/lib/libwgpu_native.so $app/
   mkdir -p $app/ffmpeg; cp -u $root/.work/linux/ffmpeg/* $app/ffmpeg/ 2>/dev/null || echo 'no FFmpeg (linux/libraries.sh): no video and sound'
+  mkdir -p $app/reader; cp -u $root/reader/* $app/reader/
   # FFmpeg is to find our own versions of these two: app/media_home_linux.c.
   libs="-Wl,--export-dynamic-symbol=getaddrinfo,--export-dynamic-symbol=connect $app/libwgpu_native.so -lfontconfig -lharfbuzz -lfreetype -ldbus-1 -lxcb -lxkbcommon -lwayland-client"
 fi
 if [ "$1" = engine ]; then
+  cp -u $root/adverts/list.txt $app/engine/adverts.txt
   # AWS-LC (engine/tools/vendor-awslc-linux.sh). Its names stay inside the program.
   aws=$root/engine/pkg/awstls/vendor/linux-x64/lib
   libs="$aws/libanomaly_awslc_ssl.a $aws/libanomaly_awslc_crypto.a -Wl,--exclude-libs,ALL"
