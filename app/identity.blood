@@ -4,7 +4,8 @@ namespace artery
 /// The Chrome that ours is like, as the engine says it by itself (engine/pkg/net/identity.blood).
 const LIKE_CHROME: u64 = 151
 const ENGINE_VERSION: str = "0.1"
-const OUR_VERSION: str = "0.1.0"
+/// The same as in package.blood, which the installer reads.
+pub const OUR_VERSION: str = "0.1.1"
 /// Chrome names itself three times, in an order and with an invented name that change with the version, so that sites
 /// don't rely on them.
 fn chrome_brands(major: u64, own: str, full: bool) -> str {

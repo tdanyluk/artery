@@ -47,7 +47,7 @@ test "the homepage is typed in the settings" {
 test "the system that is told is the one it runs on, and our names are told only when chosen" {
     let like = "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/"
     for (windows, system) in [(true, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) $like"), (false, "Mozilla/5.0 (X11; Linux x86_64) $like")] {
-        assert agent_of(.Artery, windows) == "${system}151.0.0.0 Safari/537.36 blood-browser/0.1 Artery/0.1.0"
+        assert agent_of(.Artery, windows) == "${system}151.0.0.0 Safari/537.36 blood-browser/0.1 Artery/$OUR_VERSION"
         assert agent_of(.Engine, windows) == "${system}151.0.0.0 Safari/537.36 blood-browser/0.1"
         assert agent_of(.Chrome, windows) == "${system}151.0.0.0 Safari/537.36"
         for who in [Who.Artery, Who.Engine, Who.Chrome] {
