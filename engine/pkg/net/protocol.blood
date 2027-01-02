@@ -241,6 +241,8 @@ pub enum Cmd {
     ProxyLogin { user: str, password: str }
     SetHeaders(Vec<Header>)
     IgnoreCertificateErrors(bool)
+    /// Ours: about the pages that share one I/O thread. See `ours.blood`.
+    Ours(Ours)
     Quit
 }
 

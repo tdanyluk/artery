@@ -90,6 +90,7 @@ priv fn start_target(mut f:Front, ctx:str, url:str, opener:str, addon:AddonStart
     let stores: Vec<str> = []
     f.contexts[c].storage.for_each { origin, items => stores.push("[${q(origin)},${storage_items_json(items)}]") }
     control(mut f, t, "{\"op\":\"open\"$extra,\"id\":\"$id\",\"context\":\"${f.contexts[c].id}\",\"url\":${q(url)},\"config\":${std.json.encode<CdpPageConfig>(page)},\"cookies\":${f.contexts[c].cookies},\"storage\":[${std.text.join(stores, ",")}],\"downloads\":${f.contexts[c].downloads},\"grants\":${f.contexts[c].grants}}")
+    plan_network(mut f, t, page)
     if inspected == "" && !addon.background && !sole {
         f.tab_serial = f.tab_serial.wrapping_add(1)
         f.targets[t].desktop_window = ClientWindow { t:f.tab_serial,width:page.width,height:page.height }

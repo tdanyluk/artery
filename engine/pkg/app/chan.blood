@@ -11,7 +11,11 @@ const CHAN_NOSIGNAL: i32 = if std.os.target() is .MacOs { 0x80000 } else { std.o
 /// The page end of a Windows link, or descriptor 0 on Unix.
 pub fn chan_connect_env() -> i32 needs { std.sys.Env, std.sys.Net, Sys } {
     if !(std.os.target() is .Windows) { return 0 }
-    let link = std.sys.Env.var(LINK_ENV) ?? ""
+    chan_connect(std.sys.Env.var(LINK_ENV) ?? "")
+}
+
+/// Connects to `port:token` on loopback and shows the token. -1 when that fails.
+priv fn chan_connect(link: str) -> i32 needs { std.sys.Net, Sys } {
     let parts = link.split(":")
     if parts.len() < 2 { return -1 }
     let port = std.num.parse_u16(parts[0]) ?? return -1

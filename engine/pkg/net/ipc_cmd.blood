@@ -1,0 +1,113 @@
+/// The wire form of `Cmd`: see ipc_parts.blood. A page sends these, so whoever reads them believes nothing:
+/// what a page may ask for is judged later, by `netio/admit.blood`.
+namespace net
+
+pub fn IpcOut.cmd(mut w: IpcOut, c: Cmd) -> bool { framed(mut w, IPC_CMD) { mut w => put_cmd(mut w, c) } }
+
+priv fn tagged(mut w: IpcOut, tag: u8, id: ReqId) {
+    w.byte(tag)
+    w.id(id)
+}
+
+priv fn put_cmd(mut w: IpcOut, c: Cmd) {
+    match c {
+        .ParkPage(ticket) => { w.byte(0); w.num64(ticket) }
+        .BeginPage { id, previous, config } => { tagged(mut w, 1, id); w.num64(previous); put_config(mut w, config) }
+        .Start { id, req } => { tagged(mut w, 2, id); put_request(mut w, req, .Nothing) }
+        .Upload { id, bytes, last } => { tagged(mut w, 3, id); w.blob(bytes); w.flag(last) }
+        .Cancel(id) => tagged(mut w, 4, id)
+        .Took { id, bytes } => { tagged(mut w, 5, id); w.num64(bytes) }
+        .PreflightAnswer { parent, status, headers } => { tagged(mut w, 6, parent); w.num16(status); put_headers(mut w, headers, .Nothing) }
+        .Cookie { id, url, set, top, above } => { tagged(mut w, 7, id); w.text(url); w.text(set); w.text(top); w.texts(above) }
+        .PutCookies(lines) => {
+            w.byte(8)
+            w.count(lines.len())
+            for l in lines { w.text(l.0); w.text(l.1) }
+        }
+        .AllCookies(id) => tagged(mut w, 9, id)
+        .WatchCookies => w.byte(10)
+        .CookieChanges(id) => tagged(mut w, 11, id)
+        .RestoreHttp(text) => { w.byte(12); w.text(text) }
+        .SnapshotHttp(id) => tagged(mut w, 13, id)
+        .LoadCookies(list) => { w.byte(14); put_cookies(mut w, list) }
+        .ClearCookies => w.byte(15)
+        .ClearHttp => w.byte(16)
+        .TrimHttp { keep } => { w.byte(17); w.num64(keep) }
+        .ReadFile { id, path, sample } => {
+            tagged(mut w, 18, id)
+            w.text(path)
+            w.flag(sample.is_some())
+            if sample is .Some(s) { w.num64(s.size); w.num64(s.head); w.num64(s.tail) }
+        }
+        .ReadUpload { id, path } => { tagged(mut w, 19, id); w.text(path) }
+        .ListFonts(id) => tagged(mut w, 20, id)
+        .FinishFonts(id) => tagged(mut w, 21, id)
+        .CheckFonts { id, files, watch } => { tagged(mut w, 22, id); put_fonts(mut w, files); put_fonts(mut w, watch) }
+        .LoadCache { id, name } => { tagged(mut w, 23, id); w.text(name) }
+        .SaveCache { name, bytes } => { w.byte(24); w.text(name); w.blob(bytes) }
+        .WsOpen { inspect, id, url, protocols, origin } => { tagged(mut w, 25, id); w.flag(inspect); w.text(url); w.texts(protocols); w.text(origin) }
+        .WsSend { id, text, bytes } => { tagged(mut w, 26, id); w.flag(text); w.blob(bytes) }
+        .WsClose { id, code, reason } => { tagged(mut w, 27, id); w.num16(code); w.text(reason) }
+        .ProxyLogin { user, password } => { w.byte(28); w.text(user); w.text(password) }
+        .SetHeaders(list) => { w.byte(29); put_headers(mut w, list, .Nothing) }
+        .IgnoreCertificateErrors(ignore) => { w.byte(30); w.flag(ignore) }
+        .Quit => w.byte(31)
+        // For the I/O thread of the process that makes it. It has no tag, so nobody can send one.
+        .Ours(_) => w.refuse()
+    }
+}
+
+/// The command in a payload, with the page's number in its ids.
+pub fn read_cmd(data: [u8], page: u32) -> Cmd fails { IpcBad } {
+    let r = IpcIn.new(data, page)
+    let c = get_cmd(mut r)?
+    r.end()?
+    c
+}
+
+priv fn get_cmd(mut r: IpcIn) -> Cmd fails { IpcBad } {
+    match r.byte()? {
+        0 => .ParkPage(r.num64()?)
+        1 => .BeginPage { id: r.id()?, previous: r.num64()?, config: get_config(mut r)? }
+        2 => .Start { id: r.id()?, req: get_request(mut r)? }
+        3 => .Upload { id: r.id()?, bytes: r.blob()?, last: r.flag()? }
+        4 => .Cancel(r.id()?)
+        5 => .Took { id: r.id()?, bytes: r.num64()? }
+        6 => .PreflightAnswer { parent: r.id()?, status: r.num16()?, headers: get_headers(mut r)? }
+        7 => .Cookie { id: r.id()?, url: r.text()?, set: r.text()?, top: r.text()?, above: r.texts()? }
+        8 => {
+            let lines: Vec<(str, str)> = []
+            for _ in 0..r.count(8)? { let url = r.text()?; lines.push((move url, r.text()?)) }
+            .PutCookies(move lines)
+        }
+        9 => .AllCookies(r.id()?)
+        10 => .WatchCookies
+        11 => .CookieChanges(r.id()?)
+        12 => .RestoreHttp(r.text()?)
+        13 => .SnapshotHttp(r.id()?)
+        14 => .LoadCookies(get_cookies(mut r)?)
+        15 => .ClearCookies
+        16 => .ClearHttp
+        17 => .TrimHttp { keep: r.num64()? }
+        18 => .ReadFile { id: r.id()?, path: r.text()?, sample: get_sample(mut r)? }
+        19 => .ReadUpload { id: r.id()?, path: r.text()? }
+        20 => .ListFonts(r.id()?)
+        21 => .FinishFonts(r.id()?)
+        22 => .CheckFonts { id: r.id()?, files: get_fonts(mut r)?, watch: get_fonts(mut r)? }
+        23 => .LoadCache { id: r.id()?, name: r.text()? }
+        24 => .SaveCache { name: r.text()?, bytes: r.blob()? }
+        25 => .WsOpen { id: r.id()?, inspect: r.flag()?, url: r.text()?, protocols: r.texts()?, origin: r.text()? }
+        26 => .WsSend { id: r.id()?, text: r.flag()?, bytes: r.blob()? }
+        27 => .WsClose { id: r.id()?, code: r.num16()?, reason: r.text()? }
+        28 => .ProxyLogin { user: r.text()?, password: r.text()? }
+        29 => .SetHeaders(get_headers(mut r)?)
+        30 => .IgnoreCertificateErrors(r.flag()?)
+        31 => .Quit
+        _ => fail IpcBad { at: 0 }
+    }
+}
+
+priv fn get_sample(mut r: IpcIn) -> Option<FileSample> fails { IpcBad } {
+    if !r.flag()? { return .None }
+    .Some(FileSample { size: r.num64()?, head: r.num64()?, tail: r.num64()? })
+}

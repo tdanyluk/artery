@@ -85,8 +85,8 @@ Rules for this work, from the user:
   - [ ] After these quick fixes: an installer, marked as a new version, 0.1.1 (at least the last number goes up with every installer). Asked on 2027-01-01.
   - **Stop here after that installer, until the user says to continue.** Asked on 2027-01-01. Nothing below starts before, helpers neither.
 - [ ] **Batch 5: one network process.** Owns cookies, connections, the cache and the downloads. Steps in `docs/network-and-sandbox.md` (planned on 2027-01-01), three engine builds.
-  - [x] Steps 0 and 1, and the rules for what a page may ask: branch `engine-network`, not merged yet.
-  - [ ] Step 2: the network loop behind a socket, with the flag `--network-process`.
+  - [x] Steps 0 and 1, and the rules for what a page may ask: branch `network-process`, not merged yet. Nothing uses the rules before step 3.
+  - [ ] Step 2: the network loop behind a socket, with the flag `--network-process`. Written, on the same branch; still to be built and tested on the current `main`.
   - [ ] **Then move to the newest Blood Browser, before step 3.** Asked on 2027-01-01, in this order:
     - [ ] 1. The comparison test (last entry of this file), so that it shows what the merge breaks. First with the original as of `ce9af66`.
     - [x] 2. Fewer changes to the original's files, 2027-01-01: our own tests moved out of five of them. The AWS-LC choice can't be in one place: Blood lets only the main program or a test switch on a C part (tried: `service_wiring`), so every function and test names `awstls.Native`, 42 files for that alone. `merge/permission.py` takes it out before a merge and puts it back.

@@ -2,6 +2,7 @@
 // usage: node test/hang.mjs path/to/blood-browser.exe   (Node 22 or later; takes about half a minute)
 // HANG_MS: how long an answer may take, 250 by default.
 import { spawn } from 'node:child_process';
+import { flags } from './cdp.mjs';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import net from 'node:net';
@@ -60,7 +61,7 @@ const probe = net.createServer(); await new Promise(r => probe.listen(0, '127.0.
 const port = probe.address().port; await new Promise(r => probe.close(r));
 
 const token = randomBytes(16).toString('hex');
-const engine = spawn(path.resolve(process.argv[2]), ['serve', '--cdp', '--port', `${port}`, '--allow-private-networks'], { env: { ...process.env, BLOOD_BROWSER_TOKEN: token }, stdio: 'ignore' });
+const engine = spawn(path.resolve(process.argv[2]), ['serve', '--cdp', '--port', `${port}`, '--allow-private-networks', ...flags], { env: { ...process.env, BLOOD_BROWSER_TOKEN: token }, stdio: 'ignore' });
 const began = now();
 let failed = 0;
 const check = (what, ok, more = '') => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'} ${what}: ${more}`); };

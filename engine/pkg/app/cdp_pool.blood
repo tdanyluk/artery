@@ -129,7 +129,7 @@ priv fn assign_waiters(mut f: Front) needs { std.sys.Host, std.os.Libc, std.sys.
 /// Only do this once, not on each checkout or idle expiry.
 priv fn prime_pool(mut f: Front) needs { std.sys.Host, std.os.Libc, std.sys.ProcSys, Sys } {
     if f.cfg.process_per_page || f.cfg.tool_policy.enabled || f.launcher.fd >= 0 { return }
-    let (pid, fd) = spawn_page("", ["blood-browser", POOL_PAGE_ARG], f.env) ?? return
+    let (pid, fd) = spawn_linked(mut f, POOL_PAGE_ARG) ?? return
     let token = std.sys.Token { raw: TAG_SPARE | TAG_TARGET }
     f.spares.push(Spare { pid, fd, ticket: TAG_TARGET, until: std.perf.now_ns() + PARK_NS, ready: true })
     std.sys.Poll.register(mut f.poller, fd, token, std.sys.Interest.of(.Readable)) catch {

@@ -1,0 +1,176 @@
+/// One I/O thread for several pages, told apart by bits 40 to 62 of their request ids.
+namespace net
+
+priv const PAGE_A: u64 = 5u64 << 40
+priv const PAGE_B: u64 = 0x7f_fffdu64 << 40
+
+/// What the small server says to one request. "" keeps it waiting for good.
+priv fn served(head: str, conn: u64) -> str {
+    let path = net.own(head.split(" ").get_view(1) ?? return "")
+    if path.starts_with("/hang") { return "" }
+    let cookie = "none"
+    let who = "none"
+    for line in head.split("\r\n") {
+        if net.lower(line).starts_with("cookie: ") { cookie = net.own(line[8..]) }
+        if net.lower(line).starts_with("x-who: ") { who = net.own(line[7..]) }
+    }
+    let body = if path.starts_with("/cookies") { cookie } else if path.starts_with("/who") { who } else { path.clone() }
+    let more = if path.starts_with("/set") { "Set-Cookie: who=first; Path=/\r\n" } else { "" }
+    "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nX-Conn: $conn\r\n${more}Content-Length: ${body.len()}\r\n\r\n$body"
+}
+
+/// Answer the whole requests that `rx` holds.
+priv fn serve_some(fd: std.os.Fd, mut rx: std.bytes.Bytes, conn: u64) needs { std.sys.Net } {
+    loop {
+        let text = rx.to_str() ?? return
+        let end = text.find("\r\n\r\n") ?? return
+        rx.consume(end + 4)
+        let answer = served(text[..end], conn)
+        if !answer.is_empty() { std.sys.Net.send(fd, answer) ?? () }
+    }
+}
+
+/// A server on a thread of the test. It keeps every connection open until `stop`.
+priv fn serve_pages(listener: std.os.Fd, stop: std.sync.Shared<std.sync.Atomic<u32>>) needs { std.sys.Net, std.sys.Clock } {
+    let conns = Vec.new_linear<std.os.Fd>()
+    let texts: Vec<std.bytes.Bytes> = []
+    while stop.with({ a => a.load(.SeqCst) }) == 0 {
+        let busy = false
+        if move (try std.sys.Net.accept_nonblocking(listener)) is .Ok(fd) {
+            conns.push_linear(move fd)
+            texts.push(std.bytes.Bytes.new())
+            busy = true
+        }
+        for i in 0..conns.len_linear() {
+            let n = (try std.sys.Net.recv_upto(conns[i], mut texts[i], 65_536)).ok() ?? 0
+            if n > 0 { serve_some(conns[i], mut texts[i], i); busy = true }
+        }
+        if !busy { std.time.sleep(std.time.millis(1)) }
+    }
+    Vec.drain_with(move conns, { move fd => std.sys.Net.close_quiet(move fd) })
+}
+
+/// Run `body` with one I/O thread and the address of the server.
+priv fn with_pages<R>(config: net.Config, body: (mut net.Handle, str) -> R) -> R
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Env, std.tasks.Tasks, std.sys.Process, awstls.Native }
+    fails { std.sys.IoError, std.Malformed } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.parse_ip("127.0.0.1", 0)?, std.sys.ListenOptions { backlog: 64 })?
+    defer std.sys.Net.close_quiet(move listener)
+    std.sys.Net.set_nonblocking(listener, true)?
+    let base = "http://127.0.0.1:${std.sys.Net.local_port(listener)?}"
+    let stop = std.sync.Shared.new_atomic(0u32)
+    defer stop.release_atomic()
+    scope {
+        let server = fork { serve_pages(listener, stop) }
+        let r = with_io(config, { move h =>
+            let r = body(mut h, base)
+            h.close()
+            r
+        })
+        stop.with { a => a.store(1, .SeqCst) }
+        std.tasks.Task.join_ok(move server)
+        r
+    }
+}
+
+priv fn page_get(h: net.Handle, page: u64, n: u64, url: str) {
+    h.send(.Start { id: ReqId { raw: page | n }, req: net.Request { url: net.own(url) } })
+}
+
+/// The answer to one request: its body and whether it came over a connection that was there.
+/// Nothing else may come meanwhile.
+priv fn page_answer(mut h: net.Handle, id: u64) -> (str, bool) {
+    let reused = false
+    while h.next(5_000_000_000) is .Some(ev) {
+        match ev {
+            .Head { id: got, head } => {
+                if got.raw != id { return ("head of ${got.raw}", false) }
+                reused = head.timing.len() == 1 && head.timing[0].reused
+            }
+            .Done { id: got, bytes } => return (if got.raw == id { std.text.from_utf8_lossy(bytes) } else { "end of ${got.raw}" }, reused)
+            .Failed { message, .. } => return ("failed: $message", false)
+            _ => {}
+        }
+    }
+    ("nothing came", false)
+}
+
+test "shared: two pages have one pool of connections and one jar" {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
+        let said = with_pages(net.Config { trace_transport: true }, { mut h, base =>
+            page_get(h, PAGE_A, 1, "$base/set")
+            let first = page_answer(mut h, PAGE_A | 1)
+            page_get(h, PAGE_B, 1, "$base/cookies")
+            let second = page_answer(mut h, PAGE_B | 1)
+            h.send(.Cookie { id: ReqId { raw: PAGE_B | 2 }, url: "$base/", set: "", top: "$base/" })
+            let asked = h.next(5_000_000_000)
+            (first, second, asked is .Some(.Cookies { id, text }) && id.raw == PAGE_B | 2 && text == "who=first")
+        })?
+        assert said.0 == ("/set", false)
+        assert said.1 == ("who=first", true)
+        assert said.2
+    }
+}
+
+test "shared: cancelling for one page leaves the other, with the same number" {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
+        let (gone, next, other) = with_pages(net.Config { max_per_host: 1 }, { mut h, base =>
+            // With one connection the other page waits behind the request that is never answered.
+            page_get(h, PAGE_A, 7, "$base/hang")
+            page_get(h, PAGE_B, 7, "$base/b")
+            page_get(h, PAGE_A, 8, "$base/a")
+            let quiet = h.next(200_000_000) is .None
+            h.send(.Cancel(ReqId { raw: PAGE_A | 7 }))
+            let gone = quiet && h.next(5_000_000_000) is .Some(.Failed { id, kind, .. }) && id.raw == PAGE_A | 7 && kind == .Aborted
+            (gone, page_answer(mut h, PAGE_B | 7), page_answer(mut h, PAGE_A | 8))
+        })?
+        assert gone
+        assert next.0 == "/b"
+        assert other.0 == "/a"
+    }
+}
+
+/// A page's thread: a hundred requests, one after the other.
+priv fn send_hundred(tx: std.sync.Sink<net.Cmd>, waker: std.sys.Waker, page: u64, base: str) {
+    for n in 0..100u64 {
+        let _ = tx.send(.Start { id: ReqId { raw: page | n }, req: net.Request { url: "$base/$page/$n" } })
+        waker.wake()
+    }
+}
+
+test "shared: two hundred requests of two threads all find their page" {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
+        let (right, wrong, conns) = with_pages(net.Config {}, { mut h, base =>
+            let .Some(w) = h.waker else { return (0u64, 200u64, 0u64) }
+            let waker = w.share()
+            defer waker.release()
+            let tx = h.tx.share()
+            defer tx.release()
+            scope {
+                let a = fork { send_hundred(tx, waker, PAGE_A, base) }
+                let b = fork { send_hundred(tx, waker, PAGE_B, base) }
+                std.tasks.Task.join_ok(move a)
+                std.tasks.Task.join_ok(move b)
+            }
+            count_answers(mut h, 200)
+        })?
+        assert right == 200 && wrong == 0
+        // Six connections for both pages together, as for one.
+        assert conns <= 6
+    }
+}
+
+/// Of `n` answers, those whose body names their request, the others, and how many connections brought them.
+priv fn count_answers(mut h: net.Handle, n: u64) -> (u64, u64, u64) {
+    let right: u64 = 0
+    let wrong: u64 = 0
+    let conns: Set<str> = Set.new()
+    while right + wrong < n && h.next(5_000_000_000) is .Some(ev) {
+        match ev {
+            .Head { head, .. } => { for x in head.headers { if x.name == "x-conn" { let _ = conns.insert(x.value.clone()) } } }
+            .Done { id, bytes } => if std.text.from_utf8_lossy(bytes) == "/${id.raw & PAGE_BITS}/${id.raw & 0xff}" { right += 1 } else { wrong += 1 }
+            _ => wrong += 1
+        }
+    }
+    (right, wrong, conns.len())
+}

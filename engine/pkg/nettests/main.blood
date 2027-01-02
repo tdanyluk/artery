@@ -1,0 +1,4 @@
+/// Nothing runs this: `blood test pkg/nettests`.
+namespace nettests
+
+pub fn main() {}

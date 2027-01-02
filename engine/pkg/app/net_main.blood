@@ -1,0 +1,107 @@
+/// The network process: this same executable, started by the front process before the first page. It makes all
+/// connections of all pages, so that a page process needs no socket, no file and no certificate. Its descriptor 0 is the
+/// line to the front process, with JSON frames as on a page's line, and it ends with that line.
+namespace app
+
+/// The first argument that selects this mode. Not in `--help`.
+pub const NET_ARG: str = "__net"
+priv const DESK_WIRE: u64 = 2
+
+priv struct Desk {
+    wire: i32
+    rx: std.bytes.Bytes = std.bytes.Bytes.new()
+    scratch: std.bytes.Bytes = std.bytes.Bytes.zeroed(65_536)
+    /// Ends of links that came over the line, in the order of the orders they belong to. Not on Windows.
+    ends: Vec<i32> = []
+    door: NetDoor = NetDoor {}
+    over: bool = false
+}
+
+pub fn net_main() -> u8 needs { std.sys.Host, std.tasks.Tasks, Sys, awstls.Native } {
+    worker_limits(0)
+    let wire = chan_connect_env()
+    if wire < 0 { return 1 }
+    let turns = std.sync.Channel.unbounded<net.IoTurn>()
+    let boots = std.sync.Channel.unbounded<net.Boot>()
+    let done = std.sync.Channel.unbounded<u64>()
+    let ok = net_serve(Desk { wire }, turns, boots, done)
+    std.sync.Channel.close_drain(move turns, { move t => t.release() })
+    std.sync.Channel.close_drain(move boots, { move b => b.release() })
+    done.release()
+    chan_close(wire)
+    if ok { 0 } else { 1 }
+}
+
+priv fn net_serve(desk: Desk, turns: std.sync.Channel<net.IoTurn>, boots: std.sync.Channel<net.Boot>, done: std.sync.Channel<u64>) -> bool
+    needs { std.sys.Host, std.tasks.Tasks, Sys, awstls.Native } {
+    let d = Desk { wire: desk.wire }
+    let host = net.Host.open() ?? return false
+    if !d.open(mut host) { host.close(); return false }
+    let came: Vec<std.sys.PollEvent> = []
+    scope {
+        let crew = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        while !d.over {
+            let need = host.settle(done)
+            while crew.len_linear() < need { crew.push_linear(fork { net.io_worker(turns, boots, done) }) }
+            host.begin(turns, boots)
+            if (try host.wait(done, mut came, door_due(d.door))).is_err() { break }
+            for e in came { if e.token.raw < net.HOST_TOKENS { d.event(mut host, e.token.raw) } else { host.event(e) } }
+            door_expire(mut d.door, mut host)
+        }
+        host.close()
+        turns.close()
+        Vec.drain_with(move crew, { move t => std.tasks.Task.join_ok(move t) })
+    }
+    true
+}
+
+/// On Windows the front process waits for the port before it starts a page.
+priv fn Desk.open(mut d: Desk, mut host: net.Host) -> bool needs { std.sys.Net, std.sys.Poll, Sys } {
+    if !host.watch(d.wire, DESK_WIRE) { return false }
+    if !(std.os.target() is .Windows) { return true }
+    let port = door_open(mut d.door, mut host)
+    if port == 0 { return false }
+    let b = std.bytes.Bytes.new()
+    push_frame(mut b, FRAME_CTL, 0, "{\"op\":\"ready\",\"port\":$port}")
+    chan_write_all(d.wire, b)
+}
+
+priv fn Desk.event(mut d: Desk, mut host: net.Host, token: u64) needs { std.sys.Env, std.sys.Net, std.sys.Poll, Sys } {
+    if token != DESK_WIRE { door_event(mut d.door, mut host, token); return }
+    while true {
+        let n = d.receive()
+        if n == -1 { break }
+        if n <= 0 { d.over = true; return }
+    }
+    while take_frame(mut d.rx) is .Some(order) { d.order(mut host, order.body) }
+}
+
+/// Like `chan_recv_append`.
+priv fn Desk.receive(mut d: Desk) -> i64 needs { std.sys.Net, Sys } {
+    if std.os.target() is .Linux {
+        let end: i32 = -1
+        let n = Sys.link_recv(d.wire, mut d.scratch.slice_mut(0, 65_536), mut end)
+        if end >= 0 { d.ends.push(end) }
+        if n > 0 { d.rx.push_bytes(d.scratch.view_range(0, n.to_u64())) }
+        return n
+    }
+    chan_recv_append(d.wire, mut d.rx, mut d.scratch, 65_535)
+}
+
+priv fn Desk.order(mut d: Desk, mut host: net.Host, body: [u8]) needs { std.sys.Env, std.sys.Net, std.sys.Poll, Sys } {
+    let v = std.json.decode_value_bytes(body, 32) ?? return
+    let page = j_num(v, "page", 0.0).to_u32()
+    match j_str(v, "op") {
+        // Process `page` has been started.
+        "link" => {
+            if std.os.target() is .Windows { door_expect(mut d.door, mut host, page, j_str(v, "token")) }
+            else if (try d.ends.remove(0)) is .Ok(end) { host.add(page, std.os.from_raw(end)) }
+        }
+        // It begins a page of its own, with these settings.
+        "assign" => {
+            let config = std.json.decode<CdpPageConfig>(j_at(v, "config").encode()) ?? return
+            host.assign(page, page_network(config) ?? return)
+        }
+        _ => {}
+    }
+}

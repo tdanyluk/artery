@@ -1,0 +1,254 @@
+/// Ours: what a page may ask of an I/O thread that serves several. A page process may have been taken over, so what it
+/// says about itself counts only if it fits what this side has delivered: a page may ask as a site when it was given a
+/// document of that site. Nothing a page says adds to that.
+///
+/// Requests that an honest page can make too are refused, or made the request of a stranger, and nobody is blamed.
+/// A breach is what only a page that lies would send.
+namespace net
+
+/// The most sites a page is known by, in each of its two roles.
+priv const MAX_SITES: u64 = 4096
+/// The most headers a page may add to all its requests.
+priv const MAX_OWN_HEADERS: u64 = 64
+/// The largest index of fonts that is kept.
+priv const MAX_FONT_INDEX: u64 = 8_388_608
+/// A client that has no origin: nothing is its own, and every site is another one.
+priv const STRANGER: str = "about:blank"
+
+/// What this side knows of a page.
+pub struct Client {
+    pub page: u32
+    /// Sites as `cookie_site` names them, of the documents it got as a page and in a frame.
+    priv tops: Set<str> = Set.new()
+    priv frames: Set<str> = Set.new()
+    /// What the user let it read: see `Ours.Grant`.
+    priv files: Vec<str> = []
+    priv uploads: Vec<str> = []
+    /// What it adds to all its requests: its name and language.
+    pub headers: Vec<Header> = []
+    pub breaches: u64 = 0
+}
+
+/// What is known of the fonts of this system. Pages read nothing else by its path.
+pub struct FontShelf { pub files: Set<str> = Set.new(), pub watch: Set<str> = Set.new() }
+
+pub enum Verdict {
+    Go(Cmd)
+    /// It is done: it was about the page itself.
+    Done
+    /// Not done. `breach`: no honest page asks for this.
+    No { why: str, breach: bool }
+}
+
+priv fn refuse(why: str) -> Verdict { .No { why: net.own(why), breach: false } }
+priv fn breach(why: str) -> Verdict { .No { why: net.own(why), breach: true } }
+
+/// How an address that a page names as its own stands to what the page was given.
+@derive(Copy, Eq, Show)
+priv enum Standing {
+    /// "" or no address: the I/O thread would take it for no client at all, who may read everything.
+    Nobody
+    /// `about:`, `data:`, `blob:`: no site, so no rights to lie about.
+    Opaque
+    Top, Frame, File, Unknown
+}
+
+priv fn standing(c: Client, url: str) -> Standing {
+    let u = std.url.parse(url) catch { std.Malformed { .. } => return .Nobody }
+    if u.scheme == "file" { return if c.files.is_empty() { .Unknown } else { .File } }
+    if !(u.scheme is "http" | "https") { return .Opaque }
+    let site = cookie_site(url)
+    if site.is_empty() { .Unknown } else if c.tops.contains(site) { .Top } else if c.frames.contains(site) { .Frame } else { .Unknown }
+}
+
+/// The page was given a document from this address, or is vouched for by the front process.
+pub fn Client.know(mut c: Client, url: str, top: bool) {
+    let site = cookie_site(url)
+    if site.is_empty() { return }
+    if top { if c.tops.len() < MAX_SITES { let _ = c.tops.insert(site) } }
+    else if c.frames.len() < MAX_SITES { let _ = c.frames.insert(site) }
+}
+
+pub fn Client.grant(mut c: Client, files: [str], uploads: [str]) {
+    for f in files { if !c.files.contains(f) { c.files.push(f.clone()) } }
+    for f in uploads { if !c.uploads.contains(f) { c.uploads.push(f.clone()) } }
+}
+
+/// Whether `path` is one of these, or is in one that ends with a slash. Windows doesn't tell `A` from `a`.
+priv fn granted(list: [str], path: str) -> bool {
+    let same = std.os.target() is .Windows
+    let asked = if same { net.lower(path) } else { net.own(path) }
+    for raw in list {
+        let g = if same { net.lower(raw) } else { raw.clone() }
+        if asked == g || (g.ends_with("/") && asked.starts_with(g)) { return true }
+    }
+    false
+}
+
+/// Whether no part of a path leads up again. Windows drops dots and spaces at the end of a name.
+priv fn straight(path: str) -> bool {
+    if path.contains("\\") || path.contains("\0") { return false }
+    for part in path.split("/") {
+        if !part.is_empty() && part.replace(".", "").trim().is_empty() { return false }
+    }
+    true
+}
+
+/// Whether a local page may have this `file:` address.
+priv fn may_open(c: Client, url: str) -> bool {
+    let u = std.url.parse(url) catch { std.Malformed { .. } => return false }
+    let path = std.bytes.to_str(percent_bytes(u.path)) ?? return false
+    straight(path) && granted(c.files, path)
+}
+
+/// Headers that say who asks, or are the jar's. A page that sets them wants to pass for another one.
+priv fn speaks_for_others(name: str) -> bool {
+    let n = net.lower(name)
+    n is "cookie" | "cookie2" | "origin" | "referer" | "host" | "connection" || n.starts_with("sec-fetch-") || n.starts_with("proxy-")
+}
+
+/// A page is asking for `req`. It is changed to what the page may ask; `Some` when it may not at all.
+priv fn admit_start(c: Client, mut req: Request) -> Option<Verdict> {
+    req.cookies = .None
+    req.headers.retain { h => !speaks_for_others(h.name) }
+    // Counted up with each redirect.
+    req.chain.hops = std.num.min(req.chain.hops, 1000)
+    let document = req.dest == .Document
+    if req.mode == .Navigate && !document && req.dest != .Frame { return .Some(breach("a navigation that is for no document")) }
+    if (try std.url.parse(req.url)).ok() is .Some(u) && u.scheme == "file" && !may_open(c, req.url) { return .Some(refuse("local files are blocked")) }
+    let who = standing(c, req.referrer)
+    if document {
+        // The user may come from anywhere, with a link from another page or none. But whoever sends a form is a page.
+        let typed = req.referrer.is_empty() && req.method.ascii_lower_str() is "" | "get" | "head"
+        if who is .Unknown || (who is .Nobody && !typed) { req.referrer = STRANGER }
+        req.top = ""
+        req.above = []
+        return .None
+    }
+    if who is .Unknown { return .Some(breach("a request for a site that the page isn't of")) }
+    if who is .Nobody { req.referrer = STRANGER }
+    match standing(c, req.top) {
+        .Unknown => return .Some(breach("a request under a page that isn't there"))
+        // Without a top page whoever asks would pass for it.
+        .Nobody => { if who is .Frame || !req.top.is_empty() { req.top = STRANGER } }
+        .Frame => req.top = STRANGER
+        .Opaque | .Top | .File => {}
+    }
+    .None
+}
+
+priv fn admit_cookie(c: Client, move id: ReqId, url: str, set: str, top: str, above: Vec<str>) -> Verdict {
+    if standing(c, url) is .Unknown { return breach("cookies of a site that the page isn't of") }
+    let under = match standing(c, top) {
+        .Unknown => return breach("cookies under a page that isn't there")
+        .Nobody | .Frame => STRANGER
+        .Opaque | .Top | .File => net.own(top)
+    }
+    .Go(.Cookie { id, url: net.own(url), set: net.own(set), top: move under, above: above.clone() })
+}
+
+/// The id a command carries, if it has one.
+priv fn cmd_id(c: Cmd) -> Option<ReqId> {
+    match c {
+        .Start { id, .. } => .Some(id)
+        .Upload { id, .. } => .Some(id)
+        .Cancel(id) => .Some(id)
+        .Took { id, .. } => .Some(id)
+        .PreflightAnswer { parent, .. } => .Some(parent)
+        .Cookie { id, .. } => .Some(id)
+        .AllCookies(id) => .Some(id)
+        .CookieChanges(id) => .Some(id)
+        .SnapshotHttp(id) => .Some(id)
+        .BeginPage { id, .. } => .Some(id)
+        .ReadFile { id, .. } => .Some(id)
+        .ReadUpload { id, .. } => .Some(id)
+        .ListFonts(id) => .Some(id)
+        .FinishFonts(id) => .Some(id)
+        .CheckFonts { id, .. } => .Some(id)
+        .LoadCache { id, .. } => .Some(id)
+        .WsOpen { id, .. } => .Some(id)
+        .WsSend { id, .. } => .Some(id)
+        .WsClose { id, .. } => .Some(id)
+        .ParkPage(_) | .PutCookies(_) | .WatchCookies | .RestoreHttp(_) | .LoadCookies(_) | .ClearCookies | .ClearHttp | .TrimHttp { .. }
+            | .SaveCache { .. } | .ProxyLogin { .. } | .SetHeaders(_) | .IgnoreCertificateErrors(_) | .Ours(_) | .Quit => .None
+    }
+}
+
+/// Judge a command of page `c`. Every command is named, so that a new one has to be thought of here.
+pub fn admit(mut c: Client, move cmd: Cmd, fonts: FontShelf) -> Verdict {
+    if cmd_id(cmd) is .Some(id) && id.page() != c.page { return breach("an id of another page") }
+    match move cmd {
+        .Start { id, req } => {
+            if req.probe is .Some(p) && p.page() != c.page { return breach("an id of another page") }
+            let q = req
+            if move admit_start(c, mut q) is .Some(no) { no } else { .Go(.Start { id, req: move q }) }
+        }
+        .Cookie { id, url, set, top, above } => admit_cookie(c, id, url, set, top, above)
+        .WsOpen { inspect, id, url, protocols, origin } => match standing(c, origin) {
+            .Unknown => breach("a socket for a site that the page isn't of")
+            // Servers take a missing origin for a program that is no browser.
+            .Nobody => .Go(.WsOpen { inspect, id, url, protocols, origin: "null" })
+            .Opaque | .Top | .Frame | .File => .Go(.WsOpen { inspect, id, url, protocols, origin })
+        }
+        .ReadUpload { id, path } => if granted(c.uploads, path) { .Go(.ReadUpload { id, path }) } else { breach("a file that nobody chose") }
+        .ReadFile { id, path, sample } => if fonts.files.contains(path) { .Go(.ReadFile { id, path, sample }) } else { breach("a file that is no font") }
+        .CheckFonts { id, files, watch } => {
+            // A list from before this process began is no lie, but it has to be made again.
+            if files.any({ f => !fonts.files.contains(f.path) }) || watch.any({ f => !fonts.watch.contains(f.path) }) { return refuse("fonts that aren't known") }
+            .Go(.CheckFonts { id, files, watch })
+        }
+        .LoadCache { id, name } => if name == FONT_CACHE { .Go(.LoadCache { id, name }) } else { breach("a file of the profile") }
+        .SaveCache { name, bytes } => {
+            if name != FONT_CACHE { return breach("a file of the profile") }
+            if bytes.len() > MAX_FONT_INDEX { return refuse("the index of fonts is too large") }
+            .Go(.SaveCache { name, bytes })
+        }
+        .SetHeaders(list) => {
+            let own = list
+            own.retain { h => !speaks_for_others(h.name) }
+            own.truncate(MAX_OWN_HEADERS)
+            c.headers = move own
+            .Done
+        }
+        .Upload { id, bytes, last } => .Go(.Upload { id, bytes, last })
+        .Cancel(id) => .Go(.Cancel(id))
+        .Took { id, bytes } => .Go(.Took { id, bytes })
+        .PreflightAnswer { parent, status, headers } => .Go(.PreflightAnswer { parent, status, headers })
+        .WsSend { id, text, bytes } => .Go(.WsSend { id, text, bytes })
+        .WsClose { id, code, reason } => .Go(.WsClose { id, code, reason })
+        .ListFonts(id) => .Go(.ListFonts(id))
+        .FinishFonts(id) => .Go(.FinishFonts(id))
+        // What changes things for all pages. An engine that has its own I/O thread sends these.
+        .TrimHttp { .. } | .ClearHttp | .WatchCookies | .CookieChanges(_) | .IgnoreCertificateErrors(_) | .ProxyLogin { .. } => refuse("not for a page")
+        .PutCookies(_) | .LoadCookies(_) | .ClearCookies | .AllCookies(_) => breach("the cookies of all sites")
+        .ParkPage(_) | .BeginPage { .. } | .RestoreHttp(_) | .SnapshotHttp(_) | .Ours(_) => breach("a command for the I/O thread itself")
+        // `clients.blood` ends the page before it asks here.
+        .Quit => .Done
+    }
+}
+
+/// The answer to a command that isn't done: a page may be waiting for one.
+@derive(Copy)
+pub enum Sorry { Nothing, Failed(ReqId), Cookies(ReqId), CookieList(ReqId), Fonts(ReqId), Done(ReqId) }
+
+pub fn Sorry.of(cmd: Cmd) -> Sorry {
+    match cmd {
+        .Start { id, .. } | .ReadFile { id, .. } | .ReadUpload { id, .. } | .WsOpen { id, .. } => .Failed(id)
+        .Cookie { id, .. } => .Cookies(id)
+        .AllCookies(id) | .CookieChanges(id) => .CookieList(id)
+        .ListFonts(id) | .CheckFonts { id, .. } => .Fonts(id)
+        .LoadCache { id, .. } | .BeginPage { id, .. } | .SnapshotHttp(id) => .Done(id)
+        _ => .Nothing
+    }
+}
+
+pub fn Sorry.event(s: Sorry, why: str) -> Option<Event> {
+    match s {
+        .Nothing => .None
+        .Failed(id) => .Some(.Failed { id, kind: .Blocked, message: net.own(why) })
+        .Cookies(id) => .Some(.Cookies { id, text: "" })
+        .CookieList(id) => .Some(.CookieList { id, cookies: [] })
+        .Fonts(id) => .Some(.Fonts { id, files: [] })
+        .Done(id) => .Some(.Done { id, bytes: [] })
+    }
+}

@@ -1,6 +1,7 @@
 // Checks everything Artery uses from `blood-browser serve --cdp`, without the window.
 // usage: node test/serve.mjs path/to/blood-browser.exe   (Node 22 or later)
 import { spawn } from 'node:child_process';
+import { flags } from './cdp.mjs';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import net from 'node:net';
@@ -24,7 +25,7 @@ const port = probe.address().port; await new Promise(r => probe.close(r));
 
 const token = randomBytes(16).toString('hex');
 const started = performance.now();
-const engine = spawn(path.resolve(process.argv[2]), ['serve', '--cdp', '--port', `${port}`, '--allow-private-networks'],
+const engine = spawn(path.resolve(process.argv[2]), ['serve', '--cdp', '--port', `${port}`, '--allow-private-networks', ...flags],
   { env: { ...process.env, BLOOD_BROWSER_TOKEN: token }, stdio: ['ignore', 'inherit', 'inherit'] });
 let failed = 0;
 const check = (what, ok, more = '') => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'} ${what} ${more}`); };

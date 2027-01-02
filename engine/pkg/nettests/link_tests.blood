@@ -1,0 +1,198 @@
+/// Pages whose I/O loops run behind sockets, as in the network process: `netio/link_*.blood`.
+namespace net
+
+/// A socket pair, as numbers that a thread can take.
+priv fn socket_pair() -> (i32, i32) needs { std.sys.Net } fails { std.sys.IoError, std.Malformed } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.parse_ip("127.0.0.1", 0)?, std.sys.ListenOptions { backlog: 1 })?
+    defer std.sys.Net.close_quiet(move listener)
+    let a = std.sys.Net.connect(std.sys.SocketAddr.parse_ip("127.0.0.1", std.sys.Net.local_port(listener)?)?, .None)?
+    let .Ok(b) = move (try std.sys.Net.accept(listener)) else { std.sys.Net.close_quiet(move a); fail std.Malformed { at: 0 } }
+    (std.os.into_raw(move a), std.os.into_raw(move b))
+}
+
+/// The network process: pages 1 and 2, two turns for the first.
+priv fn network_side(fds: (i32, i32), stop: std.sync.Shared<std.sync.Atomic<u32>>)
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, std.tasks.Tasks, awstls.Native } {
+    let host = Host.open() ?? return
+    host.add(1, std.os.from_raw(fds.0))
+    host.add(2, std.os.from_raw(fds.1))
+    for page in [1u32, 1, 2] { host.assign(page, net.Config {}) }
+    let turns = std.sync.Channel.unbounded<IoTurn>()
+    let boots = std.sync.Channel.unbounded<net.Boot>()
+    let done = std.sync.Channel.unbounded<u64>()
+    let came: Vec<std.sys.PollEvent> = []
+    scope {
+        let crew = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        while stop.with({ a => a.load(.SeqCst) }) == 0 {
+            let need = host.settle(done)
+            while crew.len_linear() < need { crew.push_linear(fork { io_worker(turns, boots, done) }) }
+            host.begin(turns, boots)
+            host.wait(done, mut came, std.perf.now_ns() + 10_000_000) ?? ()
+            for e in came { host.event(e) }
+        }
+        host.close()
+        turns.close()
+        Vec.drain_with(move crew, { move t => std.tasks.Task.join_ok(move t) })
+    }
+    std.sync.Channel.close_drain(move turns, { move t => t.release() })
+    std.sync.Channel.close_drain(move boots, { move b => b.release() })
+    done.release()
+}
+
+priv linear struct Side { cmds: std.sync.Channel<net.Cmd>, events: std.sync.Sink<net.Event> }
+
+/// A page process' network thread. `lost` counts the turns that ended without the network process.
+priv fn page_side(fd: i32, sides: std.sync.Channel<Side>, boots: std.sync.Channel<net.Boot>, lost: std.sync.Shared<std.sync.Atomic<u32>>) needs { std.sys.Net, std.sys.Poll } {
+    let link = Link.over(std.os.from_raw(fd), 0)
+    let bell: Option<net.Bell> = .None
+    while move (try sides.recv()) is .Ok(s) {
+        if !link_cycle(mut link, s.cmds, s.events, boots, bell) { lost.with { a => { let _ = a.fetch_add(1, .SeqCst) } } }
+        let Side { cmds, events } = move s
+        cmds.release()
+        events.release()
+    }
+    net.drop_bell(move bell)
+    link.close()
+}
+
+/// The handle of a page that begins now.
+priv fn page_begins(sides: std.sync.Channel<Side>, boots: std.sync.Channel<net.Boot>) -> net.Handle {
+    let cmds = std.sync.Channel.unbounded<net.Cmd>()
+    let events = std.sync.Channel.unbounded<net.Event>()
+    let tx = cmds.sink()
+    if move sides.send(Side { cmds: move cmds, events: events.sink() }) is .Err(e) { match move e { .Full { item } | .Closed { item } => { let Side { cmds, events } = move item; cmds.release(); events.release() } } }
+    let boot = match move (try boots.recv()) { .Ok(b) => move b, .Err(_) => net.Boot.disabled(0.0, [0; 32]) }
+    net.Handle.make(move tx, move events, move boot)
+}
+
+priv fn drop_sides(move sides: std.sync.Channel<Side>) {
+    std.sync.Channel.close_drain(move sides, { move s => { let Side { cmds, events } = move s; cmds.release(); events.release() } })
+}
+
+/// Run `body` with the channels of two pages, the address of the server and the second page's socket. Returns also how many turns were lost.
+priv fn with_links<R>(body: (std.sync.Channel<Side>, std.sync.Channel<net.Boot>, std.sync.Channel<Side>, std.sync.Channel<net.Boot>, std.sync.Shared<std.sync.Atomic<u32>>, str, i32) -> R) -> (R, u32)
+    needs { std.sys.Host, std.tasks.Tasks, awstls.Native } fails { std.sys.IoError, std.Malformed } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.parse_ip("127.0.0.1", 0)?, std.sys.ListenOptions { backlog: 64 })?
+    defer std.sys.Net.close_quiet(move listener)
+    std.sys.Net.set_nonblocking(listener, true)?
+    let base = "http://127.0.0.1:${std.sys.Net.local_port(listener)?}"
+    let (a, far_a) = socket_pair()?
+    let (b, far_b) = socket_pair()?
+    let stop = std.sync.Shared.new_atomic(0u32)
+    let over = std.sync.Shared.new_atomic(0u32)
+    let lost = std.sync.Shared.new_atomic(0u32)
+    let sides_a = std.sync.Channel.unbounded<Side>()
+    let sides_b = std.sync.Channel.unbounded<Side>()
+    let boots_a = std.sync.Channel.unbounded<net.Boot>()
+    let boots_b = std.sync.Channel.unbounded<net.Boot>()
+    let far = (far_a, far_b)
+    let r = scope {
+        let server = fork { serve_pages(listener, stop) }
+        let network = fork { network_side(far, over) }
+        let pa = fork { page_side(a, sides_a, boots_a, lost) }
+        let pb = fork { page_side(b, sides_b, boots_b, lost) }
+        let r = body(sides_a, boots_a, sides_b, boots_b, over, base, b)
+        sides_a.close()
+        sides_b.close()
+        std.tasks.Task.join_ok(move pa)
+        std.tasks.Task.join_ok(move pb)
+        over.with { x => x.store(1, .SeqCst) }
+        std.tasks.Task.join_ok(move network)
+        stop.with { x => x.store(1, .SeqCst) }
+        std.tasks.Task.join_ok(move server)
+        r
+    }
+    let gone = lost.with { x => x.load(.SeqCst) }
+    stop.release_atomic()
+    over.release_atomic()
+    lost.release_atomic()
+    drop_sides(move sides_a)
+    drop_sides(move sides_b)
+    std.sync.Channel.close_drain(move boots_a, { move x => x.release() })
+    std.sync.Channel.close_drain(move boots_b, { move x => x.release() })
+    (r, gone)
+}
+
+/// Ask for the paths `/$who/0` to `/$who/n` at once. True when each answer came once.
+priv fn ask_many(mut h: net.Handle, base: str, who: str, n: u64) -> bool {
+    for i in 0..n { page_get(h, 0, i + 1, "$base/$who/$i") }
+    let good: u64 = 0
+    while good < n {
+        let Some(ev) = h.next(5_000_000_000) else { return false }
+        match ev {
+            .Done { id, bytes } => { if std.text.from_utf8_lossy(bytes) != "/$who/${id.raw - 1}" { return false }; good += 1 }
+            .Failed { .. } => return false
+            _ => {}
+        }
+    }
+    true
+}
+
+test "link: two pages at once, and a second page of the same process" {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
+        let (said, lost) = with_links({ sides_a, boots_a, sides_b, boots_b, _over, base, _raw =>
+            let a = page_begins(sides_a, boots_a)
+            let b = page_begins(sides_b, boots_b)
+            let dated = a.epoch_ms > 1_000_000_000_000.0 && std.perf.now_ns() - a.epoch_ns < 5_000_000_000
+            page_get(a, 0, 900, "$base/set")
+            let first = page_answer(mut a, 900)
+            // Every page has a jar of its own still.
+            page_get(b, 0, 900, "$base/cookies")
+            let other = page_answer(mut b, 900)
+            let many = ask_many(mut a, base, "a", 150) && ask_many(mut b, base, "b", 150)
+            // Answers that are under way when the first page ends must not reach the second.
+            for i in 0..40u64 { page_get(a, 0, 5000 + i, "$base/late") }
+            a.close()
+            let next = page_begins(sides_a, boots_a)
+            page_get(next, 0, 1, "$base/cookies")
+            let second = page_answer(mut next, 1)
+            let ms = std.perf.now_ns()
+            for i in 0..200u64 { page_get(next, 0, 10 + i, "$base/one"); let _ = page_answer(mut next, 10 + i) }
+            std.sys.Stdio.eprintln("one request over the link: ${(std.perf.now_ns() - ms) / 200_000} us")
+            next.close()
+            b.close()
+            (dated, first.0, other.0, many, second.0)
+        })?
+        assert said.0
+        assert said.1 == "/set"
+        assert said.2 == "none"
+        assert said.3
+        assert said.4 == "none"
+        assert lost == 0
+    }
+}
+
+test "link: a page whose network process goes hears of it" {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
+        let (up, lost) = with_links({ sides_a, boots_a, _sides, _boots, over, base, _raw =>
+            let a = page_begins(sides_a, boots_a)
+            page_get(a, 0, 1, "$base/x")
+            let up = page_answer(mut a, 1).0 == "/x"
+            over.with { x => x.store(1, .SeqCst) }
+            std.time.sleep(std.time.millis(100))
+            a.close()
+            up
+        })?
+        assert up && lost == 1
+    }
+}
+
+test "link: a page that sends nonsense loses its link, and the other goes on" {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
+        let (good, lost) = with_links({ sides_a, boots_a, sides_b, boots_b, _over, base, raw =>
+            let a = page_begins(sides_a, boots_a)
+            let b = page_begins(sides_b, boots_b)
+            let fd = std.os.from_raw(raw)
+            // A command with a number that no command has.
+            std.sys.Net.send(fd, [3, 0, 0, 0, 2, 250, 250]) ?? ()
+            let _ = std.os.into_raw(move fd)
+            std.time.sleep(std.time.millis(100))
+            page_get(a, 0, 1, "$base/x")
+            let good = page_answer(mut a, 1).0 == "/x"
+            a.close()
+            b.close()
+            good
+        })?
+        assert good && lost == 1
+    }
+}

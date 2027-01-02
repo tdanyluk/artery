@@ -1,0 +1,230 @@
+/// The network process's end of the links to its pages. One thread serves all links, and every page has an I/O loop of
+/// its own on a thread: `io_worker`. A page that doesn't read or write holds up nobody else.
+namespace net
+
+/// Events of a page wait in its channel while this much waits for its socket.
+priv const GUEST_OWES: u64 = 4 * 1024 * 1024
+/// A process may have 254 threads that wait, and the next one never runs. Further pages begin when others have ended.
+priv const HOST_LOOPS: u64 = 240
+/// Tokens below this are the caller's own.
+pub const HOST_TOKENS: u64 = 16
+
+/// One page's network, from its first request to its last.
+pub linear struct IoTurn {
+    priv guest: u64
+    priv config: net.Config
+    priv cmds: std.sync.Channel<net.Cmd>
+    priv events: std.sync.Sink<net.Event>
+    priv bell: net.Bell
+}
+
+pub fn IoTurn.release(move t: IoTurn) {
+    let IoTurn { cmds, events, bell, .. } = move t
+    cmds.release()
+    events.release()
+    bell.release()
+}
+
+/// What a page that is about to begin may do and how. It comes from the front process.
+priv struct Plan { page: u32, config: net.Config }
+
+priv linear struct Guest {
+    page: u32
+    token: u64
+    link: Link
+    /// The I/O loop of the page that is there, at most one.
+    io: Vec<net.Handle>
+    /// That loop has ended. Its last events may still wait.
+    done: bool = false
+    gone: bool = false
+}
+
+pub linear struct Host {
+    poller: std.sys.Poller
+    bell: net.Bell
+    guests: Vec<Guest>
+    plans: Vec<Plan> = []
+    /// Loops that run or wait for a thread.
+    turns: u64 = 0
+    serial: u64 = HOST_TOKENS
+}
+
+pub fn Host.open() -> Host needs { std.sys.Poll } fails { std.sys.IoError } {
+    let poller = std.sys.Poll.open()?
+    match move (try poller.waker(std.sys.Token { raw: WAKE })) {
+        .Ok(w) => Host { poller: move poller, bell: net.Bell.new(move w), guests: Vec.new_linear<Guest>() }
+        .Err(e) => { let _ = try std.sys.Poll.close(mut poller); fail e }
+    }
+}
+
+pub fn Host.close(move h: Host) needs { std.sys.Poll, std.sys.Net } {
+    let Host { poller, bell, guests, .. } = move h
+    Vec.drain_with(move guests, { move s => s.close() })
+    bell.release()
+    let _ = try std.sys.Poll.close(mut poller)
+}
+
+priv fn Guest.close(move s: Guest) needs { std.sys.Net } {
+    let Guest { link, io, .. } = move s
+    Vec.drain_with(move io, { move h => h.close() })
+    link.close()
+}
+
+/// The link of page process number `page`, which the caller has made sure of.
+pub fn Host.add(mut h: Host, page: u32, move fd: std.os.Fd) needs { std.sys.Poll, std.sys.Net } {
+    h.serial += 1
+    let link = Link.over(move fd, 0)
+    if (try link.join(mut h.poller, std.sys.Token { raw: h.serial })).is_err() { link.close(); return }
+    h.guests.push_linear(Guest { page, token: h.serial, link: move link, io: Vec.new_linear<net.Handle>() })
+}
+
+/// The next page of process `page` gets these settings. Its loop begins once the one before it has ended.
+pub fn Host.assign(mut h: Host, page: u32, config: net.Config) { h.plans.push(Plan { page, config: config.clone() }) }
+
+/// Process `page` won't come or has ended.
+pub fn Host.forget(mut h: Host, page: u32) { h.plans.retain { p => p.page != page } }
+
+/// Wait until something has happened, at most until `until`.
+pub fn Host.wait(mut h: Host, done: std.sync.Channel<u64>, mut came: Vec<std.sys.PollEvent>, until: u64) needs { std.sys.Poll } fails { std.sys.IoError } {
+    came.clear()
+    h.bell.arm()
+    defer h.bell.disarm()
+    let now = std.perf.now_ns()
+    let waits = done.len() > 0 || h.guests.view_linear().any({ s => s.link.owed() == 0 && s.news() })
+    let time: Option<u64> = if waits || until <= now { .Some(0) } else if until == std.u64.MAX { .None } else { .Some(until - now) }
+    let _ = std.sys.Poll.wait(mut h.poller, mut came, time)?
+}
+
+priv fn Guest.news(s: Guest) -> bool { s.io.view_linear().any({ io => io.rx.len() > 0 }) }
+
+/// Something came on a link.
+pub fn Host.event(mut h: Host, e: std.sys.PollEvent) needs { std.sys.Net } {
+    if !(e.readable || e.hangup || e.error) { return }
+    for i in 0..h.guests.len_linear() {
+        if h.guests[i].token != e.token.raw { continue }
+        let left = h.guests[i].link.fill() == .Gone
+        let good = h.guests[i].commands()
+        h.guests[i].gone = left || !good
+        return
+    }
+}
+
+/// Hand the whole commands that are there to the page's loop. False for anything that a page wouldn't send.
+priv fn Guest.commands(mut s: Guest) -> bool {
+    let at: u64 = 0
+    loop {
+        match net.ipc_step(s.link.rx, at) {
+            .More => break
+            .Bad => return false
+            .Frame { kind, from, to } => {
+                if kind != net.IPC_CMD { return false }
+                let cmd = net.read_cmd(s.link.rx.view_of()[from..to], 0) ?? return false
+                // Without a loop there is no page: it hasn't begun, or has said its last word.
+                for io in s.io { let _ = io.tx.send(cmd.clone()) }
+                at = to
+            }
+        }
+    }
+    s.link.drop_read(at)
+    if at > 0 { for io in s.io { if io.waker is .Some(w) { w.wake() } } }
+    true
+}
+
+/// Send what the loops have said, and let go of links and loops that ended. Returns how many threads the loops need.
+pub fn Host.settle(mut h: Host, done: std.sync.Channel<u64>) -> u64 needs { std.sys.Poll, std.sys.Net } {
+    while done.try_recv() is .Ok(token) {
+        h.turns -= 1
+        for i in 0..h.guests.len_linear() { if h.guests[i].token == token { h.guests[i].done = true } }
+    }
+    let i = h.guests.len_linear()
+    while i > 0 {
+        i -= 1
+        h.guests[i].events()
+        let token = std.sys.Token { raw: h.guests[i].token }
+        h.guests[i].link.watch(mut h.poller, token)
+        if h.guests[i].gone { h.drop_guest(i) }
+    }
+    std.num.min(h.turns + h.ready(), HOST_LOOPS)
+}
+
+/// The loop's events go to the page, as fast as its socket takes them.
+priv fn Guest.events(mut s: Guest) needs { std.sys.Net } {
+    while !s.gone {
+        while s.link.owed() < GUEST_OWES {
+            let Some(e) = s.next_event() else { break }
+            // Only what is larger than any page may ask for doesn't fit into a frame.
+            let _ = s.link.out.event(e)
+        }
+        let state = s.link.flush()
+        if state == .Gone { s.gone = true }
+        if state != .Open { return }
+        if !s.news() { break }
+    }
+    if s.done {
+        s.done = false
+        if move (try s.io.pop_linear()) is .Ok(io) { io.close() }
+    }
+}
+
+priv fn Guest.next_event(s: Guest) -> Option<net.Event> {
+    for io in s.io { if move io.rx.try_recv() is .Ok(e) { return .Some(move e) } }
+    .None
+}
+
+priv fn Host.drop_guest(mut h: Host, i: u64) needs { std.sys.Poll, std.sys.Net } {
+    h.forget(h.guests[i].page)
+    let .Ok(s) = move (try h.guests.swap_remove(i)) else { return }
+    s.link.leave(mut h.poller)
+    s.close()
+}
+
+/// The plan that guest `i` can begin with.
+priv fn Host.plan_of(h: Host, i: u64) -> Option<u64> {
+    if !h.guests[i].io.is_empty_linear() { return .None }
+    let page = h.guests[i].page
+    h.plans.find_index({ p => p.page == page })
+}
+
+priv fn Host.ready(h: Host) -> u64 {
+    let n: u64 = 0
+    for i in 0..h.guests.len_linear() { if h.plan_of(i).is_some() { n += 1 } }
+    n
+}
+
+/// Begin the pages that can. There must be a thread for each: `Host.settle`.
+pub fn Host.begin(mut h: Host, turns: std.sync.Channel<IoTurn>, boots: std.sync.Channel<net.Boot>) needs { std.sys.Net } {
+    for i in 0..h.guests.len_linear() {
+        if h.turns >= HOST_LOOPS { return }
+        let Some(k) = h.plan_of(i) else { continue }
+        let plan = h.plans.remove(k) ?? continue
+        let cmds = std.sync.Channel.unbounded<net.Cmd>()
+        let events = std.sync.Channel.unbounded<net.Event>()
+        let tx = cmds.sink()
+        let turn = IoTurn { guest: h.guests[i].token, config: plan.config, cmds: move cmds, events: events.sink(), bell: h.bell.share() }
+        if move turns.send(move turn) is .Err(e) { match move e { .Full { item } | .Closed { item } => item.release() } }
+        h.turns += 1
+        let boot = match move (try boots.recv()) { .Ok(b) => move b, .Err(_) => net.Boot.disabled(0.0, [0; 32]) }
+        let hello = net.IpcHello { offline: boot.offline, epoch_ms: boot.epoch_ms, epoch_ns: boot.epoch_ns, seed: boot.seed }
+        let _ = h.guests[i].link.out.hello(hello)
+        h.guests[i].io.push_linear(net.Handle.make(move tx, move events, move boot))
+        h.guests[i].events()
+    }
+}
+
+/// A thread for one loop after the other. `done` names the guest whose loop has ended.
+pub fn io_worker(turns: std.sync.Channel<IoTurn>, boots: std.sync.Channel<net.Boot>, done: std.sync.Channel<u64>)
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, awstls.Native } {
+    while move (try turns.recv()) is .Ok(t) {
+        let _ = run_cycle(t.config, t.cmds, t.events, boots, .Some(t.bell.share()))
+        let _ = done.send(t.guest)
+        t.bell.ring()
+        t.release()
+    }
+}
+
+/// Let the caller's own socket wake `Host.wait` too, with a token below `HOST_TOKENS`.
+pub fn Host.watch(mut h: Host, fd: i32, token: u64) -> bool needs { std.sys.Poll } {
+    (try std.sys.Poll.register(mut h.poller, fd, std.sys.Token { raw: token }, std.sys.Interest.of(.Readable))).is_ok()
+}
+
+pub fn Host.unwatch(mut h: Host, fd: i32) needs { std.sys.Poll } { let _ = try std.sys.Poll.deregister(mut h.poller, fd) }

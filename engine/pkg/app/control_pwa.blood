@@ -41,6 +41,7 @@ priv fn install_start(mut f:Front,peer:u64,call:i64,params:std.json.Value) needs
     let config = f.cfg.page.clone()
     config.files = false
     control(mut f,t,"{\"op\":\"install\",\"url\":${q(url)},\"id\":${q(id)},\"config\":${std.json.encode<CdpPageConfig>(config)}}")
+    plan_network(mut f,t,config)
 }
 
 priv fn install_finish(mut f:Front,t:u64,body:[u8]) needs { std.sys.Poll, std.sys.ProcSys, Sys , std.sys.Process, std.sys.Net} {

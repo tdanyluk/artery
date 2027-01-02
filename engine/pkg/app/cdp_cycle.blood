@@ -141,8 +141,9 @@ priv fn release_turn(move t: NetworkTurn) {
     net.drop_bell(move bell)
 }
 
-priv fn network_thread(starts: std.sync.Channel<NetworkTurn>, boots: std.sync.Channel<net.Boot>, done: std.sync.Channel<bool>)
+priv fn network_thread(starts: std.sync.Channel<NetworkTurn>, boots: std.sync.Channel<net.Boot>, done: std.sync.Channel<bool>, link: i32)
     needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Process, awstls.Native } {
+    if link >= 0 { link_thread(starts, boots, done, link); return }
     while move (try starts.recv()) is .Ok(t) {
         let ok = net.run_cycle(t.config, t.cmds, t.events, boots, std.mem.replace(mut t.bell, .None))
         release_turn(move t)
@@ -250,6 +251,17 @@ priv fn set_network(mut job: Job, config: CdpPageConfig) {
     job.insecure = config.insecure || config.browser_insecure
 }
 
+/// What a page's network gets to know, here or in the network process.
+priv fn page_network(config: CdpPageConfig) -> net.Config needs { std.sys.Env } fails { web.LoadError } {
+    let job = Job { native_depth: NATIVE_DEPTH, allow_private: config.private_networks, allow_file: config.files }
+    set_network(mut job, config)
+    let settings = net_config(job)?
+    settings.block_requests = config.block_requests.clone()
+    settings.allow_origins = config.allow_origins.clone()
+    settings.cache_dir = config.cache_dir.clone()
+    net.host_paths(settings)
+}
+
 /// Return the ticket only after the page, its popups, workers and heaps
 /// have been destroyed and both input threads have dropped their handles.
 priv fn serve_assignment(q: Crew, out: std.sync.Sink<Vec<u8>>, mut line: Line, mut seed: web.WindowSeed, mut direct: bool) -> u64
@@ -263,17 +275,12 @@ priv fn serve_assignment(q: Crew, out: std.sync.Sink<Vec<u8>>, mut line: Line, m
     let v = std.json.decode_value_bytes(first.view_range(5, n), 64) ?? return 0
     if !(j_str(v, "op") is "open" | "install") { return 0 }
     let config = std.json.decode<CdpPageConfig>(j_at(v, "config").encode()) ?? return 0
-    let job = Job { native_depth: NATIVE_DEPTH, allow_private: config.private_networks, allow_file: config.files }
-    set_network(mut job, config)
-    let settings = net_config(job) ?? return 0
-    settings.block_requests = config.block_requests.clone()
-    settings.allow_origins = config.allow_origins.clone()
-    settings.cache_dir = config.cache_dir.clone()
+    let settings = page_network(config) ?? return 0
 
     let cmds = std.sync.Channel.unbounded<net.Cmd>()
     let events = std.sync.Channel.unbounded<net.Event>()
     let tx = cmds.sink()
-    let turn = NetworkTurn { config: net.host_paths(settings), cmds: move cmds, events: events.sink(), bell: .Some(line.bell.share()) }
+    let turn = NetworkTurn { config: settings, cmds: move cmds, events: events.sink(), bell: .Some(line.bell.share()) }
     let sent = match move q.starts.send(move turn) {
         .Ok(_) => true
         .Err(e) => {
@@ -336,6 +343,7 @@ priv fn at_baseline(q: Crew, baseline: Vec<str>) -> bool needs { std.sys.Fs } {
 
 priv fn page_with_seed(mut seed: web.WindowSeed, wire: i32) -> u8 needs { Shared, std.sys.Host, std.tasks.Tasks, Sys, jsjit.Native, awstls.Native } {
     worker_limits(0)
+    let link = net_link() ?? return 1
     let line = Line.open(wire) ?? return 1
     let baseline = open_descriptors()
     let q = Crew {
@@ -343,13 +351,13 @@ priv fn page_with_seed(mut seed: web.WindowSeed, wire: i32) -> u8 needs { Shared
         sinks: std.sync.Channel.unbounded(), read: std.sync.Channel.unbounded(), rest: std.sync.Channel.unbounded(), out: std.sync.Channel.unbounded()
         draws: std.sync.Channel.unbounded(), away: std.sync.Channel.unbounded()
     }
-    run_threads(mut seed, mut line, baseline, q, q.sinks, q.rest, q.read, q.out, q.starts, q.boots, q.stopped, q.draws, q.away)
+    run_threads(mut seed, mut line, link, baseline, q, q.sinks, q.rest, q.read, q.out, q.starts, q.boots, q.stopped, q.draws, q.away)
     q.close()
     line.close()
     0
 }
 
-priv fn run_threads(mut seed: web.WindowSeed, mut line: Line, baseline: Vec<str>, q: Crew,
+priv fn run_threads(mut seed: web.WindowSeed, mut line: Line, link: i32, baseline: Vec<str>, q: Crew,
     sinks: std.sync.Channel<net.Caller>, rest: std.sync.Channel<Vec<u8>>, read: std.sync.Channel<u64>,
     writes: std.sync.Channel<Vec<u8>>, starts: std.sync.Channel<NetworkTurn>,
     boots: std.sync.Channel<net.Boot>, stopped: std.sync.Channel<bool>, draws: std.sync.Channel<DrawJob>, away: std.sync.Channel<bool>)
@@ -363,7 +371,7 @@ priv fn run_threads(mut seed: web.WindowSeed, mut line: Line, baseline: Vec<str>
     scope {
         let r = fork { command_thread(sinks, draws, rest, read, wire) }
         let w = fork { wire_writer(writes, wire) }
-        let net_task = fork { network_thread(starts, boots, stopped) }
+        let net_task = fork { network_thread(starts, boots, stopped, link) }
         let drawing = fork { draw_thread(draws, away, writes) }
         for i in 0..PAGE_TURNS {
             let direct = false

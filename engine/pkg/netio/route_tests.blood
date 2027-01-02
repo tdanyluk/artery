@@ -1,0 +1,30 @@
+/// The events of an I/O thread that serves several pages, on their way to each.
+namespace net
+
+priv fn ready(page: u32, n: u64) -> Event { .UploadReady(ReqId { raw: page_bits(page) | n }) }
+
+test "clients: events find the seat of their page" {
+    let events: std.sync.Channel<Event> = std.sync.Channel.unbounded()
+    let seats: std.sync.Channel<Seat> = std.sync.Channel.unbounded()
+    let front: std.sync.Channel<Event> = std.sync.Channel.unbounded()
+    let five: std.sync.Channel<Event> = std.sync.Channel.unbounded()
+    let front_in = front.sink()
+    match move seats.send(Seat { page: 5, events: five.sink() }) {
+        .Ok(_) => {}
+        .Err(e) => match move e { .Full { item } => item.release(), .Closed { item } => item.release() }
+    }
+    for e in [ready(5, 1), ready(6, 1), Event.CookieBatch([]), ready(5, 2), Note.event(.Gone { page: 5 }), ready(5, 3)] { let _ = events.send(e.clone()) }
+    std.sync.Channel.close(events)
+    route_events(events, seats, front_in)
+    for n in 1..3u64 { assert five.try_recv() is .Ok(.UploadReady(id)) && id.raw == page_bits(5) | n }
+    assert five.try_recv() is .Err(_)
+    assert front.try_recv() is .Ok(.UploadReady(id)) && id.page() == 6
+    assert front.try_recv() is .Ok(.CookieBatch(_))
+    assert front.try_recv() is .Ok(e) && note_of(e) == .Some(.Gone { page: 5 })
+    assert front.try_recv() is .Ok(.UploadReady(id)) && id.raw == page_bits(5) | 3
+    front_in.release()
+    events.release()
+    std.sync.Channel.close_drain(move seats, { move s => s.release() })
+    front.release()
+    five.release()
+}

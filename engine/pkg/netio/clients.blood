@@ -1,0 +1,150 @@
+/// Ours: several pages with one I/O thread. They share its connections, cookies and cache; their requests are told
+/// apart by the page's number in the ids. Commands that come without `Ours` are the front process's and are believed,
+/// so a page's commands must only ever come in as `Ours.From`.
+namespace net
+
+/// After so many, a page's breaches are counted but no longer told.
+priv const TOLD_BREACHES: u64 = 100
+/// The fonts are looked up again for a page's request at most this often.
+priv const SHELF_NS: u64 = 10_000_000_000
+
+pub struct Clients {
+    priv pages: Vec<Client> = []
+    /// Requests that go on without their page.
+    priv kept: Vec<u64> = []
+    priv shelf: FontShelf = FontShelf {}
+    priv shelf_until: u64 = 0
+    /// Whose headers `Io.config` has now, and the front process's own while they aren't there.
+    priv worn: u32 = 0
+    priv own_headers: Vec<Header> = []
+}
+
+pub fn Clients.new() -> Clients { Clients {} }
+/// Where a page is in `pages`; their number if it isn't there. There are as many as tabs.
+priv fn Clients.find(c: Clients, page: u32) -> u64 {
+    for i in 0..c.pages.len() { if c.pages[i].page == page { return i } }
+    c.pages.len()
+}
+
+pub fn Io.ours(mut io: Io, move o: Ours)
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots, awstls.Native } {
+    match move o {
+        .Attach { page } => { if page != 0 && page <= LAST_PAGE && io.clients.find(page) == io.clients.pages.len() { io.clients.pages.push(Client { page }) } }
+        .Detach { page } => io.page_gone(page)
+        .From { page, cmd } => { let box = cmd; io.page_command(page, box.take()) }
+        .Grant { page, files, uploads } => { let i = io.clients.find(page); if i < io.clients.pages.len() { io.clients.pages[i].grant(files, uploads) } }
+        .Site { page, url } => { let i = io.clients.find(page); if i < io.clients.pages.len() { io.clients.pages[i].know(url, true) } }
+        .Keep(id) => { if io.ids.contains(id.raw) { io.clients.kept.push(id.raw) } }
+    }
+}
+
+priv fn Io.page_command(mut io: Io, page: u32, move cmd: Cmd)
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots, awstls.Native } {
+    let i = io.clients.find(page)
+    if i == io.clients.pages.len() { return }
+    if cmd is .Quit { io.page_gone(page); return }
+    // Its new headers are put on when they are next needed.
+    if cmd is .SetHeaders(_) && io.clients.worn == page { io.wear(0) }
+    if cmd is .ReadFile { .. } || cmd is .CheckFonts { .. } { io.look_up_fonts() }
+    let sorry = Sorry.of(cmd)
+    match move admit(mut io.clients.pages[i], move cmd, io.clients.shelf) {
+        .Go(c) => io.command(move c)
+        .Done => {}
+        .No { why, breach } => {
+            if move sorry.event(why) is .Some(e) { if e.page() == .Some(page) { io.emit(move e) } }
+            if !breach { return }
+            io.clients.pages[i].breaches += 1
+            if io.clients.pages[i].breaches <= TOLD_BREACHES { io.emit(Note.event(.Breach { page, why })) }
+        }
+    }
+}
+
+/// What a page hears of a command when there is no network at all.
+pub fn unheard(o: Ours, why: str) -> Option<Event> { if o is .From { cmd, .. } { Sorry.of(cmd.view()).event(why) } else { .None } }
+
+/// End what a page had under way. Its connections stay for the others.
+priv fn Io.page_gone(mut io: Io, page: u32)
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots, awstls.Native } {
+    let at = io.clients.find(page)
+    if at == io.clients.pages.len() { return }
+    if io.clients.worn == page { io.wear(0) }
+    let _ = try io.clients.pages.swap_remove(at)
+    for i in 0..io.jobs.len() {
+        let id = io.jobs[i].id
+        if id.page() == page && !io.clients.kept.contains(id.raw) { io.job_fail(i.to_u32(), .Aborted, "the page is gone") }
+    }
+    for i in 0..io.sockets.len() {
+        if io.sockets[i].live && io.sockets[i].id.page() == page { io.conn_fail(io.sockets[i].ci, .Aborted, "the page is gone") }
+    }
+    let waiting: Vec<ReqId> = []
+    for w in io.font_waiters { if w.0.page() == page { waiting.push(w.0) } }
+    let owner = ReqId { raw: io.font_owner }
+    if owner.page() == page { waiting.push(owner) }
+    for id in waiting { io.command(.FinishFonts(id)) }
+    io.clients.kept.retain { raw => io.ids.contains(raw) }
+    io.emit(Note.event(.Gone { page }))
+}
+
+/// Put on the headers that `page` adds to its requests. They are read from `Io.config`, wherever a request is made.
+pub fn Io.wear(mut io: Io, page: u32) {
+    if page == io.clients.worn { return }
+    let i = io.clients.find(page)
+    if i < io.clients.pages.len() {
+        if io.clients.worn == 0 { io.clients.own_headers = std.mem.take(mut io.config.headers) }
+        io.config.headers = io.clients.pages[i].headers.clone()
+        io.clients.worn = page
+    } else if io.clients.worn != 0 {
+        io.config.headers = std.mem.take(mut io.clients.own_headers)
+        io.clients.worn = 0
+    }
+}
+
+/// Job `ji` gets the head of its answer. A document makes its page one of that site. What makes no document doesn't.
+pub fn Io.delivered(mut io: Io, ji: u64, status: u16) {
+    let dest = io.jobs[ji].req.dest
+    if !(dest is .Document | .Frame) || io.jobs[ji].file || status == 204 || status == 205 || (status >= 300 && status < 400) { return }
+    let i = io.clients.find(io.jobs[ji].id.page())
+    if i < io.clients.pages.len() { io.clients.pages[i].know(io.jobs[ji].url.text, dest is .Document) }
+}
+
+priv fn Io.look_up_fonts(mut io: Io) needs { std.sys.Fs } {
+    if io.now < io.clients.shelf_until { return }
+    let w = Watch {}
+    let files = list_fonts(io.config, mut w)
+    let shelf = FontShelf {}
+    for f in files { let _ = shelf.files.insert(f.path.clone()) }
+    for f in w.entries { let _ = shelf.watch.insert(f.path.clone()) }
+    io.clients.shelf = move shelf
+    io.clients.shelf_until = io.now + SHELF_NS
+}
+
+// ---- The events of all pages, sorted
+
+/// Where the events of a page go. It is sent before the page's `Attach`.
+pub linear struct Seat { pub page: u32, pub events: std.sync.Sink<Event> }
+
+pub fn Seat.release(move s: Seat) {
+    let Seat { events, .. } = move s
+    events.release()
+}
+
+/// Give each page its events until `events` is closed. What is for no page that is here, the front process gets: notes,
+/// changes of the jar, and what comes for a request that was kept.
+pub fn route_events(events: std.sync.Channel<Event>, seats: std.sync.Channel<Seat>, front: std.sync.Sink<Event>) {
+    let here = Vec.new_linear<Seat>()
+    while move (try events.recv()) is .Ok(e) {
+        while move seats.try_recv() is .Ok(s) { here.push_linear(move s) }
+        if note_of(e) is .Some(.Gone { page }) { here = without_seat(move here, page) }
+        let to: u64 = here.len_linear()
+        if e.page() is .Some(page) { for i in 0..here.len_linear() { if here[i].page == page { to = i; break } } }
+        let _ = if to < here.len_linear() { here[to].events.send(move e) } else { front.send(move e) }
+    }
+    Vec.drain_with(move here, { move s => s.release() })
+}
+
+priv fn without_seat(move here: Vec<Seat>, page: u32) -> Vec<Seat> {
+    let left = Vec.new_linear<Seat>()
+    while move (try here.pop_linear()) is .Ok(s) { if s.page == page { s.release() } else { left.push_linear(move s) } }
+    Vec.drain_with(move here, { move s => s.release() })
+    left
+}

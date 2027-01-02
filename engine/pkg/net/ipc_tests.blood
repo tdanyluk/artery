@@ -1,0 +1,375 @@
+/// Every command and event there and back with values that chance chose, and what becomes of bytes that are wrong.
+namespace net
+
+priv const TEST_PAGE: u32 = 7
+
+priv fn any_flag(mut g: std.rand.Rng) -> bool { g.below(2) == 1 }
+priv fn any_id(mut g: std.rand.Rng) -> ReqId { ReqId { raw: page_bits(TEST_PAGE) | g.below(1 << 40) | (g.below(2) << 63) } }
+priv fn any_int(mut g: std.rand.Rng) -> i64 { g.range_i64(-1_000_000_000_000, 1_000_000_000_000) }
+
+priv fn any_text(mut g: std.rand.Rng) -> str {
+    let parts = ["a", "/b?", "\u{e9}", "\u{1f600}", "\r\n", "", "https://x.test", "\0"]
+    let s = ""
+    for _ in 0..g.below(5) { s.push(parts[g.below(parts.len())]) }
+    "$s${g.below(1000)}"
+}
+
+priv fn any_bytes(mut g: std.rand.Rng) -> Vec<u8> {
+    let b: Vec<u8> = []
+    for _ in 0..g.below(40) { b.push(g.next().to_u8()) }
+    b
+}
+
+priv fn any_texts(mut g: std.rand.Rng) -> Vec<str> {
+    let out: Vec<str> = []
+    for _ in 0..g.below(4) { out.push(any_text(mut g)) }
+    out
+}
+
+priv fn any_headers(mut g: std.rand.Rng) -> Vec<Header> {
+    let out: Vec<Header> = []
+    for _ in 0..g.below(4) { out.push(Header { name: any_text(mut g), value: any_text(mut g) }) }
+    out
+}
+
+priv fn any_cookies(mut g: std.rand.Rng) -> Vec<Cookie> {
+    let out: Vec<Cookie> = []
+    for _ in 0..g.below(3) {
+        out.push(Cookie {
+            partition: any_text(mut g), cross_site_ancestor: any_flag(mut g), source_scheme: any_text(mut g), name: any_text(mut g), value: any_text(mut g)
+            domain: any_text(mut g), host_only: any_flag(mut g), path: any_text(mut g), expires: if any_flag(mut g) { .Some(any_int(mut g)) } else { .None }
+            secure: any_flag(mut g), http_only: any_flag(mut g), same_site: any_text(mut g)
+        })
+    }
+    out
+}
+
+priv fn any_fonts(mut g: std.rand.Rng) -> Vec<FontFile> {
+    let out: Vec<FontFile> = []
+    for _ in 0..g.below(3) { out.push(FontFile { path: any_text(mut g), size: g.next(), mtime: any_int(mut g), dev: g.next(), ino: g.next(), ctime: any_int(mut g) }) }
+    out
+}
+
+priv fn any_policy(mut g: std.rand.Rng) -> Option<CspRedirectPolicy> {
+    if any_flag(mut g) { return .None }
+    .Some(CspRedirectPolicy { own: CspOrigin { scheme: any_text(mut g), host: any_text(mut g), port: any_text(mut g) }, sources: [any_texts(mut g), any_texts(mut g)] })
+}
+
+priv fn any_request(mut g: std.rand.Rng) -> Request {
+    Request {
+        chain: Chain {
+            secure_context: any_flag(mut g), form_submission: any_flag(mut g), dropped_body: any_flag(mut g), hops: g.next().to_u32()
+            rel: SITE_RELS[g.below(3)], tainted: any_flag(mut g), cors: any_flag(mut g), end_ns: g.next()
+        }
+        inspect: any_flag(mut g), blob_upload: any_flag(mut g), disk_parts: [(g.next(), g.next())], script_source: any_text(mut g), from_css: any_flag(mut g)
+        probe: if any_flag(mut g) { .Some(any_id(mut g)) } else { .None }, probe_dest: if any_flag(mut g) { .Some(DESTS[g.below(12)]) } else { .None }
+        priority: PRIORITIES[g.below(3)], url: any_text(mut g), method: any_text(mut g), headers: any_headers(mut g), byte_fields: any_headers(mut g)
+        cookies: if any_flag(mut g) { .Some(any_text(mut g)) } else { .None }, body: any_bytes(mut g), dest: DESTS[g.below(12)], mode: MODES[g.below(4)]
+        credentials: CREDENTIALS[g.below(3)], redirect: REDIRECTS[g.below(3)], worker_policy: any_policy(mut g), object_policy: any_policy(mut g)
+        csp_redirect: any_policy(mut g), referrer: any_text(mut g), referer_source: any_text(mut g), fragment: any_text(mut g), referer_policy: any_text(mut g)
+        force_preflight: any_flag(mut g), non_replayable: any_flag(mut g), top: any_text(mut g), above: any_texts(mut g), cache: CACHE_MODES[g.below(6)]
+        timeout_ms: g.next(), stream: any_flag(mut g), file: any_flag(mut g)
+    }
+}
+
+priv fn any_proxy(mut g: std.rand.Rng) -> Option<Proxy> {
+    if any_flag(mut g) { return .None }
+    .Some(Proxy { scheme: any_text(mut g), host: any_text(mut g), port: g.next().to_u16(), user: any_text(mut g), password: any_text(mut g) })
+}
+
+priv fn any_config(mut g: std.rand.Rng) -> Config {
+    Config {
+        trace_transport: any_flag(mut g), prefer_markdown: any_flag(mut g), split_proxy: any_flag(mut g), browser_proxy: any_flag(mut g), insecure: any_flag(mut g)
+        windows_roots: any_flag(mut g), allow_private: any_flag(mut g), guard_private: any_flag(mut g), allow_file: any_flag(mut g), http2: any_flag(mut g)
+        user_agent: any_text(mut g), accept_language: any_text(mut g), host_rules: any_text(mut g), tls: any_text(mut g), cache_dir: any_text(mut g)
+        profile_dir: any_text(mut g), home: any_text(mut g), data_home: any_text(mut g), font_config: any_text(mut g), timeout_ms: g.next(), max_time_ms: g.next()
+        connect_timeout_ms: g.next(), max_body: g.next(), cache_bytes: g.next(), max_redirects: g.next().to_u32(), max_per_host: g.next().to_u32()
+        clock_ms: g.unit(), headers: any_headers(mut g), proxy: any_proxy(mut g), secure_proxy: any_proxy(mut g), no_proxy: any_texts(mut g)
+        ca_files: any_texts(mut g), block_hosts: any_texts(mut g), allow_origins: any_texts(mut g), font_dirs: any_texts(mut g), block: [DESTS[g.below(12)]]
+        block_requests: [RequestBlock { host: any_text(mut g), method: any_text(mut g), dest: if any_flag(mut g) { .Some(DESTS[g.below(12)]) } else { .None } }]
+    }
+}
+
+/// One of each command, in the order of their tags.
+priv fn any_cmds(mut g: std.rand.Rng) -> Vec<Cmd> {
+    let all: Vec<Cmd> = [
+        .ParkPage(g.next()), .BeginPage { id: any_id(mut g), previous: g.next(), config: any_config(mut g) }, .Start { id: any_id(mut g), req: any_request(mut g) }
+        .Upload { id: any_id(mut g), bytes: any_bytes(mut g), last: any_flag(mut g) }, .Cancel(any_id(mut g)), .Took { id: any_id(mut g), bytes: g.next() }
+        .PreflightAnswer { parent: any_id(mut g), status: g.next().to_u16(), headers: any_headers(mut g) }
+        .Cookie { id: any_id(mut g), url: any_text(mut g), set: any_text(mut g), top: any_text(mut g), above: any_texts(mut g) }
+        .PutCookies([(any_text(mut g), any_text(mut g))]), .AllCookies(any_id(mut g)), .WatchCookies, .CookieChanges(any_id(mut g)), .RestoreHttp(any_text(mut g))
+        .SnapshotHttp(any_id(mut g)), .LoadCookies(any_cookies(mut g)), .ClearCookies, .ClearHttp, .TrimHttp { keep: g.next() }
+        .ReadFile { id: any_id(mut g), path: any_text(mut g), sample: if any_flag(mut g) { .Some(FileSample { size: g.next(), head: g.next(), tail: g.next() }) } else { .None } }
+        .ReadUpload { id: any_id(mut g), path: any_text(mut g) }, .ListFonts(any_id(mut g)), .FinishFonts(any_id(mut g))
+        .CheckFonts { id: any_id(mut g), files: any_fonts(mut g), watch: any_fonts(mut g) }, .LoadCache { id: any_id(mut g), name: any_text(mut g) }
+        .SaveCache { name: any_text(mut g), bytes: any_bytes(mut g) }
+        .WsOpen { inspect: any_flag(mut g), id: any_id(mut g), url: any_text(mut g), protocols: any_texts(mut g), origin: any_text(mut g) }
+        .WsSend { id: any_id(mut g), text: any_flag(mut g), bytes: any_bytes(mut g) }, .WsClose { id: any_id(mut g), code: g.next().to_u16(), reason: any_text(mut g) }
+        .ProxyLogin { user: any_text(mut g), password: any_text(mut g) }, .SetHeaders(any_headers(mut g)), .IgnoreCertificateErrors(any_flag(mut g)), .Quit
+    ]
+    all
+}
+
+priv fn any_head(mut g: std.rand.Rng) -> Head {
+    let clock = TransferClock {
+        queued: g.next(), opening: g.next(), resolved: g.next(), connected: g.next(), ready: g.next(), sent: g.next(), received: g.next(), group: g.next().to_u32()
+        socket: g.next(), rank: g.next().to_u32(), parallel: g.next(), reused: any_flag(mut g), resumed: any_flag(mut g), cross: any_flag(mut g), hops: g.next().to_u32()
+    }
+    let peer = PeerInfo {
+        protocol: any_text(mut g), cipher: any_text(mut g), group: any_text(mut g), subject: any_text(mut g), san: any_texts(mut g), issuer: any_text(mut g)
+        start: any_int(mut g), end: any_int(mut g)
+    }
+    Head {
+        navigation_referrer: if any_flag(mut g) { .Some(any_text(mut g)) } else { .None }, timing: [clock], hop: if any_flag(mut g) { [any_request(mut g)] } else { [] }
+        wire: if any_flag(mut g) { .Some(WireHeaders { peer: [move peer], revalidated: any_flag(mut g), sent: any_headers(mut g), received: any_headers(mut g) }) } else { .None }
+        status: g.next().to_u16(), status_text: any_text(mut g), url: any_text(mut g), redirected: any_flag(mut g), headers: any_headers(mut g), protocol: any_text(mut g)
+        opaque: any_flag(mut g), corp_blocked: any_flag(mut g), cors: any_flag(mut g), cookies: any_flag(mut g)
+    }
+}
+
+priv fn any_events(mut g: std.rand.Rng) -> Vec<Event> {
+    let all: Vec<Event> = [
+        .Uploads { id: any_id(mut g), files: [UploadFile { path: any_text(mut g), single: any_flag(mut g), modified_ms: any_int(mut g), data: any_bytes(mut g) }] }
+        .UploadReady(any_id(mut g)), .Preflight(any_request(mut g)), .Head { id: any_id(mut g), head: any_head(mut g) }, .Data { id: any_id(mut g), bytes: any_bytes(mut g) }
+        .Done { id: any_id(mut g), bytes: any_bytes(mut g) }
+        .Failed { id: any_id(mut g), kind: ERRORS[g.below(15)], message: any_text(mut g), sent: any_headers(mut g), cookies: any_flag(mut g), blocked_url: any_text(mut g) }
+        .Cookies { id: any_id(mut g), text: any_text(mut g) }, .CookieList { id: any_id(mut g), cookies: any_cookies(mut g) }, .CookieBatch(any_cookies(mut g))
+        .Fonts { id: any_id(mut g), files: any_fonts(mut g), watch: any_fonts(mut g), hit: any_flag(mut g), index: any_bytes(mut g) }
+        .EncodedSize { id: any_id(mut g), bytes: g.next() }, .WsHandshake { id: any_id(mut g), status: g.next().to_u16(), reason: any_text(mut g), raw: any_text(mut g) }
+        .WsOpened { id: any_id(mut g), protocol: any_text(mut g) }, .WsMessage { id: any_id(mut g), text: any_flag(mut g), bytes: any_bytes(mut g) }
+        .WsClosed { id: any_id(mut g), code: g.next().to_u16(), reason: any_text(mut g), clean: any_flag(mut g) }
+    ]
+    all
+}
+
+priv fn open_out(page: u32) -> IpcOut {
+    let w = IpcOut.new(page)
+    w.secrets = true
+    w
+}
+
+/// The payload of the only frame in `b`.
+priv fn payload(b: std.bytes.Bytes, kind: u8) -> Vec<u8> {
+    let .Frame { kind: k, from, to } = ipc_step(b, 0) else { assert false; return [] }
+    assert k == kind && to == b.len()
+    std.slice.to_vec(b.view_range(from, to))
+}
+
+test "ipc: every command comes back as it was" (seed: u64) {
+    let g = std.rand.seeded(seed)
+    let all = any_cmds(mut g)
+    assert all.len() == 32
+    for i in 0..all.len() {
+        let w = open_out(TEST_PAGE)
+        assert w.cmd(all[i])
+        let p = payload(w.bytes, IPC_CMD)
+        assert p[0].to_u64() == i
+        let back = read_cmd(p, TEST_PAGE)?
+        let again = open_out(TEST_PAGE)
+        assert again.cmd(back)
+        assert again.bytes.view_of() == w.bytes.view_of()
+    }
+}
+
+test "ipc: every event comes back as it was" (seed: u64) {
+    let g = std.rand.seeded(seed)
+    let all = any_events(mut g)
+    assert all.len() == 16
+    for i in 0..all.len() {
+        let w = open_out(TEST_PAGE)
+        assert w.event(all[i])
+        let p = payload(w.bytes, IPC_EVENT)
+        assert p[0].to_u64() == i
+        let back = read_event(p, TEST_PAGE)?
+        let again = open_out(TEST_PAGE)
+        assert again.event(back)
+        assert again.bytes.view_of() == w.bytes.view_of()
+    }
+}
+
+test "ipc: the lists of variants have the order of their tags" {
+    for i in 0..DESTS.len() { assert dest_tag(DESTS[i]).to_u64() == i }
+    for i in 0..MODES.len() { assert mode_tag(MODES[i]).to_u64() == i }
+    for i in 0..CREDENTIALS.len() { assert credentials_tag(CREDENTIALS[i]).to_u64() == i }
+    for i in 0..REDIRECTS.len() { assert redirect_tag(REDIRECTS[i]).to_u64() == i }
+    for i in 0..CACHE_MODES.len() { assert cache_tag(CACHE_MODES[i]).to_u64() == i }
+    for i in 0..PRIORITIES.len() { assert priority_tag(PRIORITIES[i]).to_u64() == i }
+    for i in 0..SITE_RELS.len() { assert rel_tag(SITE_RELS[i]).to_u64() == i }
+    for i in 0..ERRORS.len() { assert error_tag(ERRORS[i]).to_u64() == i }
+}
+
+/// Read `p` as both kinds. Whatever it holds, this comes back; what was read can be written again.
+priv fn endure(p: [u8]) -> u64 {
+    let good: u64 = 0
+    if (try read_cmd(p, TEST_PAGE)) is .Ok(c) { let w = open_out(TEST_PAGE); assert w.cmd(c); good += 1 }
+    if (try read_event(p, TEST_PAGE)) is .Ok(e) { let w = open_out(TEST_PAGE); assert w.event(e); good += 1 }
+    let _ = try read_hello(p)
+    good
+}
+
+priv fn any_payloads(mut g: std.rand.Rng) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = []
+    for c in any_cmds(mut g) { let w = open_out(TEST_PAGE); assert w.cmd(c); out.push(payload(w.bytes, IPC_CMD)) }
+    for e in any_events(mut g) { let w = open_out(TEST_PAGE); assert w.event(e); out.push(payload(w.bytes, IPC_EVENT)) }
+    out
+}
+
+test "ipc: a payload that is cut or too long is refused" (seed: u64) {
+    let g = std.rand.seeded(seed)
+    for c in any_cmds(mut g) {
+        let w = open_out(TEST_PAGE)
+        assert w.cmd(c)
+        let p = payload(w.bytes, IPC_CMD)
+        for n in 0..p.len() { assert (try read_cmd(p[..n], TEST_PAGE)) is .Err(_) }
+        p.push(0)
+        assert (try read_cmd(p, TEST_PAGE)) is .Err(_)
+    }
+    for e in any_events(mut g) {
+        let w = open_out(TEST_PAGE)
+        assert w.event(e)
+        let p = payload(w.bytes, IPC_EVENT)
+        for n in 0..p.len() { assert (try read_event(p[..n], TEST_PAGE)) is .Err(_) }
+    }
+}
+
+test "fuzz ipc: changed bytes and bytes of chance never end the program" (seed: u64) {
+    let g = std.rand.seeded(seed)
+    for p in any_payloads(mut g) {
+        for _ in 0..40 {
+            let bad = p.clone()
+            for _ in 0..1 + g.below(4) {
+                let at = g.below(bad.len())
+                // Lengths and counts are little endian: a large last byte makes them huge.
+                bad[at] = match g.below(3) { 0 => bad[at] ^ (1u8 << g.below(8).to_u8()), 1 => 0xff, _ => g.next().to_u8() }
+            }
+            let _ = endure(bad)
+        }
+    }
+    for tag in 0..40u64 {
+        let noise = std.rand.stream_bytes(g.next(), 1 + g.below(300))
+        noise[0] = tag.to_u8()
+        let _ = endure(noise)
+        let _ = ipc_step(noise, g.below(400))
+    }
+}
+
+test "ipc: a length or count that lies makes no room" {
+    for tag in 0..40u8 {
+        // Ids are zero, and every length and count after them is the largest there is.
+        for zeros in 0..30u64 {
+            let p: Vec<u8> = [tag]
+            for _ in 0..zeros { p.push(0) }
+            for _ in 0..64 { p.push(0xff) }
+            let before = std.perf.heap_bytes()
+            let _ = endure(p)
+            assert std.perf.heap_bytes() - before < 100_000
+        }
+    }
+}
+
+test "ipc: the items of all lists together are bounded" {
+    let many: Vec<str> = []
+    for _ in 0..IPC_MAX_ITEMS / 2 + 1 { many.push("") }
+    let w = IpcOut.new(0)
+    assert w.cmd(.Cookie { id: ReqId { raw: 1 }, url: "", set: "", top: "", above: many.clone() })
+    let p = payload(w.bytes, IPC_CMD)
+    assert (try read_cmd(p, 0)) is .Ok(_)
+    // Two such lists in one command are too much, to send and to read.
+    let policy = CspRedirectPolicy { own: CspOrigin {}, sources: [many.clone(), move many] }
+    let before = w.bytes.len()
+    assert !w.cmd(.Start { id: ReqId { raw: 1 }, req: Request { url: "", worker_policy: .Some(move policy) } })
+    assert w.bytes.len() == before
+}
+
+test "ipc: frames are found one by one, and only when they are whole" {
+    let w = IpcOut.new(0)
+    assert w.cmd(.Cancel(ReqId { raw: 5 }))
+    let first = w.bytes.len()
+    assert w.cmd(.Quit)
+    assert ipc_step(w.bytes, 0) == .Frame { kind: IPC_CMD, from: 5, to: first }
+    assert ipc_step(w.bytes, first) == .Frame { kind: IPC_CMD, from: first + 5, to: w.bytes.len() }
+    assert ipc_step(w.bytes, w.bytes.len()) == .More && ipc_step(w.bytes, 9999) == .More
+    for n in 0..first { assert ipc_step(w.bytes.view_range(0, n), 0) == .More }
+    for bad in [[0u8, 0, 0, 0, 2], [0xff, 0xff, 0xff, 0xff, 2], [1, 0, 0, 0, 0], [1, 0, 0, 0, 4], [1, 0, 0, 17, 2]] { assert ipc_step(bad, 0) == .Bad }
+}
+
+test "ipc: ids get the page's number on one side only, and nobody else's" {
+    let page = IpcOut.new(0)
+    let own = ReqId { raw: LOCAL_ID | 12 }
+    assert page.cmd(.Start { id: own, req: Request { url: "", probe: .Some(ReqId { raw: 3 }) } })
+    let p = payload(page.bytes, IPC_CMD)
+    let c = read_cmd(p, LAST_PAGE)?
+    assert c is .Start { id, req } && id.raw == LOCAL_ID | 12 | page_bits(LAST_PAGE) && id.page() == LAST_PAGE && req.probe is .Some(x) && x.raw == 3 | page_bits(LAST_PAGE)
+    // Back again without it. An event of another page isn't sent.
+    let w = IpcOut.new(LAST_PAGE)
+    assert w.event(.UploadReady(ReqId { raw: page_bits(LAST_PAGE) | 9 }))
+    assert read_event(payload(w.bytes, IPC_EVENT), 0)? is .UploadReady(id) && id.raw == 9
+    let n = w.bytes.len()
+    assert !w.event(.UploadReady(ReqId { raw: page_bits(4) | 9 })) && !w.event(.UploadReady(WIRE)) && !w.event(.UploadReady(ReqId { raw: 9 }))
+    assert w.bytes.len() == n
+    // A page that puts a number there itself.
+    for raw in [page_bits(1) | 2, WIRE.raw, 1u64 << 62, 1u64 << 40] {
+        let b: Vec<u8> = [4]
+        b.push_u64_le(raw)
+        assert (try read_cmd(b, 3)) is .Err(_)
+    }
+}
+
+test "ipc: what is for the I/O thread's own process doesn't cross" {
+    let w = open_out(0)
+    assert !w.cmd(.Ours(.Attach { page: 1 })) && !w.cmd(Cmd.of_page(.Quit, 1)) && w.bytes.is_empty()
+}
+
+priv fn has(list: Vec<Header>, name: str) -> bool { list.any({ h => lower(h.name) == name }) }
+
+test "ipc: cookies and passwords stay behind" {
+    let sent: Vec<Header> = [Header { name: "Cookie", value: "s3cret" }, Header { name: "authorization", value: "s3cret" }, Header { name: "accept", value: "x" }]
+    let got: Vec<Header> = [Header { name: "Set-Cookie", value: "s3cret" }, Header { name: "set-cookie2", value: "s3cret" }, Header { name: "etag", value: "y" }]
+    // The page's own password goes on with the next hop. Cookies never do.
+    let hop = Request { url: "", headers: sent.clone(), cookies: .Some("s3cret") }
+    hop.headers[1].value = "own"
+    let wire = WireHeaders { sent: sent.clone(), received: got.clone() }
+    let head = Head { status: 302, status_text: "", url: "", redirected: false, headers: got.clone(), protocol: "h2", hop: [move hop], wire: .Some(move wire), cookies: true }
+    let id = ReqId { raw: 1 }
+    let raw = "GET / HTTP/1.1\r\nHost: a\r\nCookie: s3cret\r\n folded s3cret\r\nOrigin: b\r\n\r\n"
+    let answer = "HTTP/1.1 101 ok\r\nset-cookie:s3cret\r\nUpgrade: websocket\r\n\r\n"
+    let all: Vec<Event> = [
+        .Head { id, head: move head }, .Failed { id, kind: .Cors, message: "", sent: sent.clone() }, .Preflight(Request { url: "", headers: move sent })
+        .WsHandshake { id, status: 0, reason: "", raw: raw.clone() }, .WsHandshake { id, status: 101, reason: "", raw: answer.clone() }
+    ]
+    let w = IpcOut.new(0)
+    for e in all { assert w.event(e) }
+    assert !std.text.from_utf8_lossy(std.slice.to_vec(w.bytes.view_of())).contains("s3cret")
+    let .Frame { from, to, .. } = ipc_step(w.bytes, 0) else { assert false; return }
+    let first = read_event(w.bytes.view_range(from, to), 0)?
+    assert first is .Head { head, .. } && head.cookies && has(head.headers, "etag") && has(head.hop[0].headers, "authorization") && !has(head.hop[0].headers, "cookie")
+    assert open_lines(raw, .Sent) == "GET / HTTP/1.1\r\nHost: a\r\nOrigin: b\r\n\r\n"
+    assert open_lines(answer, .Received) == "HTTP/1.1 101 ok\r\nUpgrade: websocket\r\n\r\n"
+    // Whole cookies aren't sent at all.
+    let n = w.bytes.len()
+    assert !w.event(.CookieList { id, cookies: [] }) && !w.event(.CookieBatch([])) && w.bytes.len() == n
+}
+
+test "ipc: a body is copied once on each side" {
+    let body = std.rand.stream_bytes(1, 8_000_000)
+    let w = IpcOut.new(0)
+    w.bytes.reserve(8_000_100)
+    let before = std.perf.heap_bytes()
+    assert w.event(.Done { id: ReqId { raw: 1 }, bytes: body.clone() })
+    let sent = std.perf.heap_bytes()
+    // The copy that this test makes itself.
+    assert sent - before < 8_001_000
+    let back = read_event(w.bytes.view_range(5, w.bytes.len()), 0)?
+    assert std.perf.heap_bytes() - sent < 8_001_000
+    assert back is .Done { bytes, .. } && bytes == body
+}
+
+test "ipc: hello" {
+    let h = IpcHello { offline: true, epoch_ms: 1.5, epoch_ns: 77, seed: [9; 32] }
+    let w = IpcOut.new(0)
+    assert w.hello(h)
+    let p = payload(w.bytes, IPC_HELLO)
+    let back = read_hello(p)?
+    assert back.offline && back.epoch_ms == 1.5 && back.epoch_ns == 77 && back.seed == h.seed
+    for n in 0..p.len() { assert (try read_hello(p[..n])) is .Err(_) }
+}

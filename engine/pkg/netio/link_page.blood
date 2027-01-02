@@ -1,0 +1,96 @@
+/// A page's end of its link to the network process. `link_cycle` takes the place of `run_cycle` in a page process: the same
+/// commands and events, but the loop they go to runs over there.
+namespace net
+
+priv const LINK_TOKEN: u64 = 2
+
+priv struct Turn {
+    /// The network process has said hello. Before that only what was left for the page before this one comes.
+    booted: bool = false
+    /// The page has ended, and its last command waits to be sent.
+    ended: bool = false
+}
+
+/// False when the network process has gone, or this end could not start. The page then waits for answers that won't
+/// come, so the caller ends it. `boot` always gets an answer.
+pub fn link_cycle(mut link: Link, cmds: std.sync.Channel<net.Cmd>, events: std.sync.Sink<net.Event>, boot: std.sync.Channel<net.Boot>, bell: Option<net.Bell>) -> bool
+    needs { std.sys.Net, std.sys.Poll } {
+    let turn = Turn {}
+    let ok = try { link_turn(mut link, mut turn, cmds, events, boot, bell)? } catch { std.sys.IoError { .. } => false }
+    if !turn.booted { send_dead_boot(boot, 0.0, [0; 32]) }
+    ok
+}
+
+priv fn link_turn(mut link: Link, mut turn: Turn, cmds: std.sync.Channel<net.Cmd>, events: std.sync.Sink<net.Event>, boot: std.sync.Channel<net.Boot>, bell: Option<net.Bell>) -> bool
+    needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+    let poller = std.sys.Poll.open()?
+    defer { let _ = try std.sys.Poll.close(mut poller) }
+    let waker = poller.waker(std.sys.Token { raw: WAKE })?
+    defer waker.release()
+    link.join(mut poller, std.sys.Token { raw: LINK_TOKEN })?
+    defer link.leave(mut poller)
+    let came: Vec<std.sys.PollEvent> = []
+    // The hello of this page can have come with the end of the one before it.
+    if !link_events(mut link, mut turn, events, boot, waker, bell) { return false }
+    loop {
+        link_commands(mut link, mut turn, cmds)
+        let state = link.flush()
+        if state == .Gone { return false }
+        if turn.ended && state == .Open { return true }
+        link.watch(mut poller, std.sys.Token { raw: LINK_TOKEN })
+        came.clear()
+        let _ = std.sys.Poll.wait(mut poller, mut came, .None)?
+        if !came.any({ e => e.token.raw == LINK_TOKEN && (e.readable || e.hangup || e.error) }) { continue }
+        let left = link.fill() == .Gone
+        if !link_events(mut link, mut turn, events, boot, waker, bell) || left { return false }
+    }
+}
+
+priv fn link_commands(mut link: Link, mut turn: Turn, cmds: std.sync.Channel<net.Cmd>) {
+    while !turn.ended {
+        match move cmds.try_recv() {
+            .Ok(c) => {
+                let _ = link.out.cmd(c)
+                turn.ended = c is .Quit
+            }
+            .Err(.Empty) => return
+            .Err(.Closed) => { let _ = link.out.cmd(.Quit); turn.ended = true }
+        }
+    }
+}
+
+/// Hand on the whole frames that are there. False for anything that the network process wouldn't send.
+priv fn link_events(mut link: Link, mut turn: Turn, events: std.sync.Sink<net.Event>, boot: std.sync.Channel<net.Boot>, waker: std.sys.Waker, bell: Option<net.Bell>) -> bool {
+    let at: u64 = 0
+    let some = false
+    loop {
+        match net.ipc_step(link.rx, at) {
+            .More => break
+            .Bad => return false
+            .Frame { kind, from, to } => {
+                if kind == net.IPC_HELLO {
+                    if turn.booted || !link_hello(link.rx.view_of()[from..to], boot, waker) { return false }
+                    turn.booted = true
+                } else if kind != net.IPC_EVENT { return false }
+                else if turn.booted {
+                    let _ = events.send(net.read_event(link.rx.view_of()[from..to], 0) ?? return false)
+                    some = true
+                }
+                at = to
+            }
+        }
+    }
+    link.drop_read(at)
+    if some { net.ring_all(bell) }
+    true
+}
+
+priv fn link_hello(body: [u8], boot: std.sync.Channel<net.Boot>, waker: std.sys.Waker) -> bool {
+    let hello = net.read_hello(body) ?? return false
+    give_boot(boot, hello.boot(waker.share()))
+    true
+}
+
+priv fn give_boot(boot: std.sync.Channel<net.Boot>, move b: net.Boot) {
+    if move boot.send(move b) is .Err(e) { match move e { .Full { item } | .Closed { item } => item.release() } }
+}

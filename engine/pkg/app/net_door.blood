@@ -1,0 +1,114 @@
+/// Windows: how a page process comes to its link. It connects over loopback and shows a token that only the front process,
+/// this process and the page know, and that is good once. On Linux the links are socket pairs without a name.
+namespace app
+
+priv const DOOR: u64 = 3
+priv const DOOR_CALLERS: u64 = 4
+priv const DOOR_ROOM: u64 = net.HOST_TOKENS - DOOR_CALLERS
+priv const TOKEN_LEN: u64 = 32
+priv const CALLER_NS: u64 = 7_000_000_000
+/// A page process connects as soon as it runs.
+priv const PASS_NS: u64 = 60_000_000_000
+
+priv struct Pass { page: u32, token: str, until: u64 }
+
+priv struct DoorCaller { fd: i32 = -1, said: std.bytes.Bytes = std.bytes.Bytes.new(), until: u64 = std.u64.MAX }
+
+priv struct NetDoor {
+    listener: i32 = -1
+    passes: Vec<Pass> = []
+    /// Who hasn't shown a good token yet. The place of a caller is its token at the poller.
+    callers: Vec<DoorCaller> = []
+}
+
+/// The port, or 0.
+priv fn door_open(mut d: NetDoor, mut host: net.Host) -> u16 needs { std.sys.Net, std.sys.Poll } {
+    for _ in 0..DOOR_ROOM { d.callers.push(DoorCaller {}) }
+    let addr = std.sys.SocketAddr.parse_ip("127.0.0.1", 0) ?? return 0
+    let listener = std.sys.Net.listen(addr, std.sys.ListenOptions { backlog: 32 }) ?? return 0
+    let port = if (try std.sys.Net.set_nonblocking(listener, true)).is_ok() { std.sys.Net.local_port(listener) ?? 0 } else { 0 }
+    d.listener = std.os.into_raw(move listener)
+    if host.watch(d.listener, DOOR) { port } else { 0 }
+}
+
+/// Process `page` will show `token`, or already has.
+priv fn door_expect(mut d: NetDoor, mut host: net.Host, page: u32, token: str) needs { std.sys.Net, std.sys.Poll } {
+    if token.len() != TOKEN_LEN { return }
+    d.passes.push(Pass { page, token: token.clone(), until: std.perf.now_ns() + PASS_NS })
+    door_let_in(mut d, mut host)
+}
+
+priv fn door_event(mut d: NetDoor, mut host: net.Host, token: u64) needs { std.sys.Net, std.sys.Poll, Sys } {
+    if token == DOOR { door_answer(mut d, mut host); return }
+    if token < DOOR_CALLERS || token - DOOR_CALLERS >= d.callers.len() { return }
+    let i = token - DOOR_CALLERS
+    if d.callers[i].fd < 0 { return }
+    let want = TOKEN_LEN - d.callers[i].said.len()
+    // Nobody says more than the token before the network process has said hello.
+    if want == 0 { door_turn_away(mut d, mut host, i); return }
+    let part: [u8; 32] = [0; 32]
+    let n = chan_recv_some(d.callers[i].fd, mut part[0..want], want)
+    if n == -1 { return }
+    if n <= 0 { door_turn_away(mut d, mut host, i); return }
+    d.callers[i].said.push_bytes(part[0..n.to_u64()])
+    if n.to_u64() == want { door_let_in(mut d, mut host) }
+}
+
+/// Take the connections that wait. When all places are taken the one that waits longest goes.
+priv fn door_answer(mut d: NetDoor, mut host: net.Host) needs { std.sys.Net, std.sys.Poll, Sys } {
+    while true {
+        let fd = win_link_accept(d.listener)
+        if fd < 0 { return }
+        let at: u64 = 0
+        for i in 0..d.callers.len() {
+            if d.callers[i].fd < 0 { at = i; break }
+            if d.callers[i].until < d.callers[at].until { at = i }
+        }
+        door_turn_away(mut d, mut host, at)
+        if host.watch(fd, DOOR_CALLERS + at) { d.callers[at] = DoorCaller { fd, until: std.perf.now_ns() + CALLER_NS } } else { chan_close(fd) }
+    }
+}
+
+priv fn door_turn_away(mut d: NetDoor, mut host: net.Host, i: u64) needs { std.sys.Net, std.sys.Poll, Sys } {
+    if d.callers[i].fd < 0 { return }
+    host.unwatch(d.callers[i].fd)
+    chan_close(d.callers[i].fd)
+    d.callers[i] = DoorCaller {}
+}
+
+/// Whoever has shown the token of a page gets that page's link, and the token is used up.
+priv fn door_let_in(mut d: NetDoor, mut host: net.Host) needs { std.sys.Net, std.sys.Poll } {
+    for i in 0..d.callers.len() {
+        if d.callers[i].fd < 0 || d.callers[i].said.len() != TOKEN_LEN { continue }
+        let Some(k) = d.passes.find_index({ p => same_token(p.token, d.callers[i].said) }) else { continue }
+        let pass = d.passes.remove(k) ?? continue
+        let fd = d.callers[i].fd
+        d.callers[i] = DoorCaller {}
+        host.unwatch(fd)
+        host.add(pass.page, std.os.from_raw(fd))
+    }
+}
+
+/// Takes as long for a wrong token as for a right one.
+priv fn same_token(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    let diff: u8 = 0
+    for i in 0..a.len() { diff = diff | (a[i] ^ b[i]) }
+    diff == 0
+}
+
+/// When the next caller or token has had its time.
+priv fn door_due(d: NetDoor) -> u64 {
+    let at = std.u64.MAX
+    for c in d.callers { at = std.num.min(at, c.until) }
+    for p in d.passes { at = std.num.min(at, p.until) }
+    at
+}
+
+priv fn door_expire(mut d: NetDoor, mut host: net.Host) needs { std.sys.Net, std.sys.Poll, Sys } {
+    if door_due(d) == std.u64.MAX { return }
+    let now = std.perf.now_ns()
+    for i in 0..d.callers.len() { if d.callers[i].until <= now { door_turn_away(mut d, mut host, i) } }
+    for p in d.passes { if p.until <= now { host.forget(p.page) } }
+    d.passes.retain { p => p.until > now }
+}

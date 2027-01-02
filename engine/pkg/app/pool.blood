@@ -93,7 +93,7 @@ pub struct Pool {
 pub const WORKER_TOKEN: u64 = 0x8000_0000_0000_0000
 
 /// Variables a page process has no business seeing.
-priv const HIDDEN_ENV: [str; 4] = ["blood_browser_token=", "credentials_directory=", "notify_socket=", "invocation_id="]
+priv const HIDDEN_ENV: [str; 5] = ["blood_browser_token=", "blood_browser_net=", "credentials_directory=", "notify_socket=", "invocation_id="]
 
 /// Windows environment names are case-insensitive; treat hidden names that way everywhere.
 priv fn env_hidden(e: str) -> bool {
@@ -147,8 +147,8 @@ priv fn start_process(p: Pool) -> (i32, i32, str) needs { std.os.Libc, std.sys.P
     }
 }
 
-/// Starts `program` ("" is this executable) with its end of a socket pair as descriptor 0.
-priv fn spawn_page(program: str, argv: Vec<str>, env: Vec<str>) -> (i32, i32) needs { std.os.Libc, std.sys.ProcSys, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Poll, std.sys.Env, std.sys.Host, Sys } fails { std.os.Errno } {
+/// Starts `program` ("" is this executable) with its end of a socket pair as descriptor 0, and `link` as 3.
+priv fn spawn_page(program: str, argv: Vec<str>, env: Vec<str>, link: i32 = -1) -> (i32, i32) needs { std.os.Libc, std.sys.ProcSys, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Poll, std.sys.Env, std.sys.Host, Sys } fails { std.os.Errno } {
     if std.os.target() is .Windows {
         let exe: str = if program != "" { program.clone() } else { std.sys.Process.self_path() ?? "" }
         if exe.is_empty() { fail std.os.Errno { code: std.os.EIO } }
@@ -168,6 +168,7 @@ priv fn spawn_page(program: str, argv: Vec<str>, env: Vec<str>) -> (i32, i32) ne
         let rc = std.sys.ProcSys.actions_init(mut actions)
         if rc == 0 {
             rc = std.sys.ProcSys.actions_dup(mut actions, their_raw, 0)
+            if rc == 0 && link >= 0 { rc = std.sys.ProcSys.actions_dup(mut actions, link, NET_FD) }
             if rc == 0 { rc = std.sys.ProcSys.actions_open(mut actions, 1, "/dev/null", std.os.O_WRONLY, 0) }
             // A renderer trap or console diagnostic must not put page data in server logs.
             if rc == 0 { rc = std.sys.ProcSys.actions_open(mut actions, 2, "/dev/null", std.os.O_WRONLY, 0) }

@@ -1,0 +1,67 @@
+/// A page process that was taken over sends whatever it likes. The thread that serves all pages must outlive it.
+namespace net
+
+/// What an honest page might send, for chance to spoil.
+priv fn usual_cmds(base: str) -> Vec<Cmd> {
+    let doc = Request { url: "$base/a", dest: .Document, mode: .Navigate, stream: true }
+    let post = Request {
+        url: "$base/b", method: "POST", body: std.bytes.of_str("one=1"), dest: .Fetch, mode: .Cors, referrer: "$base/", top: "$base/", inspect: true
+        headers: [Header { name: "x-one", value: "1" }, Header { name: "content-type", value: "text/plain" }]
+    }
+    let all: Vec<Cmd> = [
+        .Start { id: ReqId { raw: 1 }, req: doc.clone() }, .Start { id: ReqId { raw: 2 }, req: post.clone() }, .Start { id: ReqId { raw: 3 }, req: Request { stream: true, non_replayable: true, ..post } }
+        .Upload { id: ReqId { raw: 3 }, bytes: [1, 2, 3], last: false }, .Took { id: ReqId { raw: 1 }, bytes: std.u64.MAX }, .Took { id: ReqId { raw: 1 }, bytes: std.u64.MAX }
+        .Cancel(ReqId { raw: 2 }), .PreflightAnswer { parent: ReqId { raw: 2 }, status: 200, headers: [] }, .Start { id: ReqId { raw: 1 }, req: Request { file: true, ..doc } }
+        .Cookie { id: ReqId { raw: 4 }, url: "$base/", set: "a=1; max-age=99999999999999999999; path=/", top: "$base/" }, .SetHeaders([Header { name: "x-who", value: "me" }])
+        .WsOpen { inspect: true, id: ReqId { raw: 5 }, url: "${base.replace("http", "ws")}/w", protocols: ["a"], origin: base.clone() }
+        .WsSend { id: ReqId { raw: 5 }, text: true, bytes: [255, 254] }, .WsClose { id: ReqId { raw: 5 }, code: 1, reason: "a" }
+    ]
+    all
+}
+
+/// The command as it comes out at the other end when a few of its bytes are others.
+priv fn spoiled(c: Cmd, mut g: std.rand.Rng) -> Option<Cmd> {
+    let w = IpcOut.new(0)
+    if !w.cmd(c) { return .None }
+    let p = std.slice.to_vec(w.bytes.view_range(5, w.bytes.len()))
+    for _ in 0..g.below(3) { let at = g.below(p.len()); p[at] = if g.below(2) == 0 { g.next().to_u8() } else { p[at] ^ (1u8 << g.below(8).to_u8()) } }
+    (try read_cmd(p, 5)).ok()
+}
+
+/// Wait until the thread says that the page is gone. How many events came before.
+priv fn until_gone(mut h: net.Handle, page: u32) -> Option<u64> {
+    let n: u64 = 0
+    while h.next(20_000_000_000) is .Some(e) {
+        if note_of(e) == .Some(.Gone { page }) { return .Some(n) }
+        n += 1
+    }
+    .None
+}
+
+test "fuzz hostile: no command of a page ends the thread for the others" (seed: u64) {
+    provide { std.sys.Host, std.tasks.PoolTasks, awstls.Native } {
+        let (sent, gone, after) = with_pages(net.Config {}, { mut h, base =>
+            h.send(.Ours(.Attach { page: 5 }))
+            h.send(.Ours(.Attach { page: 6 }))
+            let g = std.rand.seeded(seed)
+            let _ = open_doc(mut h, 5, 9, "$base/first")
+            let sent: u64 = 0
+            for _ in 0..40 {
+                // Nothing leaves for another address, whatever becomes of this one.
+                for c in usual_cmds(base) { if only_here(spoiled(c, mut g), base) is .Some(bad) { from_page(h, 5, bad.clone()); sent += 1 } }
+            }
+            h.send(.Ours(.Detach { page: 5 }))
+            let gone = until_gone(mut h, 5)
+            (sent, gone, open_doc(mut h, 6, 1, "$base/after"))
+        })?
+        assert sent > 100
+        assert gone.is_some()
+        assert after == "/after"
+    }
+}
+
+/// Requests that chance has sent somewhere else are left out.
+priv fn only_here(move c: Option<Cmd>, base: str) -> Option<Cmd> {
+    let url = match c { .Some(.Start { req, .. }) => req.url.clone(), .Some(.WsOpen { url, .. }) => url.replace("ws", "http"), .None => return .None, _ => return c }
+    if url.starts_with("$base/") { c } else { .None }
+}

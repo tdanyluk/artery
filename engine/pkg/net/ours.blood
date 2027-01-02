@@ -1,0 +1,46 @@
+/// Ours: what the network process tells its I/O thread about the pages it serves, next to the commands of the front
+/// process, which come as they are. `netio/clients.blood` does them. None of them has a wire form.
+namespace net
+
+pub enum Ours {
+    /// A page begins. Its number is in all its request ids: `page_bits`. A number is never given twice.
+    Attach { page: u32 }
+    /// A page is gone: its requests and sockets end, but for those that `Keep` named.
+    Detach { page: u32 }
+    /// A command that came from a page. It is judged before it is done: `netio/admit.blood`.
+    From { page: u32, cmd: Box<Cmd> }
+    /// What the user let a page read: local pages, as the path of their `file:` address (`/C:/a b.html`), and files for
+    /// uploads, as the system names them. A path with a slash at its end stands for everything in that folder.
+    Grant { page: u32, files: Vec<str>, uploads: Vec<str> }
+    /// A page may ask as this address although it didn't load it: the one who opened it did.
+    Site { page: u32, url: str }
+    /// This request goes on when its page is gone: the front process takes the rest of the file.
+    Keep(ReqId)
+}
+
+/// What the I/O thread tells the front process about a page. It comes as an event, in order with all others.
+@derive(Eq, Show)
+pub enum Note {
+    /// After `Detach`, when nothing more comes for the page.
+    Gone { page: u32 }
+    /// The page asked for what no honest page asks for.
+    Breach { page: u32, why: str }
+}
+
+pub fn Note.event(move n: Note) -> Event {
+    match move n {
+        .Gone { page } => .Done { id: ReqId { raw: page_bits(NOTES) | page.to_u64() }, bytes: [] }
+        .Breach { page, why } => .Failed { id: ReqId { raw: page_bits(NOTES) | page.to_u64() }, kind: .Blocked, message: move why }
+    }
+}
+
+pub fn note_of(e: Event) -> Option<Note> {
+    match e {
+        .Done { id, .. } if id.page() == NOTES => .Some(.Gone { page: (id.raw & 0xffff_ffff).to_u32() })
+        .Failed { id, message, .. } if id.page() == NOTES => .Some(.Breach { page: (id.raw & 0xffff_ffff).to_u32(), why: message.clone() })
+        _ => .None
+    }
+}
+
+/// A command of `page`, as the I/O thread wants it. Its ids have the page's number already: `read_cmd(data, page)`.
+pub fn Cmd.of_page(move c: Cmd, page: u32) -> Cmd { .Ours(.From { page, cmd: Box.new(move c) }) }

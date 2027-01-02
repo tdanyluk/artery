@@ -1,0 +1,332 @@
+/// The wire form of `Cmd` and `Event`, for a page and an I/O thread that live in two processes.
+/// A frame is `[u32 length][u8 kind][payload]`, little endian; the length counts the kind and the payload.
+///
+/// The reader of commands is the process that is protected from pages, so a length, tag or count is checked before
+/// anything is made from it. What can't be right is `IpcBad`, and whoever sent it isn't listened to any more.
+/// Every `match` here names all variants, so that one added upstream stops the build in these files.
+/// Added fields are found by `netio/ipc_fields_tests.blood`.
+namespace net
+
+pub const IPC_HELLO: u8 = 1
+pub const IPC_CMD: u8 = 2
+pub const IPC_EVENT: u8 = 3
+
+/// The most that a length may say: a file that is read whole has up to 256 MiB, and a name.
+pub const IPC_MAX_FRAME: u64 = 285_212_672
+/// The most list items in one frame, whatever lists they are in. They take more room in memory than in the frame.
+priv const IPC_MAX_ITEMS: u64 = 262_144
+
+/// The page that a request id belongs to, in bits 40 to 62: 0 inside a page and for the front process.
+pub const PAGE_BITS: u64 = 0x7fff_ff00_0000_0000
+/// The highest number for a page. Above it are `NOTES`, and what `WIRE` has there.
+pub const LAST_PAGE: u32 = 0x7f_fffd
+/// Ids with this number are for the front process, and say which page they are about: `net.Note`.
+pub const NOTES: u32 = 0x7f_fffe
+
+pub fn page_bits(page: u32) -> u64 { (page.to_u64() << 40) & PAGE_BITS }
+pub fn ReqId.page(id: ReqId) -> u32 { ((id.raw & PAGE_BITS) >> 40).to_u32() }
+
+/// `at` is where in the payload reading stopped.
+@derive(Copy, Show)
+pub struct IpcBad { pub at: u64 }
+
+@derive(Copy, Eq, Show)
+pub enum IpcStep {
+    /// The frame isn't whole yet.
+    More
+    /// No frame can begin like this.
+    Bad
+    /// A frame, whose payload is at `from..to`. The next one begins at `to`.
+    Frame { kind: u8, from: u64, to: u64 }
+}
+
+/// Look at the frame that begins at `at`. Read no more than what came: a length is no reason to make room for it.
+pub fn ipc_step(data: [u8], at: u64) -> IpcStep {
+    if at > data.len() || data.len() - at < 4 { return .More }
+    let n = std.bytes.load_u32_le(data, at).to_u64()
+    if n == 0 || n > IPC_MAX_FRAME { return .Bad }
+    if data.len() - at - 4 < n { return .More }
+    let kind = data[at + 4]
+    if kind < IPC_HELLO || kind > IPC_EVENT { return .Bad }
+    .Frame { kind, from: at + 5, to: at + 4 + n }
+}
+
+/// What the headers in a list could give away. `Hop` is a page's own request on its way back after a redirect: an
+/// `Authorization` in it is from that page, which sends it again with the next hop.
+@derive(Copy, Eq)
+priv enum Hide { Nothing, Sent, Received, Hop }
+
+/// Frames that wait to be sent, one after the other.
+pub struct IpcOut {
+    pub bytes: std.bytes.Bytes
+    /// The bits that ids have on this side of the link only.
+    priv page: u64
+    /// Cookies and passwords may cross. Only for a page process that still has the jar itself.
+    pub secrets: bool = false
+    priv items: u64 = 0
+    priv ok: bool = true
+}
+
+/// `page` is the number that ids on this side have and the other side doesn't see: 0 in the page itself.
+pub fn IpcOut.new(page: u32) -> IpcOut { IpcOut { bytes: std.bytes.Bytes.new(), page: page_bits(page) } }
+
+/// Write a frame with `body`. False when it may not cross or is too large; then nothing of it is there.
+priv fn framed(mut w: IpcOut, kind: u8, body: (mut IpcOut) -> ()) -> bool {
+    let at = w.bytes.len()
+    w.items = 0
+    w.ok = true
+    w.bytes.push_u32_le(0)
+    w.bytes.push_byte(kind)
+    body(mut w)
+    let n = w.bytes.len() - at - 4
+    if !w.ok || w.items > IPC_MAX_ITEMS || n > IPC_MAX_FRAME { w.bytes.truncate(at); return false }
+    w.bytes.put_u32_le(at, n.to_u32())
+    true
+}
+
+/// The frame under way may not cross.
+pub fn IpcOut.refuse(mut w: IpcOut) { w.ok = false }
+pub fn IpcOut.byte(mut w: IpcOut, n: u8) { w.bytes.push_byte(n) }
+pub fn IpcOut.flag(mut w: IpcOut, on: bool) { w.bytes.push_byte(if on { 1 } else { 0 }) }
+pub fn IpcOut.num16(mut w: IpcOut, n: u16) { w.bytes.push_u16_le(n) }
+pub fn IpcOut.num32(mut w: IpcOut, n: u32) { w.bytes.push_u32_le(n) }
+pub fn IpcOut.num64(mut w: IpcOut, n: u64) { w.bytes.push_u64_le(n) }
+pub fn IpcOut.int64(mut w: IpcOut, n: i64) { w.bytes.push_u64_le(n.cast_unsigned()) }
+pub fn IpcOut.real(mut w: IpcOut, n: f64) { w.bytes.push_u64_le(n.to_bits()) }
+pub fn IpcOut.text(mut w: IpcOut, s: str) { w.blob(s) }
+
+pub fn IpcOut.blob(mut w: IpcOut, b: [u8]) {
+    if b.len() > IPC_MAX_FRAME { w.ok = false; return }
+    w.bytes.push_u32_le(b.len().to_u32())
+    w.bytes.push_bytes(b)
+}
+
+/// The length of a list, before its items.
+pub fn IpcOut.count(mut w: IpcOut, n: u64) {
+    if n > IPC_MAX_ITEMS { w.ok = false; return }
+    w.items += n
+    w.bytes.push_u32_le(n.to_u32())
+}
+
+/// An id of another page is never sent.
+pub fn IpcOut.id(mut w: IpcOut, id: ReqId) {
+    if id.raw & PAGE_BITS != w.page { w.ok = false }
+    w.num64(id.raw & ~PAGE_BITS)
+}
+
+pub fn IpcOut.texts(mut w: IpcOut, list: [str]) {
+    w.count(list.len())
+    for s in list { w.text(s) }
+}
+
+/// A payload that is read. `page` is the number that its ids get: 0 in the page itself.
+pub struct IpcIn {
+    priv data: [u8]
+    priv at: u64 = 0
+    priv page: u64
+    priv items: u64 = 0
+}
+
+pub fn IpcIn.new(data: [u8], page: u32) -> IpcIn from { data } { IpcIn { data, page: page_bits(page) } }
+
+/// The place of the next `n` bytes, when they are there.
+pub fn IpcIn.take(mut r: IpcIn, n: u64) -> u64 fails { IpcBad } {
+    let at = r.at
+    if n > r.data.len() - at { fail IpcBad { at } }
+    r.at = at + n
+    at
+}
+
+/// Everything must have been read.
+pub fn IpcIn.end(r: IpcIn) fails { IpcBad } { if r.at != r.data.len() { fail IpcBad { at: r.at } } }
+pub fn IpcIn.byte(mut r: IpcIn) -> u8 fails { IpcBad } { let at = r.take(1)?; r.data[at] }
+pub fn IpcIn.flag(mut r: IpcIn) -> bool fails { IpcBad } { r.pick([false, true])? }
+pub fn IpcIn.num16(mut r: IpcIn) -> u16 fails { IpcBad } { let at = r.take(2)?; std.bytes.load_u16_le(r.data, at) }
+pub fn IpcIn.num32(mut r: IpcIn) -> u32 fails { IpcBad } { let at = r.take(4)?; std.bytes.load_u32_le(r.data, at) }
+pub fn IpcIn.num64(mut r: IpcIn) -> u64 fails { IpcBad } { let at = r.take(8)?; std.bytes.load_u64_le(r.data, at) }
+pub fn IpcIn.int64(mut r: IpcIn) -> i64 fails { IpcBad } { let at = r.take(8)?; std.bytes.load_i64_le(r.data, at) }
+
+/// A finite number: nothing here is ever anything else.
+pub fn IpcIn.real(mut r: IpcIn) -> f64 fails { IpcBad } {
+    let n = std.f64.from_bits(r.num64()?)
+    if !n.is_finite() { fail IpcBad { at: r.at } }
+    n
+}
+
+pub fn IpcIn.text(mut r: IpcIn) -> str fails { IpcBad } {
+    let n = r.num32()?.to_u64()
+    let at = r.take(n)?
+    std.bytes.to_str(r.data[at..at + n]) ?? fail IpcBad { at }
+}
+
+pub fn IpcIn.blob(mut r: IpcIn) -> Vec<u8> fails { IpcBad } {
+    let n = r.num32()?.to_u64()
+    let at = r.take(n)?
+    let out: Vec<u8> = Vec.with_capacity_u8(n)
+    out.push_bytes(r.data[at..at + n])
+    out
+}
+
+/// The length of a list whose items have at least `each` bytes.
+pub fn IpcIn.count(mut r: IpcIn, each: u64) -> u64 fails { IpcBad } {
+    let n = r.num32()?.to_u64()
+    if n * each > r.data.len() - r.at || n > IPC_MAX_ITEMS - r.items { fail IpcBad { at: r.at } }
+    r.items += n
+    n
+}
+
+/// An id that claims to be a page's, or is `WIRE`, is refused. Who sent it says which page it is.
+pub fn IpcIn.id(mut r: IpcIn) -> ReqId fails { IpcBad } {
+    let raw = r.num64()?
+    if raw & PAGE_BITS != 0 { fail IpcBad { at: r.at } }
+    ReqId { raw: raw | r.page }
+}
+
+pub fn IpcIn.texts(mut r: IpcIn) -> Vec<str> fails { IpcBad } {
+    let out: Vec<str> = []
+    for _ in 0..r.count(4)? { out.push(r.text()?) }
+    out
+}
+
+/// One of the variants without a payload, by its place in `all`.
+pub fn IpcIn.pick<T: std.Copy>(mut r: IpcIn, all: [T]) -> T fails { IpcBad } {
+    let tag = r.byte()?.to_u64()
+    if tag >= all.len() { fail IpcBad { at: r.at } }
+    all[tag]
+}
+
+// ---- Small types that both directions carry
+
+/// Whether a header of an answer or of what was sent must not reach a page.
+priv fn hidden(hide: Hide, name: str) -> bool {
+    match hide {
+        .Nothing => false
+        .Hop => std.text.eq_ignore_ascii_case(name, "cookie")
+        .Sent => std.text.eq_ignore_ascii_case(name, "cookie") || std.text.eq_ignore_ascii_case(name, "authorization") || std.text.eq_ignore_ascii_case(name, "proxy-authorization")
+        .Received => std.text.eq_ignore_ascii_case(name, "set-cookie") || std.text.eq_ignore_ascii_case(name, "set-cookie2")
+    }
+}
+
+priv fn put_headers(mut w: IpcOut, list: Vec<Header>, hide: Hide) {
+    let at = w.bytes.len()
+    w.num32(0)
+    let n: u64 = 0
+    for h in list {
+        if !w.secrets && hidden(hide, h.name) { continue }
+        n += 1
+        w.text(h.name)
+        w.text(h.value)
+    }
+    if n > IPC_MAX_ITEMS { w.ok = false; return }
+    w.items += n
+    w.bytes.put_u32_le(at, n.to_u32())
+}
+
+priv fn get_headers(mut r: IpcIn) -> Vec<Header> fails { IpcBad } {
+    let out: Vec<Header> = []
+    for _ in 0..r.count(8)? { out.push(Header { name: r.text()?, value: r.text()? }) }
+    out
+}
+
+/// The head of an HTTP/1.1 message as text, without the lines that `hide` names and what continues them.
+priv fn open_lines(raw: str, hide: Hide) -> str {
+    let out = ""
+    let drop = false
+    let at: u64 = 0
+    while at < raw.len() {
+        let end = (raw.find_from("\n", at) ?? raw.len() - 1) + 1
+        let line: view str = raw[at..end]
+        if !(line.starts_with(" ") || line.starts_with("\t")) { drop = hidden(hide, line[..line.find(":") ?? 0].trim()) }
+        if !drop { out.push(line) }
+        at = end
+    }
+    out
+}
+
+priv fn put_cookies(mut w: IpcOut, list: Vec<Cookie>) {
+    w.count(list.len())
+    for c in list {
+        w.text(c.partition)
+        w.flag(c.cross_site_ancestor)
+        w.text(c.source_scheme)
+        w.text(c.name)
+        w.text(c.value)
+        w.text(c.domain)
+        w.flag(c.host_only)
+        w.text(c.path)
+        w.flag(c.expires.is_some())
+        w.int64(c.expires ?? 0)
+        w.flag(c.secure)
+        w.flag(c.http_only)
+        w.text(c.same_site)
+    }
+}
+
+priv fn get_cookies(mut r: IpcIn) -> Vec<Cookie> fails { IpcBad } {
+    let out: Vec<Cookie> = []
+    for _ in 0..r.count(41)? {
+        let c = Cookie {
+            partition: r.text()?, cross_site_ancestor: r.flag()?, source_scheme: r.text()?, name: r.text()?, value: r.text()?
+            domain: r.text()?, host_only: r.flag()?, path: r.text()?
+        }
+        let lasts = r.flag()?
+        let until = r.int64()?
+        if lasts { c.expires = .Some(until) }
+        c.secure = r.flag()?
+        c.http_only = r.flag()?
+        c.same_site = r.text()?
+        out.push(move c)
+    }
+    out
+}
+
+priv fn put_fonts(mut w: IpcOut, list: Vec<FontFile>) {
+    w.count(list.len())
+    for f in list {
+        w.text(f.path)
+        w.num64(f.size)
+        w.int64(f.mtime)
+        w.num64(f.dev)
+        w.num64(f.ino)
+        w.int64(f.ctime)
+    }
+}
+
+priv fn get_fonts(mut r: IpcIn) -> Vec<FontFile> fails { IpcBad } {
+    let out: Vec<FontFile> = []
+    for _ in 0..r.count(44)? {
+        out.push(FontFile { path: r.text()?, size: r.num64()?, mtime: r.int64()?, dev: r.num64()?, ino: r.num64()?, ctime: r.int64()? })
+    }
+    out
+}
+
+// ---- Hello
+
+/// What the network process tells a page first: a `Boot` whose waker is the page's own. The clock that `epoch_ns`
+/// was read from is the system's, so it means the same in both processes.
+@derive(Copy)
+pub struct IpcHello { pub offline: bool, pub epoch_ms: f64, pub epoch_ns: u64, pub seed: [u8; 32] }
+
+pub fn IpcOut.hello(mut w: IpcOut, h: IpcHello) -> bool {
+    framed(mut w, IPC_HELLO) { mut w =>
+        w.flag(h.offline)
+        w.real(h.epoch_ms)
+        w.num64(h.epoch_ns)
+        w.bytes.push_bytes(h.seed)
+    }
+}
+
+pub fn read_hello(data: [u8]) -> IpcHello fails { IpcBad } {
+    let r = IpcIn.new(data, 0)
+    let h = IpcHello { offline: r.flag()?, epoch_ms: r.real()?, epoch_ns: r.num64()?, seed: [0; 32] }
+    let at = r.take(32)?
+    for i in 0..32 { h.seed[i] = r.data[at + i] }
+    r.end()?
+    h
+}
+
+pub fn IpcHello.boot(h: IpcHello, move waker: std.sys.Waker) -> Boot {
+    let b = Boot.make(move waker, h.epoch_ms, h.epoch_ns, h.seed)
+    b.offline = h.offline
+    b
+}

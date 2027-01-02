@@ -99,11 +99,15 @@ priv struct Target {
     writable: bool = false
     /// Nobody has let it run yet, so new sessions may still hold it.
     fresh: bool = true
+    /// Settings that the network process hasn't been told yet.
+    network: str = ""
 }
 
 priv struct CdpConfig {
     auto_inspect: bool = false
     process_per_page: bool = false
+    /// Ours: net_front.blood.
+    network_process: bool = false
 
     addons: bool = false
     tool_policy: ToolPolicy = ToolPolicy {}
@@ -179,6 +183,7 @@ priv struct Front {
     spares: Vec<Spare> = []
     queue: Vec<AwaitPage> = []
     launcher: PageLauncher = PageLauncher {}
+    network: NetFront = NetFront {}
 
     // Installed apps, tabs and extensions
     installed:Vec<WebApp> = []
@@ -619,6 +624,7 @@ priv fn assign_page(mut f: Front, t: u64, may_wait: bool) needs { std.sys.Host, 
     if take_spare(mut f, tag) is .Some(pair) {
         f.targets[t].pid = pair.0
         f.targets[t].fd = pair.1
+        give_network(mut f, t)
         return
     }
     if may_wait && f.queue.len() < f.spares.len() {
@@ -628,9 +634,10 @@ priv fn assign_page(mut f: Front, t: u64, may_wait: bool) needs { std.sys.Host, 
     }
     let prepared: Option<(i32, i32)> = if std.os.target() is .Linux { prepared_page(mut f, tag) } else { .None }
     let mode = if f.cfg.process_per_page || f.cfg.tool_policy.enabled || f.starting { CDP_PAGE_ARG } else { POOL_PAGE_ARG }
-    let (pid, fd) = prepared ?? spawn_page("", ["blood-browser", mode], f.env)?
+    let (pid, fd) = prepared ?? spawn_linked(mut f, mode)?
     f.targets[t].pid = pid
     f.targets[t].fd = fd
+    give_network(mut f, t)
     std.sys.Poll.register(mut f.poller, fd, std.sys.Token { raw: tag }, std.sys.Interest.of(.Readable)) ?? ()
 }
 
@@ -951,6 +958,7 @@ priv fn front_loop(mut f: Front, profile:str, listeners: Vec<std.os.Fd>, signals
                 else if e.writable { flush_launcher(mut f) }
                 continue
             }
+            if tag == TAG_NETWORK { network_event(mut f, e); continue }
             if tag == TAG_SIGNAL {
                 if std.sys.Signals.try_recv(signals)?.is_some() { flush_owed(mut f); return }
                 continue
@@ -1010,6 +1018,7 @@ priv fn serve_profile(move cfg: CdpConfig, profile:str) -> u8 needs { std.sys.Ho
         for t in 0..f.targets.len() { stop_page(mut f, t) }
         while !f.spares.is_empty() { discard_spare(mut f,0) }
         stop_launcher(mut f)
+        stop_network(mut f)
         f.dead.clear()
         std.sys.Poll.close(mut f.poller) ?? ()
     }
@@ -1028,7 +1037,7 @@ priv fn serve_profile(move cfg: CdpConfig, profile:str) -> u8 needs { std.sys.Ho
     // A multi-session driver must expose each worker as a direct child
     // for independent supervision. Keep both, and authenticated listeners,
     // on fresh exec.
-    if !f.cfg.process_per_page && !f.cfg.tool_policy.enabled && !f.cfg.private_clients && f.cfg.token == "" && (!f.cfg.webdriver || f.cfg.standalone && f.cfg.max_sessions == 1)
+    if !f.cfg.process_per_page && !f.cfg.network_process && !f.cfg.tool_policy.enabled && !f.cfg.private_clients && f.cfg.token == "" && (!f.cfg.webdriver || f.cfg.standalone && f.cfg.max_sessions == 1)
         && std.sys.Env.var("BLOOD_BROWSER_PAGE_FORK") == .Some("1") { start_launcher(mut f) }
     // The usual startup blank is not the spare for the first client.
     f.starting = true

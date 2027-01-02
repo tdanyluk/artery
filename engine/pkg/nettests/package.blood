@@ -1,0 +1,13 @@
+/// Ours: tests of `pkg/netio` with a real I/O thread and a small server. That thread needs the native TLS service, which
+/// only a package with an entry point may wire: in `netio` itself such tests are refused.
+Package {
+    name: "nettests"
+    entry: "nettests.main"
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "base" }
+        Dep { name: "net" }
+        Dep { name: "awstls", allow_ffi: true }
+        Dep { name: "netio", caps: [.Clock, .Fs, .Net, .Process, .Env, .Random, .Scheduler] }
+    ]
+}

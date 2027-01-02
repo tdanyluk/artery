@@ -2,6 +2,7 @@
 // refuse wrong certificates, and be the code that was chosen. Everything runs on this PC.
 // usage: node test/tls.mjs path/to/blood-browser.exe   (Node 22 or later; certificates: test/tls/make.sh)
 import { spawn } from 'node:child_process';
+import { flags as always } from './cdp.mjs';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:https';
@@ -47,7 +48,7 @@ const sites = {
 const start = async (env, flags) => {
   const token = randomBytes(16).toString('hex'), clean = { ...process.env, BLOOD_BROWSER_TOKEN: token, BLOOD_BROWSER_CA_FILE: file('ca.pem') };
   delete clean.BLOOD_BROWSER_TLS;
-  const child = spawn(exe, ['serve', '--cdp', '--port', '0', '--allow-private-networks', ...flags], { env: { ...clean, ...env }, stdio: ['ignore', 'ignore', 'pipe'] });
+  const child = spawn(exe, ['serve', '--cdp', '--port', '0', '--allow-private-networks', ...always, ...flags], { env: { ...clean, ...env }, stdio: ['ignore', 'ignore', 'pipe'] });
   try {
     let said = ''; child.stderr.setEncoding('utf8').on('data', d => { said += d; });
     const address = () => said.match(/DevTools listening on ws:\/\/[^:]+:(\d+)/)?.[1];

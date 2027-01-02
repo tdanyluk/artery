@@ -22,6 +22,10 @@ pub shareable extern service Sys {
     @target(os: "windows")
     fn win_stdin_read(mut into: [u8]) -> i64 = "blood_windows_stdin_read";
     @target(os: "linux")
+    fn link_send(line: i32, bytes: [u8], end: i32) -> i64 = "blood_link_send";
+    @target(os: "linux")
+    fn link_recv(line: i32, mut into: [u8], mut end: i32) -> i64 = "blood_link_recv";
+    @target(os: "linux")
     fn parent_pid() -> i32 = "getppid";
     @target(os: "linux")
     fn own_pid() -> i32 = "getpid";

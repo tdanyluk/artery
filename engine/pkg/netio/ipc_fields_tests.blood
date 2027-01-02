@@ -1,0 +1,35 @@
+/// The compiler finds a variant that the wire form doesn't know, but not a field: those are counted here. When this
+/// fails, upstream changed a type that crosses between processes. Put the field into `net/ipc_*.blood`, then here.
+namespace net
+
+/// How many fields `struct name` has in this text.
+priv fn count_fields(text: str, name: str) -> u64 {
+    let start = (text.find("struct $name {") ?? return 0) + "struct $name {".len()
+    let depth: u64 = 1
+    let n: u64 = 0
+    for raw in text[start..].lines() {
+        let line = net.own(raw[..raw.find("//") ?? raw.len()])
+        let quoted = false
+        for i in 0..line.len() {
+            let b = line.byte(i)
+            if b == '"' { quoted = !quoted }
+            if quoted { continue }
+            if b == '{' || b == '(' || b == '[' || b == '<' { depth += 1 }
+            if b == '}' || b == ')' || b == ']' || b == '>' { depth -= 1; if depth == 0 { return n } }
+            if b == ':' && depth == 1 { n += 1 }
+        }
+    }
+    n
+}
+
+test "ipc: no type that crosses has more fields than the wire form knows" {
+    provide { std.sys.Host } {
+        let text = std.sys.Fs.read_text("pkg/net/protocol.blood")?
+        text.push(std.sys.Fs.read_text("pkg/net/csp_origin.blood")?)
+        for (name, known) in [
+            ("ReqId", 1u64), ("Header", 2), ("Chain", 8), ("Request", 34), ("CspRedirectPolicy", 2), ("CspOrigin", 3), ("TransferClock", 15), ("PeerInfo", 8)
+            ("WireHeaders", 4), ("Head", 14), ("UploadFile", 4), ("FontFile", 6), ("FileSample", 3), ("Cookie", 12), ("Proxy", 5), ("RequestBlock", 3)
+            ("Config", 37), ("Boot", 5)
+        ] { if count_fields(text, name) != known { assert name == "has another number of fields" } }
+    }
+}

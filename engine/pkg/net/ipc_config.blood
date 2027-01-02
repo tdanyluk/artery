@@ -1,0 +1,86 @@
+/// The wire form of a `Config`: see ipc_parts.blood. The front process makes it. A page has no use for one, and
+/// `netio/admit.blood` refuses the command that carries it.
+namespace net
+
+priv fn put_proxy(mut w: IpcOut, proxy: Option<Proxy>) {
+    w.flag(proxy.is_some())
+    if proxy is .Some(p) {
+        w.text(p.scheme)
+        w.text(p.host)
+        w.num16(p.port)
+        w.text(p.user)
+        w.text(p.password)
+    }
+}
+
+priv fn get_proxy(mut r: IpcIn) -> Option<Proxy> fails { IpcBad } {
+    if !r.flag()? { return .None }
+    .Some(Proxy { scheme: r.text()?, host: r.text()?, port: r.num16()?, user: r.text()?, password: r.text()? })
+}
+
+priv fn put_blocks(mut w: IpcOut, list: Vec<RequestBlock>) {
+    w.count(list.len())
+    for b in list {
+        w.text(b.host)
+        w.text(b.method)
+        w.flag(b.dest.is_some())
+        w.byte(dest_tag(b.dest ?? .Other))
+    }
+}
+
+priv fn get_blocks(mut r: IpcIn) -> Vec<RequestBlock> fails { IpcBad } {
+    let out: Vec<RequestBlock> = []
+    for _ in 0..r.count(10)? {
+        let b = RequestBlock { host: r.text()?, method: r.text()?, dest: .None }
+        let some = r.flag()?
+        let dest = r.pick(DESTS)?
+        if some { b.dest = .Some(dest) }
+        out.push(move b)
+    }
+    out
+}
+
+priv fn put_config(mut w: IpcOut, c: Config) {
+    for on in [c.trace_transport, c.prefer_markdown, c.split_proxy, c.browser_proxy, c.insecure, c.windows_roots] { w.flag(on) }
+    for on in [c.allow_private, c.guard_private, c.allow_file, c.http2] { w.flag(on) }
+    w.text(c.user_agent)
+    w.text(c.accept_language)
+    w.text(c.host_rules)
+    w.text(c.tls)
+    w.text(c.cache_dir)
+    w.text(c.profile_dir)
+    w.text(c.home)
+    w.text(c.data_home)
+    w.text(c.font_config)
+    for n in [c.timeout_ms, c.max_time_ms, c.connect_timeout_ms, c.max_body, c.cache_bytes] { w.num64(n) }
+    w.num32(c.max_redirects)
+    w.num32(c.max_per_host)
+    w.real(c.clock_ms)
+    put_headers(mut w, c.headers, .Nothing)
+    put_proxy(mut w, c.proxy)
+    put_proxy(mut w, c.secure_proxy)
+    w.texts(c.no_proxy)
+    w.texts(c.ca_files)
+    w.texts(c.block_hosts)
+    w.texts(c.allow_origins)
+    w.texts(c.font_dirs)
+    w.count(c.block.len())
+    for d in c.block { w.byte(dest_tag(d)) }
+    put_blocks(mut w, c.block_requests)
+}
+
+priv fn get_config(mut r: IpcIn) -> Config fails { IpcBad } {
+    let c = Config {
+        trace_transport: r.flag()?, prefer_markdown: r.flag()?, split_proxy: r.flag()?, browser_proxy: r.flag()?, insecure: r.flag()?
+        windows_roots: r.flag()?, allow_private: r.flag()?, guard_private: r.flag()?, allow_file: r.flag()?, http2: r.flag()?
+        user_agent: r.text()?, accept_language: r.text()?, host_rules: r.text()?, tls: r.text()?, cache_dir: r.text()?
+        profile_dir: r.text()?, home: r.text()?, data_home: r.text()?, font_config: r.text()?
+        timeout_ms: r.num64()?, max_time_ms: r.num64()?, connect_timeout_ms: r.num64()?, max_body: r.num64()?, cache_bytes: r.num64()?
+        max_redirects: r.num32()?, max_per_host: r.num32()?, clock_ms: r.real()?, headers: get_headers(mut r)?
+        proxy: get_proxy(mut r)?, secure_proxy: get_proxy(mut r)?, no_proxy: r.texts()?, ca_files: r.texts()?
+        block_hosts: r.texts()?, allow_origins: r.texts()?, font_dirs: r.texts()?
+    }
+    for _ in 0..r.count(1)? { c.block.push(r.pick(DESTS)?) }
+    c.block_requests = get_blocks(mut r)?
+    c
+}

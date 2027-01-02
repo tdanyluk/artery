@@ -116,6 +116,7 @@ priv fn cdp_config(args: [str], secret: str) -> CdpConfig fails { ApiError } {
             "--shared" => c.private_clients = false
             "--allow-private-networks" => private_networks = .Some(true)
             "--process-per-page" => c.process_per_page = true
+            "--network-process" => c.network_process = true
             "--disable-back-forward-cache" => c.page.history_cache = false
             "--enable-back-forward-cache" => c.page.history_cache = true
             "--disable-frame-rate-limit" => c.page.fast_frames = true

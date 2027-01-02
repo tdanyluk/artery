@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process'; import path from 'node:path';
 export const sleep = ms => new Promise(r => setTimeout(r, ms)), now = () => performance.now();
+// NETWORK_PROCESS=1 runs a test with the engine's network in a process of its own.
+export const flags = process.env.NETWORK_PROCESS ? ['--network-process'] : [];
 const socket = url => new Promise(r => { const w = new WebSocket(url); w.onopen = () => r(w); w.onerror = () => r(); });
 
 // Talks to a browser's DevTools at `url`, and waits up to 8 s for it to start.
@@ -19,6 +21,6 @@ export async function connect(url) {
 
 export async function start(exe, env = {}, quiet = false, more = []) {
   const port = 20000 + Math.floor(Math.random() * 20000), tok = 'x'.repeat(32), out = quiet ? 'ignore' : 'inherit';
-  const e = spawn(path.resolve(exe), ['serve', '--cdp', '--port', `${port}`, '--allow-private-networks', ...more], { env: { ...process.env, BLOOD_BROWSER_TOKEN: tok, ...env }, stdio: ['ignore', out, out] });
+  const e = spawn(path.resolve(exe), ['serve', '--cdp', '--port', `${port}`, '--allow-private-networks', ...flags, ...more], { env: { ...process.env, BLOOD_BROWSER_TOKEN: tok, ...env }, stdio: ['ignore', out, out] });
   return { e, ...await connect(`ws://127.0.0.1:${port}/?token=${tok}`), stop: () => e.kill() };
 }

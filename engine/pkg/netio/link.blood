@@ -1,0 +1,90 @@
+/// One end of the link between a page and the network process: frames in and frames out. Nothing here blocks.
+namespace net
+
+/// Read this much before looking at something else.
+priv const LINK_BURST: u64 = 1024 * 1024
+priv const LINK_READ: u64 = 64 * 1024
+/// Buffers larger than this are given back once they are empty.
+priv const LINK_KEEP: u64 = 256 * 1024
+
+@derive(Copy, Eq)
+pub enum LinkState { Open, Full, Gone }
+
+pub linear struct Link {
+    priv fd: std.os.Fd
+    priv rx: std.bytes.Bytes = std.bytes.Bytes.new()
+    priv out: net.IpcOut
+    priv sent: u64 = 0
+    /// What the poller watches for: `Link.watch`.
+    priv writable: bool = false
+}
+
+/// `page` is the number that ids have on this side of the link: 0 in the page itself.
+pub fn Link.over(move fd: std.os.Fd, page: u32) -> Link needs { std.sys.Net } {
+    let _ = try std.sys.Net.set_nonblocking(fd, true)
+    let out = net.IpcOut.new(page)
+    // Pages still keep the jar themselves.
+    out.secrets = true
+    Link { fd: move fd, out }
+}
+
+pub fn Link.close(move l: Link) needs { std.sys.Net } {
+    let Link { fd, .. } = move l
+    std.sys.Net.close_quiet(move fd)
+}
+
+/// Bytes that wait for the other end.
+pub fn Link.owed(l: Link) -> u64 { l.out.bytes.len() - l.sent }
+
+/// Take what has come. `Gone` at the end of the stream; what came before it is there.
+pub fn Link.fill(mut l: Link) -> LinkState needs { std.sys.Net } {
+    let before = l.rx.len()
+    while l.rx.len() - before < LINK_BURST {
+        match try std.sys.Net.recv_upto(l.fd, mut l.rx, LINK_READ) {
+            .Ok(n) => {
+                if n == 0 { return .Gone }
+                if n < LINK_READ { return .Open }
+            }
+            .Err(e) => return if e.kind == .WouldBlock { .Open } else { .Gone }
+        }
+    }
+    .Open
+}
+
+/// Send what the socket takes.
+pub fn Link.flush(mut l: Link) -> LinkState needs { std.sys.Net } {
+    while l.owed() > 0 {
+        match try std.sys.Net.send_from(l.fd, l.out.bytes, l.sent) {
+            .Ok(n) => l.sent += n
+            .Err(e) => return if e.kind == .WouldBlock { .Full } else { .Gone }
+        }
+    }
+    l.sent = 0
+    if l.out.bytes.cap() > LINK_KEEP { l.out.bytes = std.bytes.Bytes.new() } else { l.out.bytes.clear() }
+    .Open
+}
+
+/// Watch for room to write only while something waits for it.
+pub fn Link.watch(mut l: Link, mut poller: std.sys.Poller, token: std.sys.Token) needs { std.sys.Poll } {
+    let want = l.owed() > 0
+    if want == l.writable { return }
+    let interest = std.sys.Interest.of(.Readable)
+    if want { interest = interest.with(.Writable) }
+    if (try std.sys.Poll.modify(mut poller, l.fd.borrow().raw_fd(), token, interest)).is_ok() { l.writable = want }
+}
+
+pub fn Link.join(l: Link, mut poller: std.sys.Poller, token: std.sys.Token) needs { std.sys.Poll } fails { std.sys.IoError } {
+    std.sys.Poll.register(mut poller, l.fd.borrow().raw_fd(), token, std.sys.Interest.of(.Readable))?
+}
+
+pub fn Link.leave(mut l: Link, mut poller: std.sys.Poller) needs { std.sys.Poll } {
+    let _ = try std.sys.Poll.deregister(mut poller, l.fd.borrow().raw_fd())
+    l.writable = false
+}
+
+/// The frames up to `at` are done with.
+pub fn Link.drop_read(mut l: Link, at: u64) {
+    if at < l.rx.len() { l.rx.consume(at) }
+    else if l.rx.cap() > LINK_KEEP { l.rx = std.bytes.Bytes.new() }
+    else { l.rx.clear() }
+}

@@ -1,0 +1,149 @@
+/// The wire form of a `Request`: see ipc_parts.blood.
+namespace net
+
+// Each list has the variants in the order of the tags in the `match` above it. A test compares them.
+
+priv fn dest_tag(d: Dest) -> u8 {
+    match d {
+        .Document => 0, .Frame => 1, .Style => 2, .Script => 3, .Image => 4, .Font => 5
+        .Media => 6, .Fetch => 7, .Xhr => 8, .Worker => 9, .WebSocket => 10, .Other => 11
+    }
+}
+priv const DESTS: [Dest; 12] = [.Document, .Frame, .Style, .Script, .Image, .Font, .Media, .Fetch, .Xhr, .Worker, .WebSocket, .Other]
+
+priv fn mode_tag(m: Mode) -> u8 { match m { .Navigate => 0, .SameOrigin => 1, .NoCors => 2, .Cors => 3 } }
+priv const MODES: [Mode; 4] = [.Navigate, .SameOrigin, .NoCors, .Cors]
+
+priv fn credentials_tag(c: Credentials) -> u8 { match c { .Omit => 0, .SameOrigin => 1, .Include => 2 } }
+priv const CREDENTIALS: [Credentials; 3] = [.Omit, .SameOrigin, .Include]
+
+priv fn redirect_tag(r: Redirect) -> u8 { match r { .Follow => 0, .Error => 1, .Manual => 2 } }
+priv const REDIRECTS: [Redirect; 3] = [.Follow, .Error, .Manual]
+
+priv fn cache_tag(c: CacheMode) -> u8 {
+    match c { .Default => 0, .NoStore => 1, .Reload => 2, .NoCache => 3, .ForceCache => 4, .OnlyIfCached => 5 }
+}
+priv const CACHE_MODES: [CacheMode; 6] = [.Default, .NoStore, .Reload, .NoCache, .ForceCache, .OnlyIfCached]
+
+priv fn priority_tag(p: Priority) -> u8 { match p { .High => 0, .Auto => 1, .Low => 2 } }
+priv const PRIORITIES: [Priority; 3] = [.High, .Auto, .Low]
+
+priv fn rel_tag(r: SiteRel) -> u8 { match r { .Same => 0, .SameSite => 1, .Cross => 2 } }
+priv const SITE_RELS: [SiteRel; 3] = [.Same, .SameSite, .Cross]
+
+priv fn put_chain(mut w: IpcOut, c: Chain) {
+    w.flag(c.secure_context)
+    w.flag(c.form_submission)
+    w.flag(c.dropped_body)
+    w.num32(c.hops)
+    w.byte(rel_tag(c.rel))
+    w.flag(c.tainted)
+    w.flag(c.cors)
+    w.num64(c.end_ns)
+}
+
+priv fn get_chain(mut r: IpcIn) -> Chain fails { IpcBad } {
+    Chain {
+        secure_context: r.flag()?, form_submission: r.flag()?, dropped_body: r.flag()?, hops: r.num32()?
+        rel: r.pick(SITE_RELS)?, tainted: r.flag()?, cors: r.flag()?, end_ns: r.num64()?
+    }
+}
+
+priv fn put_policy(mut w: IpcOut, policy: Option<CspRedirectPolicy>) {
+    w.flag(policy.is_some())
+    if policy is .Some(p) {
+        w.text(p.own.scheme)
+        w.text(p.own.host)
+        w.text(p.own.port)
+        w.count(p.sources.len())
+        for s in p.sources { w.texts(s) }
+    }
+}
+
+priv fn get_policy(mut r: IpcIn) -> Option<CspRedirectPolicy> fails { IpcBad } {
+    if !r.flag()? { return .None }
+    let p = CspRedirectPolicy { own: CspOrigin { scheme: r.text()?, host: r.text()?, port: r.text()? } }
+    for _ in 0..r.count(4)? { p.sources.push(r.texts()?) }
+    .Some(move p)
+}
+
+/// `hide` is for a request that goes back to the page, as the next hop or a preflight.
+priv fn put_request(mut w: IpcOut, q: Request, hide: Hide) {
+    put_chain(mut w, q.chain)
+    w.flag(q.inspect)
+    w.flag(q.blob_upload)
+    w.count(q.disk_parts.len())
+    for p in q.disk_parts { w.num64(p.0); w.num64(p.1) }
+    w.text(q.script_source)
+    w.flag(q.from_css)
+    w.flag(q.probe.is_some())
+    if q.probe is .Some(id) { w.id(id) }
+    w.flag(q.probe_dest.is_some())
+    w.byte(dest_tag(q.probe_dest ?? .Other))
+    w.byte(priority_tag(q.priority))
+    w.text(q.url)
+    w.text(q.method)
+    put_headers(mut w, q.headers, hide)
+    put_headers(mut w, q.byte_fields, hide)
+    let own = q.cookies.is_some() && (hide is .Nothing || w.secrets)
+    w.flag(own)
+    if own { w.text(q.cookies ?? "") }
+    w.blob(q.body)
+    w.byte(dest_tag(q.dest))
+    w.byte(mode_tag(q.mode))
+    w.byte(credentials_tag(q.credentials))
+    w.byte(redirect_tag(q.redirect))
+    put_policy(mut w, q.worker_policy)
+    put_policy(mut w, q.object_policy)
+    put_policy(mut w, q.csp_redirect)
+    w.text(q.referrer)
+    w.text(q.referer_source)
+    w.text(q.fragment)
+    w.text(q.referer_policy)
+    w.flag(q.force_preflight)
+    w.flag(q.non_replayable)
+    w.text(q.top)
+    w.texts(q.above)
+    w.byte(cache_tag(q.cache))
+    w.num64(q.timeout_ms)
+    w.flag(q.stream)
+    w.flag(q.file)
+}
+
+priv fn get_request(mut r: IpcIn) -> Request fails { IpcBad } {
+    let q = Request { url: "", chain: get_chain(mut r)?, inspect: r.flag()?, blob_upload: r.flag()? }
+    for _ in 0..r.count(16)? { let from = r.num64()?; q.disk_parts.push((from, r.num64()?)) }
+    q.script_source = r.text()?
+    q.from_css = r.flag()?
+    if r.flag()? { q.probe = .Some(r.id()?) }
+    let probed = r.flag()?
+    let dest = r.pick(DESTS)?
+    if probed { q.probe_dest = .Some(dest) }
+    q.priority = r.pick(PRIORITIES)?
+    q.url = r.text()?
+    q.method = r.text()?
+    q.headers = get_headers(mut r)?
+    q.byte_fields = get_headers(mut r)?
+    if r.flag()? { q.cookies = .Some(r.text()?) }
+    q.body = r.blob()?
+    q.dest = r.pick(DESTS)?
+    q.mode = r.pick(MODES)?
+    q.credentials = r.pick(CREDENTIALS)?
+    q.redirect = r.pick(REDIRECTS)?
+    q.worker_policy = get_policy(mut r)?
+    q.object_policy = get_policy(mut r)?
+    q.csp_redirect = get_policy(mut r)?
+    q.referrer = r.text()?
+    q.referer_source = r.text()?
+    q.fragment = r.text()?
+    q.referer_policy = r.text()?
+    q.force_preflight = r.flag()?
+    q.non_replayable = r.flag()?
+    q.top = r.text()?
+    q.above = r.texts()?
+    q.cache = r.pick(CACHE_MODES)?
+    q.timeout_ms = r.num64()?
+    q.stream = r.flag()?
+    q.file = r.flag()?
+    q
+}

@@ -1,0 +1,194 @@
+/// The wire form of `Event`: see ipc_parts.blood. A page reads these. What no page may know stays behind here, unless
+/// `IpcOut.secrets` is set: whole cookies are not sent, and their lines are taken out of headers.
+namespace net
+
+/// The page an event is for. `None`: it is about the jar, so it is for the front process.
+pub fn Event.page(e: Event) -> Option<u32> {
+    match e {
+        .Uploads { id, .. } => .Some(id.page())
+        .UploadReady(id) => .Some(id.page())
+        .Preflight(req) => if req.probe is .Some(id) { .Some(id.page()) } else { .None }
+        .Head { id, .. } => .Some(id.page())
+        .Data { id, .. } => .Some(id.page())
+        .Done { id, .. } => .Some(id.page())
+        .Failed { id, .. } => .Some(id.page())
+        .Cookies { id, .. } => .Some(id.page())
+        .CookieList { id, .. } => .Some(id.page())
+        .CookieBatch(_) => .None
+        .Fonts { id, .. } => .Some(id.page())
+        .EncodedSize { id, .. } => .Some(id.page())
+        .WsHandshake { id, .. } => .Some(id.page())
+        .WsOpened { id, .. } => .Some(id.page())
+        .WsMessage { id, .. } => .Some(id.page())
+        .WsClosed { id, .. } => .Some(id.page())
+    }
+}
+
+pub fn IpcOut.event(mut w: IpcOut, e: Event) -> bool { framed(mut w, IPC_EVENT) { mut w => put_event(mut w, e) } }
+
+priv fn put_event(mut w: IpcOut, e: Event) {
+    match e {
+        .Uploads { id, files } => {
+            tagged(mut w, 0, id)
+            w.count(files.len())
+            for f in files { w.text(f.path); w.flag(f.single); w.int64(f.modified_ms); w.blob(f.data) }
+        }
+        .UploadReady(id) => tagged(mut w, 1, id)
+        .Preflight(req) => { w.byte(2); put_request(mut w, req, .Sent) }
+        .Head { id, head } => { tagged(mut w, 3, id); put_head(mut w, head) }
+        .Data { id, bytes } => { tagged(mut w, 4, id); w.blob(bytes) }
+        .Done { id, bytes } => { tagged(mut w, 5, id); w.blob(bytes) }
+        .Failed { id, kind, message, sent, cookies, blocked_url } => {
+            tagged(mut w, 6, id)
+            w.byte(error_tag(kind))
+            w.text(message)
+            put_headers(mut w, sent, .Sent)
+            w.flag(cookies)
+            w.text(blocked_url)
+        }
+        .Cookies { id, text } => { tagged(mut w, 7, id); w.text(text) }
+        .CookieList { id, cookies } => { if !w.secrets { w.refuse(); return }; tagged(mut w, 8, id); put_cookies(mut w, cookies) }
+        .CookieBatch(cookies) => { if !w.secrets { w.refuse(); return }; w.byte(9); put_cookies(mut w, cookies) }
+        .Fonts { id, files, watch, hit, index } => { tagged(mut w, 10, id); put_fonts(mut w, files); put_fonts(mut w, watch); w.flag(hit); w.blob(index) }
+        .EncodedSize { id, bytes } => { tagged(mut w, 11, id); w.num64(bytes) }
+        .WsHandshake { id, status, reason, raw } => {
+            tagged(mut w, 12, id)
+            w.num16(status)
+            w.text(reason)
+            // Status 0 is what was sent.
+            if w.secrets { w.text(raw) } else { w.text(open_lines(raw, if status == 0 { .Sent } else { .Received })) }
+        }
+        .WsOpened { id, protocol } => { tagged(mut w, 13, id); w.text(protocol) }
+        .WsMessage { id, text, bytes } => { tagged(mut w, 14, id); w.flag(text); w.blob(bytes) }
+        .WsClosed { id, code, reason, clean } => { tagged(mut w, 15, id); w.num16(code); w.text(reason); w.flag(clean) }
+    }
+}
+
+/// The event in a payload. In the page itself `page` is 0.
+pub fn read_event(data: [u8], page: u32) -> Event fails { IpcBad } {
+    let r = IpcIn.new(data, page)
+    let e = get_event(mut r)?
+    r.end()?
+    e
+}
+
+priv fn get_event(mut r: IpcIn) -> Event fails { IpcBad } {
+    match r.byte()? {
+        0 => .Uploads { id: r.id()?, files: get_uploads(mut r)? }
+        1 => .UploadReady(r.id()?)
+        2 => .Preflight(get_request(mut r)?)
+        3 => .Head { id: r.id()?, head: get_head(mut r)? }
+        4 => .Data { id: r.id()?, bytes: r.blob()? }
+        5 => .Done { id: r.id()?, bytes: r.blob()? }
+        6 => .Failed { id: r.id()?, kind: r.pick(ERRORS)?, message: r.text()?, sent: get_headers(mut r)?, cookies: r.flag()?, blocked_url: r.text()? }
+        7 => .Cookies { id: r.id()?, text: r.text()? }
+        8 => .CookieList { id: r.id()?, cookies: get_cookies(mut r)? }
+        9 => .CookieBatch(get_cookies(mut r)?)
+        10 => .Fonts { id: r.id()?, files: get_fonts(mut r)?, watch: get_fonts(mut r)?, hit: r.flag()?, index: r.blob()? }
+        11 => .EncodedSize { id: r.id()?, bytes: r.num64()? }
+        12 => .WsHandshake { id: r.id()?, status: r.num16()?, reason: r.text()?, raw: r.text()? }
+        13 => .WsOpened { id: r.id()?, protocol: r.text()? }
+        14 => .WsMessage { id: r.id()?, text: r.flag()?, bytes: r.blob()? }
+        15 => .WsClosed { id: r.id()?, code: r.num16()?, reason: r.text()?, clean: r.flag()? }
+        _ => fail IpcBad { at: 0 }
+    }
+}
+
+priv fn error_tag(k: ErrorKind) -> u8 {
+    match k {
+        .BadUrl => 0, .Dns => 1, .Connect => 2, .Tls => 3, .Certificate => 4, .Proxy => 5, .ProxyAuth => 6, .Protocol => 7
+        .Timeout => 8, .TooLarge => 9, .TooManyRedirects => 10, .Blocked => 11, .Cors => 12, .Aborted => 13, .NotFound => 14
+    }
+}
+priv const ERRORS: [ErrorKind; 15] = [
+    .BadUrl, .Dns, .Connect, .Tls, .Certificate, .Proxy, .ProxyAuth, .Protocol
+    .Timeout, .TooLarge, .TooManyRedirects, .Blocked, .Cors, .Aborted, .NotFound
+]
+
+priv fn get_uploads(mut r: IpcIn) -> Vec<UploadFile> fails { IpcBad } {
+    let out: Vec<UploadFile> = []
+    for _ in 0..r.count(17)? { out.push(UploadFile { path: r.text()?, single: r.flag()?, modified_ms: r.int64()?, data: r.blob()? }) }
+    out
+}
+
+priv fn put_clock(mut w: IpcOut, t: TransferClock) {
+    for n in [t.queued, t.opening, t.resolved, t.connected, t.ready, t.sent, t.received, t.socket, t.parallel] { w.num64(n) }
+    w.num32(t.group)
+    w.num32(t.rank)
+    w.flag(t.reused)
+    w.flag(t.resumed)
+    w.flag(t.cross)
+    w.num32(t.hops)
+}
+
+priv fn get_clock(mut r: IpcIn) -> TransferClock fails { IpcBad } {
+    TransferClock {
+        queued: r.num64()?, opening: r.num64()?, resolved: r.num64()?, connected: r.num64()?, ready: r.num64()?, sent: r.num64()?
+        received: r.num64()?, socket: r.num64()?, parallel: r.num64()?, group: r.num32()?, rank: r.num32()?
+        reused: r.flag()?, resumed: r.flag()?, cross: r.flag()?, hops: r.num32()?
+    }
+}
+
+priv fn put_wire(mut w: IpcOut, x: WireHeaders) {
+    w.count(x.peer.len())
+    for p in x.peer {
+        w.text(p.protocol)
+        w.text(p.cipher)
+        w.text(p.group)
+        w.text(p.subject)
+        w.text(p.issuer)
+        w.texts(p.san)
+        w.int64(p.start)
+        w.int64(p.end)
+    }
+    w.flag(x.revalidated)
+    put_headers(mut w, x.sent, .Sent)
+    put_headers(mut w, x.received, .Received)
+}
+
+priv fn get_wire(mut r: IpcIn) -> WireHeaders fails { IpcBad } {
+    let peer: Vec<PeerInfo> = []
+    for _ in 0..r.count(40)? {
+        peer.push(PeerInfo {
+            protocol: r.text()?, cipher: r.text()?, group: r.text()?, subject: r.text()?, issuer: r.text()?
+            san: r.texts()?, start: r.int64()?, end: r.int64()?
+        })
+    }
+    WireHeaders { peer: move peer, revalidated: r.flag()?, sent: get_headers(mut r)?, received: get_headers(mut r)? }
+}
+
+priv fn put_head(mut w: IpcOut, h: Head) {
+    w.flag(h.navigation_referrer.is_some())
+    w.text(h.navigation_referrer ?? "")
+    w.count(h.timing.len())
+    for t in h.timing { put_clock(mut w, t) }
+    w.count(h.hop.len())
+    for q in h.hop { put_request(mut w, q, .Hop) }
+    w.flag(h.wire.is_some())
+    if h.wire is .Some(x) { put_wire(mut w, x) }
+    w.num16(h.status)
+    w.text(h.status_text)
+    w.text(h.url)
+    w.flag(h.redirected)
+    put_headers(mut w, h.headers, .Received)
+    w.text(h.protocol)
+    w.flag(h.opaque)
+    w.flag(h.corp_blocked)
+    w.flag(h.cors)
+    w.flag(h.cookies)
+}
+
+priv fn get_head(mut r: IpcIn) -> Head fails { IpcBad } {
+    let known = r.flag()?
+    let referrer = r.text()?
+    let timing: Vec<TransferClock> = []
+    for _ in 0..r.count(87)? { timing.push(get_clock(mut r)?) }
+    let hop: Vec<Request> = []
+    for _ in 0..r.count(90)? { hop.push(get_request(mut r)?) }
+    Head {
+        navigation_referrer: if known { .Some(move referrer) } else { .None }, timing: move timing, hop: move hop
+        wire: if r.flag()? { .Some(get_wire(mut r)?) } else { .None }
+        status: r.num16()?, status_text: r.text()?, url: r.text()?, redirected: r.flag()?, headers: get_headers(mut r)?
+        protocol: r.text()?, opaque: r.flag()?, corp_blocked: r.flag()?, cors: r.flag()?, cookies: r.flag()?
+    }
+}

@@ -1,0 +1,25 @@
+/// In a page process: the link to the network process, which has the I/O loop that is a thread in here without it.
+namespace app
+
+/// Where a page finds its link: a descriptor, or on Windows a port and a token that is good for one connection.
+priv const NET_ENV: str = "BLOOD_BROWSER_NET"
+priv const NET_FD: i32 = 3
+
+/// -1 when this page makes its connections itself. `None` when it was told not to and there is no link: then it must end.
+priv fn net_link() -> Option<i32> needs { std.sys.Env, std.sys.Net, Sys } {
+    let Some(link) = std.sys.Env.var(NET_ENV) else { return .Some(-1) }
+    let fd = if std.os.target() is .Windows { chan_connect(link) } else { NET_FD }
+    if fd < 0 { .None } else { .Some(fd) }
+}
+
+/// `network_thread` for a page with a link. Without the network process a page is of no use, so it ends with it.
+priv fn link_thread(starts: std.sync.Channel<NetworkTurn>, boots: std.sync.Channel<net.Boot>, done: std.sync.Channel<bool>, fd: i32)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Process } {
+    let link = net.Link.over(std.os.from_raw(fd), 0)
+    while move (try starts.recv()) is .Ok(t) {
+        if !net.link_cycle(mut link, t.cmds, t.events, boots, t.bell) { std.sys.Process.exit(1) }
+        release_turn(move t)
+        let _ = done.send(true)
+    }
+    link.close()
+}

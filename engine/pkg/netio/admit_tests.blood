@@ -1,0 +1,164 @@
+/// What a page that was taken over might try, and what an honest one does.
+namespace net
+
+priv const P: u64 = 3u64 << 40
+priv const HOME: str = "https://www.shop.test/cart"
+
+priv fn a_client() -> Client {
+    let c = Client { page: 3 }
+    c.know(HOME, true)
+    c.know("https://ads.test/frame", false)
+    c
+}
+
+priv fn pid(n: u64) -> ReqId { ReqId { raw: P | n } }
+
+priv fn judge(move cmd: Cmd) -> Verdict {
+    let c = a_client()
+    admit(mut c, move cmd, FontShelf {})
+}
+
+/// "go", "done", "no" or "breach".
+priv fn word(v: Verdict) -> str {
+    match v { .Go(_) => "go", .Done => "done", .No { breach, .. } => if breach { "breach" } else { "no" } }
+}
+
+priv fn asked(move req: Request) -> Verdict { judge(.Start { id: pid(1), req: move req }) }
+
+/// The request as it goes on.
+priv fn tamed(move req: Request) -> Request {
+    if move asked(move req) is .Go(c) { if move c is .Start { req, .. } { return req } }
+    assert false
+    Request { url: "" }
+}
+
+test "admit: a page asks as the sites it was given" {
+    let pic = Request { url: "https://cdn.test/a.png", dest: .Image, referrer: HOME, top: HOME }
+    assert word(asked(pic.clone())) == "go"
+    // Another host of the site is of the same jar.
+    assert word(asked(Request { referrer: "https://shop.test/", ..pic.clone() })) == "go"
+    assert word(asked(Request { referrer: "https://ads.test/x", ..pic.clone() })) == "go"
+    assert word(asked(Request { referrer: "https://bank.test/", ..pic.clone() })) == "breach"
+    assert word(asked(Request { referrer: "http://www.shop.test/", ..pic.clone() })) == "breach"
+    assert word(asked(Request { top: "https://bank.test/", ..pic.clone() })) == "breach"
+    // A frame isn't the page around it, and no client at all would pass for one that may do everything.
+    assert tamed(Request { top: "https://ads.test/", ..pic.clone() }).top == STRANGER
+    assert tamed(Request { referrer: "", ..pic.clone() }).referrer == STRANGER
+    assert tamed(Request { referrer: "nonsense", ..pic.clone() }).referrer == STRANGER
+    assert tamed(Request { referrer: "https://ads.test/x", top: "", ..pic.clone() }).top == STRANGER
+    assert tamed(Request { referrer: "blob:https://bank.test/1", ..pic.clone() }).referrer == "blob:https://bank.test/1"
+    assert word(asked(Request { referrer: "file:///C:/x.html", ..pic.clone() })) == "breach"
+    assert word(asked(Request { mode: .Navigate, ..pic })) == "breach"
+}
+
+test "admit: documents may be asked for from anywhere, but not in another's name" {
+    let doc = Request { url: "https://new.test/", dest: .Document, mode: .Navigate }
+    assert tamed(doc.clone()).referrer == ""
+    assert tamed(Request { referrer: HOME, ..doc.clone() }).referrer == HOME
+    assert tamed(Request { referrer: "https://bank.test/", ..doc.clone() }).referrer == STRANGER
+    assert tamed(Request { method: "POST", ..doc.clone() }).referrer == STRANGER
+    assert tamed(Request { method: "post", referrer: HOME, ..doc.clone() }).referrer == HOME
+    let claims = tamed(Request { top: "https://bank.test/", above: ["https://bank.test/"], ..doc })
+    assert claims.top == "" && claims.above.is_empty()
+}
+
+test "admit: headers that speak for others are dropped" {
+    let names = ["cookie", "Cookie2", "Origin", "referer", "Sec-Fetch-Site", "Host", "Proxy-Authorization", "connection", "accept", "authorization", "x-own"]
+    let list: Vec<Header> = []
+    for n in names { list.push(Header { name: net.own(n), value: "v" }) }
+    let q = tamed(Request { url: HOME, dest: .Fetch, referrer: HOME, top: HOME, headers: list.clone(), cookies: .Some("a=b"), chain: Chain { hops: 0xffff_ffff } })
+    assert q.cookies.is_none() && q.chain.hops == 1000
+    assert q.headers.len() == 3 && q.headers[0].name == "accept" && q.headers[2].name == "x-own"
+    let c = a_client()
+    assert word(admit(mut c, .SetHeaders(move list), FontShelf {})) == "done"
+    assert c.headers.len() == 3
+    let many: Vec<Header> = []
+    for i in 0..500u64 { many.push(Header { name: "x$i", value: "" }) }
+    let _ = admit(mut c, .SetHeaders(move many), FontShelf {})
+    assert c.headers.len() == MAX_OWN_HEADERS
+}
+
+test "admit: files only with a grant" {
+    let c = a_client()
+    c.grant(["/C:/My Site/", "/C:/one.html"], ["C:\\photos\\cat.jpg"])
+    for (url, good) in [
+        ("file:///C:/My%20Site/a/b.html", true), ("file:///C:/one.html", true), ("file:///C:/one.html?x#y", true), ("file:///C:/two.html", false)
+        ("file:///C:/My%20Site/../two.html", false), ("file:///C:/My%20Site/%2e%2e/two.html", false), ("file:///C:/My%20Site/..%5Ctwo.html", false)
+        ("file:///C:/My%20Site/.. /two.html", false), ("file:///C:/My%20Site/a%00.html", false), ("file:///C:/My%20SiteX/a", false), ("FILE:///C:/two.html", false)
+    ] {
+        let v = admit(mut c, .Start { id: pid(1), req: Request { url: net.own(url), dest: .Document, mode: .Navigate } }, FontShelf {})
+        if (word(v) == "go") != good { assert url == "was judged wrongly" }
+    }
+    assert word(admit(mut c, .ReadUpload { id: pid(1), path: "C:\\photos\\cat.jpg" }, FontShelf {})) == "go"
+    assert word(admit(mut c, .ReadUpload { id: pid(1), path: "C:\\photos\\dog.jpg" }, FontShelf {})) == "breach"
+    assert word(judge(.ReadUpload { id: pid(1), path: "C:\\photos\\cat.jpg" })) == "breach"
+    assert word(asked(Request { url: "file:///C:/one.html", dest: .Document, mode: .Navigate })) == "no"
+}
+
+test "admit: fonts and their index, and no other file" {
+    let c = a_client()
+    let shelf = FontShelf {}
+    let _ = shelf.files.insert("C:/Windows/Fonts/arial.ttf")
+    let _ = shelf.watch.insert("C:/Windows/Fonts")
+    let known = FontFile { path: "C:/Windows/Fonts/arial.ttf", size: 1, mtime: 1 }
+    let folder = FontFile { path: "C:/Windows/Fonts", size: 1, mtime: 1 }
+    let other = FontFile { path: "C:/secret.txt", size: 1, mtime: 1 }
+    assert word(admit(mut c, .ReadFile { id: pid(1), path: known.path.clone() }, shelf)) == "go"
+    assert word(admit(mut c, .ReadFile { id: pid(1), path: other.path.clone() }, shelf)) == "breach"
+    assert word(admit(mut c, .CheckFonts { id: pid(1), files: [move known], watch: [move folder] }, shelf)) == "go"
+    assert word(admit(mut c, .CheckFonts { id: pid(1), files: [move other], watch: [] }, shelf)) == "no"
+    assert word(judge(.LoadCache { id: pid(1), name: FONT_CACHE })) == "go"
+    assert word(judge(.LoadCache { id: pid(1), name: "..\\cookies.json" })) == "breach"
+    assert word(judge(.SaveCache { name: FONT_CACHE, bytes: [1] })) == "go"
+    assert word(judge(.SaveCache { name: "storage.json", bytes: [1] })) == "breach"
+    assert word(judge(.SaveCache { name: FONT_CACHE, bytes: std.rand.stream_bytes(1, MAX_FONT_INDEX + 1) })) == "no"
+}
+
+priv fn socket_of(origin: str) -> Verdict { judge(.WsOpen { inspect: false, id: pid(1), url: "wss://x.test/", protocols: [], origin: net.own(origin) }) }
+
+test "admit: cookies and sockets of its own sites only" {
+    let set = Cmd.Cookie { id: pid(1), url: HOME, set: "a=1", top: HOME }
+    assert word(judge(move set)) == "go"
+    assert word(judge(.Cookie { id: pid(1), url: "https://bank.test/", set: "", top: HOME })) == "breach"
+    assert word(judge(.Cookie { id: pid(1), url: HOME, set: "", top: "https://bank.test/" })) == "breach"
+    assert judge(.Cookie { id: pid(1), url: "https://ads.test/", set: "", top: "" }) is .Go(.Cookie { top, .. }) && top == STRANGER
+    assert word(socket_of("https://www.shop.test")) == "go" && word(socket_of("https://ads.test")) == "go" && word(socket_of("https://bank.test")) == "breach"
+    assert socket_of("") is .Go(.WsOpen { origin, .. }) && origin == "null"
+}
+
+test "admit: what is for all pages isn't for one" {
+    let id = pid(1)
+    let dropped: Vec<Cmd> = [.TrimHttp { keep: 0 }, .ClearHttp, .WatchCookies, .CookieChanges(id), .IgnoreCertificateErrors(true), .ProxyLogin { user: "", password: "" }]
+    for c in dropped { assert word(judge(c.clone())) == "no" }
+    let lies: Vec<Cmd> = [
+        .PutCookies([]), .LoadCookies([]), .ClearCookies, .AllCookies(id), .ParkPage(1), .BeginPage { id, previous: 0, config: Config {} }, .RestoreHttp("")
+        .SnapshotHttp(id), .Ours(.Attach { page: 9 }), Cmd.of_page(.ClearCookies, 3), .Ours(.Grant { page: 3, files: ["/"], uploads: [] })
+    ]
+    for c in lies { assert word(judge(c.clone())) == "breach" }
+}
+
+test "admit: an id of another page is refused in every command" {
+    let id = ReqId { raw: 4u64 << 40 | 1 }
+    let all: Vec<Cmd> = [
+        .Start { id, req: Request { url: HOME, referrer: HOME, top: HOME } }, .Upload { id, bytes: [], last: true }, .Cancel(id), .Took { id, bytes: 1 }
+        .PreflightAnswer { parent: id, status: 200, headers: [] }, .Cookie { id, url: HOME, set: "", top: HOME }, .ReadFile { id, path: "" }, .ReadUpload { id, path: "" }
+        .ListFonts(id), .FinishFonts(id), .CheckFonts { id, files: [], watch: [] }, .LoadCache { id, name: FONT_CACHE }
+        .WsOpen { inspect: false, id, url: "", protocols: [], origin: HOME }, .WsSend { id, text: true, bytes: [] }, .WsClose { id, code: 0, reason: "" }
+        .Start { id: pid(1), req: Request { url: HOME, referrer: HOME, top: HOME, probe: .Some(id) } }
+    ]
+    for c in all { assert word(judge(c.clone())) == "breach" }
+    // The same commands with the page's own number are its daily bread.
+    let own = pid(1)
+    for c in [Cmd.Upload { id: own, bytes: [], last: true }, .Cancel(own), .Took { id: own, bytes: 1 }, .ListFonts(own), .FinishFonts(own), .WsClose { id: own, code: 0, reason: "" }] {
+        assert word(judge(c.clone())) == "go"
+    }
+}
+
+test "admit: the sites of a page are bounded" {
+    let c = Client { page: 3 }
+    for i in 0..MAX_SITES + 100 { c.know("https://s$i.test/", true) }
+    assert c.tops.len() == MAX_SITES
+    c.know("about:blank", true)
+    c.know("data:text/html,x", false)
+    assert c.frames.is_empty()
+}

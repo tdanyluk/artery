@@ -99,6 +99,8 @@ pub linear struct Io {
     config: net.Config
     /// Names on this computer or its network whose pages were opened: home.blood.
     homes: Set<str> = Set.new()
+    /// Ours: the pages that share this thread. See clients.blood.
+    clients: Clients = Clients.new()
     font_lock: Vec<std.os.Fd>
     font_owner: u64 = 0
     font_expiry: u64 = 0
@@ -298,6 +300,7 @@ priv fn refuse_all(cmds: std.sync.Channel<net.Cmd>, events: std.sync.Sink<net.Ev
             .AllCookies(id) | .CookieChanges(id) => { let _ = events.send(.CookieList { id, cookies: [] }) }
             .LoadCache { id, .. } => { let _ = events.send(.Done { id, bytes: [] }) }
             .ListFonts(id) | .CheckFonts { id, .. } => { let _ = events.send(.Fonts { id, files: [] }) }
+            .Ours(o) => { if move unheard(o, why) is .Some(e) { let _ = events.send(move e) } }
             _ => {}
         }
         net.ring_all(bell)
@@ -458,7 +461,7 @@ priv fn Io.request_fonts(mut io: Io, id: ReqId, until: u64) needs { std.sys.Fs }
     io.emit(.Fonts { id, files: move files, watch: move w.entries, index: move index })
 }
 
-priv fn Io.command(mut io: Io, move c: net.Cmd)
+pub fn Io.command(mut io: Io, move c: net.Cmd)
     needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Clock, std.sys.TlsRoots, awstls.Native } {
     match move c {
         .ParkPage(ticket) => park_page(mut io,ticket)
@@ -548,7 +551,8 @@ priv fn Io.command(mut io: Io, move c: net.Cmd)
             io.cache = Cache.new(io.config.cache_bytes, "")
             io.config.insecure = ignore
         }
-        .SetHeaders(h) => { io.config.headers = move h }
+        .SetHeaders(h) => { io.wear(0); io.config.headers = move h }
+        .Ours(o) => io.ours(move o)
         .Quit => { io.quit = true }
     }
 }
