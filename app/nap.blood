@@ -11,12 +11,12 @@ const CALM_MS: u64 = 1_000
 const LEAST_FREE_MB: f64 = 1_024.0
 const MOST_MB: f64 = 3_072.0
 
-/// Where the page is, or -1 when it has something that would be lost: a field that isn't as it came, text being written,
+/// Its place and sessionStorage as JSON, or -1 when it has something that would be lost: a field that isn't as it came, text being written,
 /// a page that asks before it is left.
-const MAY_NAP: str = "(()=>{const typed=d=>[...d.querySelectorAll('input,textarea,select,[contenteditable]')].some(e=>e.type=='hidden'?false:e.type=='checkbox'||e.type=='radio'?e.checked!=e.defaultChecked:e.type=='file'?e.files.length>0:e.localName=='select'?[...e.options].some(o=>o.selected!=o.defaultSelected)&&e.selectedIndex>0:e.isContentEditable?e.textContent.trim()!='':e.value!=e.defaultValue);const inside=w=>{let d;try{d=w.document}catch(e){return false}return !!w.onbeforeunload||typed(d)||[...Array(w.length).keys()].some(i=>inside(w[i]))};return inside(window)?-1:scrollY})()"
+const MAY_NAP: str = "(()=>{const typed=d=>[...d.querySelectorAll('input,textarea,select,[contenteditable]')].some(e=>e.type=='hidden'?false:e.type=='checkbox'||e.type=='radio'?e.checked!=e.defaultChecked:e.type=='file'?e.files.length>0:e.localName=='select'?[...e.options].some(o=>o.selected!=o.defaultSelected)&&e.selectedIndex>0:e.isContentEditable?e.textContent.trim()!='':e.value!=e.defaultValue);const inside=w=>{let d;try{d=w.document}catch(e){return false}return !!w.onbeforeunload||typed(d)||[...Array(w.length).keys()].some(i=>inside(w[i]))};const kept=()=>{try{return Object.entries(sessionStorage)}catch(e){return[]}};return inside(window)?-1:JSON.stringify({y:scrollY,s:kept()})})()"
 
-/// Where a tab was when it went to sleep.
-pub struct Nap { url: str, y: f32 }
+/// Where a tab was when it went to sleep, and its sessionStorage as a JSON list of pairs.
+pub struct Nap { url: str, y: f32, kept: str = "[]" }
 
 /// What the window knows about memory. `most_mb` and `unseen_ms` are smaller in tests.
 pub struct Room { looked_ms: u64 = 0, most_mb: f64 = MOST_MB, unseen_ms: u64 = UNSEEN_MS }
@@ -67,12 +67,39 @@ fn App.sleepiest(a: App) -> Option<u64> {
 /// The current tab's page said where it is. The user may have come back to it meanwhile.
 pub fn App.nap_came(mut a: App, r: std.json.Value) {
     let x = r.get_view("result") ?? return
-    if field_str(x, "type") != "number" || a.at == a.front { return }
-    let y = field_num(x, "value").to_f32()
-    if y < 0.0 || a.media.any({ m => m.playing && m.session == a.p.session }) { return }
+    if field_str(x, "type") != "string" || a.at == a.front || a.media.any({ m => m.playing && m.session == a.p.session }) { return }
+    let said = std.json.Value.parse(field_str(x, "value")) catch { _ => return }
+    let kept = if said.get_view("s") is .Some(s) { s.encode() } else { "[]" }
     let url = a.p.url.clone()
+    let earlier = a.pages_before()
     a.leave_dead_page()
-    a.p.nap = .Some(Nap { url, y })
+    a.p.earlier = move earlier
+    a.p.nap = .Some(Nap { url, y: field_num(said, "y").to_f32(), kept })
+}
+
+/// The addresses Back would go to, oldest first, also those from before an earlier sleep.
+fn App.pages_before(a: App) -> Vec<str> {
+    let out = a.p.earlier.clone()
+    let end = std.num.min(std.num.max(a.p.history_at, 0).to_u64(), a.p.trail.len())
+    for i in std.num.max(a.p.history_first, 0).to_u64()..end { out.push(a.p.trail[i].clone()) }
+    out
+}
+
+/// Before a tab that slept loads again: its sessionStorage comes back, for that address only, as Chrome keeps it.
+pub fn App.restore_session(mut a: App) {
+    let (url, kept) = if a.p.nap is .Some(n) { (n.url.clone(), n.kept.clone()) } else { return }
+    if kept == "[]" { return }
+    let source = "(()=>{if(location.href!==${std.json.encode(url)}||sessionStorage.length)return;for(const[k,v]of $kept)sessionStorage.setItem(k,v)})()"
+    a.page_command("Page.addScriptToEvaluateOnNewDocument", "{\"source\":${std.json.encode(source)}}")
+}
+
+/// Back past the first page a tab that slept has now: to the one before, in its place, as the engine forgot them.
+pub fn App.back_before_nap(mut a: App) {
+    let url = a.p.earlier.pop() ?? return
+    a.answer_ask(false)
+    a.load_begins()
+    a.p.loading = true
+    a.page_command("Runtime.evaluate", "{\"expression\":${std.json.encode("location.replace(${std.json.encode(url)})")}}")
 }
 
 /// A tab that slept is loaded again: go to where it was.
@@ -93,11 +120,19 @@ test "the tab unseen for longest sleeps, unless it plays or said no, and comes b
     assert a.sleepiest().is_none()
     a.receive("{\"id\":17,\"sessionId\":\"a\",\"result\":{\"result\":{\"type\":\"number\",\"value\":-1}}}")
     assert a.tabs[0].session == "a"
-    a.receive("{\"id\":17,\"sessionId\":\"a\",\"result\":{\"result\":{\"type\":\"number\",\"value\":700}}}")
+    a.tabs[0].trail = ["https://one.example/", "https://a.example/"]
+    a.tabs[0].history_at = 1
+    let said = std.json.encode("{\"y\":700,\"s\":[[\"k\",\"v\"]]}")
+    a.receive("{\"id\":17,\"sessionId\":\"a\",\"result\":{\"result\":{\"type\":\"string\",\"value\":$said}}}")
     assert a.tabs[0].session.is_empty() && a.tabs[0].first_url == "https://a.example/"
     assert a.outbox[a.outbox.len() - 1].contains("closeTarget")
     a.enter(0)
     a.p.session = "a2"
+    a.restore_session()
+    assert a.outbox[a.outbox.len() - 1].contains("addScriptToEvaluateOnNewDocument") && a.outbox[a.outbox.len() - 1].contains("setItem")
     a.wake_up()
     assert a.outbox.any({ x => x.contains("scrollTo(0,700") }) && a.p.nap.is_none()
+    assert a.can_back() && a.p.earlier == ["https://one.example/"]
+    a.go_history(-1)
+    assert a.outbox[a.outbox.len() - 1].contains("location.replace") && a.outbox[a.outbox.len() - 1].contains("one.example") && a.p.earlier.is_empty()
 }

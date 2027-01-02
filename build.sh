@@ -15,7 +15,7 @@ part() {
   bash linux/link.sh $1
 }
 
-# The engine needs about 24 GB. What doesn't fit into the RAM goes to the swap file, and 2 GB of RAM stay for everything else.
+# The engine needs about 24 GB. What doesn't fit into the RAM goes to the swap file, and 1 GB of RAM stays for everything else.
 engine() {
   local free total
   free=$(awk '/^MemAvailable|^SwapFree/ {s += $2} END {print int(s / 1024)}' /proc/meminfo); total=$(awk '/^MemTotal/ {print int($2 / 1024)}' /proc/meminfo)
@@ -25,8 +25,8 @@ engine() {
     echo '  (ARTERY_ANYWAY=1 ./build.sh tries it all the same)'; exit 1
   fi
   guard=(nice -n 10)
-  systemd-run --user --scope -q -p MemoryHigh=1G true 2> /dev/null && guard=(systemd-run --user --scope -q -p MemoryHigh=$((total - 2000))M nice -n 10)
-  echo '  This takes 20 to 60 minutes.'
+  systemd-run --user --scope -q -p MemoryHigh=1G true 2> /dev/null && guard=(systemd-run --user --scope -q -p MemoryHigh=$((total - 1000))M nice -n 10)
+  echo '  About 5 minutes on 16 cores with 16 GB of RAM (2027-01-02), longer with fewer.'
   guard+=(env LD_PRELOAD=$root/.tools/linux/helper.so) # a higher limit for types: compiler/helper_linux.c
   part engine b21 engine app.main
   sources > $built

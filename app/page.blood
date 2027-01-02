@@ -204,12 +204,13 @@ pub fn App.send_size(mut a: App) {
     a.page_command("Emulation.setDeviceMetricsOverride", "{\"width\":$w,\"height\":$h,\"deviceScaleFactor\":$scale,\"mobile\":false}")
 }
 
-pub fn App.can_back(a: App) -> bool { a.p.history_at > a.p.history_first }
+pub fn App.can_back(a: App) -> bool { a.p.history_at > a.p.history_first || !a.p.earlier.is_empty() }
 pub fn App.can_forward(a: App) -> bool { a.p.history_at + 1 < a.p.history_len }
 
 /// Back or forward. A page may have changed its history since it was last asked, so ask again first.
 pub fn App.go_history(mut a: App, step: i64) {
     let to = a.p.history_at + a.p.history_step + step
+    if to < a.p.history_first && a.p.history_step == 0 && step == -1 { a.back_before_nap(); return }
     if to < a.p.history_first || to >= a.p.history_len { return }
     a.p.history_step += step
     a.ask_history()

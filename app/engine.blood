@@ -59,6 +59,7 @@ fn App.page_made(mut a: App, id: u64, v: std.json.Value) {
     a.hide_hints()
     if a.at == a.front { a.start_pictures() } else { a.send_size(); a.rest(true) }
     if !a.p.first_url.is_empty() {
+        a.restore_session()
         let url = std.mem.replace(mut a.p.first_url, "")
         a.navigate(url)
     } else {
@@ -117,6 +118,8 @@ fn App.history_came(mut a: App, r: std.json.Value) {
     a.p.history_at = field_num(r, "currentIndex").to_i64()
     if r.get_view("entries") is .Some(e) { if e is .List { items } {
         a.p.history_len = items.len().to_i64()
+        a.p.trail = []
+        for i in 0..items.len() { a.p.trail.push(field_str(items[i], "url")) }
         a.p.history_first = if items.len() > 0 && field_str(items[0], "url") == "about:blank" { 1 } else { 0 }
     } }
     if a.p.history_first == 1 && a.p.history_len == 2 && a.p.history_at == 1 { a.forget_blank() }
