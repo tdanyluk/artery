@@ -1,16 +1,28 @@
 """Compiles the Linux code of one program (window or engine) with Clang; takes only what changed.
-usage: python linux/objects.py window|engine      linux/link.sh comes after it, and on Windows linux/headers.sh before it."""
+usage: python linux/objects.py window|engine      linux/link.sh comes after it, and on Windows linux/headers.sh before it.
+With ARTERY_TARGET=windows it compiles a Windows program on Linux instead: build-windows.sh, linux/win/."""
 import glob, hashlib, os, shlex, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace("\\", "/")
-IR, OUT, SYS = (f"{ROOT}/.work/linux/{d}" for d in ("ir-" + sys.argv[1], "obj-" + sys.argv[1], "sysroot/include"))
+WIN = os.environ.get("ARTERY_TARGET") == "windows"
+IR, OUT, SYS = (f"{ROOT}/.work/{'win' if WIN else 'linux'}/{d}" for d in ("ir-" + sys.argv[1], "obj-" + sys.argv[1], "sysroot/include"))
 HERE = sys.platform == "linux"  # on Linux itself, with its own Clang and headers
 CLANG = os.environ.get("BLOOD_CC", "clang") if HERE else glob.glob(f"{ROOT}/.tools/llvm/*/bin/clang.exe")[0]
 HEADERS = ["-fPIC"] + [x for d in ("", "/x86_64-linux-gnu", "/freetype2", "/harfbuzz", "/dbus-1.0") for x in ("-isystem", SYS + d)]
 if HERE:
     HEADERS = ["-fPIC", "-isystem", f"{ROOT}/.work/linux/wgpu/include"] + shlex.split(subprocess.run(
         ["pkg-config", "--cflags", "freetype2", "harfbuzz", "dbus-1", "fontconfig"], capture_output=True, text=True).stdout)
+if WIN: HEADERS = []
+
+
+def native_flags(flags):
+    """The C options for Windows: the headers of the SDK that linux/win/sdk.sh names, and MinGW's way where it has no MSVC's."""
+    if not WIN: return flags + HEADERS
+    if os.environ.get("ARTERY_WIN_SDK") == "mingw":
+        drop = {"-fms-runtime-lib=dll", "--target=x86_64-pc-windows-msvc"}
+        flags = [f for f in flags if f not in drop] + ["--target=x86_64-w64-windows-gnu"]
+    return flags + shlex.split(os.environ["ARTERY_WIN_CFLAGS"])
 
 
 def headers():
@@ -26,7 +38,7 @@ def parts():
     found = [(f[:-3], f, flags) for f in sorted(os.listdir(IR)) if f.endswith(".ll")]
     native, n, ours = [], 0, "-DOURS=" + headers()
     for key, value in said:
-        if key == "native-cflags": native = shlex.split(value) + HEADERS + [ours]
+        if key == "native-cflags": native = native_flags(shlex.split(value)) + [ours]
         if key == "native-src":
             n += 1
             found.append((f"native-{n:03}", value.split()[0], native))
