@@ -9,11 +9,12 @@ const ASK_EVERY_MS: u64 = 2_000
 /// Much that changes all the time is asked for less often: reading and writing it takes work.
 const ASK_RARELY_MS: u64 = 30_000
 const BYTES_FOR_A_MS: u64 = 64
-/// More than this isn't kept. A site may have 5 MB.
-const PART_MOST: u64 = 64_000_000
+/// More than this isn't kept, and the window says so. A site may have 5 MB; all of them together are held in memory.
+const PART_MOST: u64 = 256_000_000
 
-/// One part as a JSON list, "" for nothing. `fresh`: it isn't in the file yet.
-pub struct Kept { text: str = "", fresh: bool = false }
+/// One part as a JSON list, "" for nothing. `fresh`: it isn't in the file yet. `shut`: the file is there but couldn't be
+/// opened, as when the keyring's dialog was cancelled, so it stays as it is until the data is cleared.
+pub struct Kept { text: str = "", fresh: bool = false, shut: bool = false }
 
 /// `mark`: the engine's number for what it told last. `due`: questions without an answer. `stale`: so many of those
 /// answers tell of what was there before it was cleared.
@@ -30,11 +31,14 @@ pub struct Sites {
     stale: u64 = 0
 }
 
-fn Kept.take(mut k: Kept, move text: str) {
+/// False when it is too large to be kept.
+fn Kept.take(mut k: Kept, move text: str) -> bool {
     if text == "[]" { text = "" }
-    if text == k.text || text.len() > PART_MOST { return }
+    if text.len() > PART_MOST { return false }
+    if text == k.text { return true }
     k.text = move text
     k.fresh = true
+    true
 }
 
 /// Give a new engine what was kept, before its first page opens.
@@ -82,9 +86,11 @@ fn App.sites_came(mut a: App, v: std.json.Value) {
     let r = v.get_view("result") ?? return
     a.sites.mark = field_num(r, "mark").to_i64()
     let size: u64 = 0
-    if r.get_view("cookies") is .Some(list) { a.sites.cookies.take(lasting(list)) }
-    if r.get_view("storage") is .Some(list) { let text = list.encode(); size += text.len(); a.sites.storage.take(move text) }
-    if r.get_view("databases") is .Some(list) { let text = list.encode(); size += text.len(); a.sites.databases.take(move text) }
+    let fits = true
+    if r.get_view("cookies") is .Some(list) { fits = a.sites.cookies.take(lasting(list)) && fits }
+    if r.get_view("storage") is .Some(list) { let text = list.encode(); size += text.len(); fits = a.sites.storage.take(move text) && fits }
+    if r.get_view("databases") is .Some(list) { let text = list.encode(); size += text.len(); fits = a.sites.databases.take(move text) && fits }
+    if !fits { a.p.status = "Not all that sites keep is saved: it is over ${PART_MOST / 1_000_000} MB. Clear browsing data to start again." }
     a.sites.pause_ms = std.num.min(std.num.max(size / BYTES_FOR_A_MS, ASK_EVERY_MS), ASK_RARELY_MS)
 }
 
@@ -107,19 +113,25 @@ fn App.clear_sites(mut a: App) {
 /// At the start: what was kept. Nothing when there is none, or when it was made by another user.
 fn start_sites(mut a: App) needs { Files, std.sys.Fs } {
     if a.private { return }
-    a.sites.cookies.text = read_locked(jar_path(a.profile))
-    a.sites.storage.text = read_locked(stores_path(a.profile))
-    a.sites.databases.text = read_locked(databases_path(a.profile))
+    a.sites.cookies.load(jar_path(a.profile))
+    a.sites.storage.load(stores_path(a.profile))
+    a.sites.databases.load(databases_path(a.profile))
 }
 
-fn read_locked(path: str) -> str needs { Files, std.sys.Fs } { unlock_text(std.sys.Fs.read(path) catch { _ => return "" }) }
+fn Kept.load(mut k: Kept, path: str) needs { Files, std.sys.Fs } {
+    let sealed = std.sys.Fs.read(path) catch { _ => return }
+    k.text = unlock_text(sealed)
+    k.shut = k.text.is_empty() && !sealed.is_empty()
+}
+
+fn Kept.due(mut k: Kept) -> bool { !k.shut && std.mem.replace(mut k.fresh, false) }
 
 /// Keep what is new.
 fn App.keep_sites(mut a: App) {
     if a.private { return }
-    if std.mem.replace(mut a.sites.cookies.fresh, false) { a.jobs.push(.Keep { path: jar_path(a.profile), text: a.sites.cookies.text.clone(), locked: true }) }
-    if std.mem.replace(mut a.sites.storage.fresh, false) { a.jobs.push(.Keep { path: stores_path(a.profile), text: a.sites.storage.text.clone(), locked: true }) }
-    if std.mem.replace(mut a.sites.databases.fresh, false) { a.jobs.push(.Keep { path: databases_path(a.profile), text: a.sites.databases.text.clone(), locked: true }) }
+    if a.sites.cookies.due() { a.jobs.push(.Keep { path: jar_path(a.profile), text: a.sites.cookies.text.clone(), locked: true }) }
+    if a.sites.storage.due() { a.jobs.push(.Keep { path: stores_path(a.profile), text: a.sites.storage.text.clone(), locked: true }) }
+    if a.sites.databases.due() { a.jobs.push(.Keep { path: databases_path(a.profile), text: a.sites.databases.text.clone(), locked: true }) }
 }
 
 const ANSWER: str = "{\"id\":13,\"result\":{\"mark\":4,\"cookies\":[{\"name\":\"id\",\"value\":\"1\",\"domain\":\"a.test\",\"path\":\"/\",\"expires\":1893456000}],\"storage\":[[\"https://a.test\",{\"seen\":\"1\"}]],\"databases\":[]}}"
@@ -140,6 +152,16 @@ test "what sites keep is written down when it changes, and given to the next eng
     a.receive("{\"id\":13,\"result\":{\"mark\":4}}")
     a.fill_sites()
     assert a.outbox[2].contains("\"cookies\":[{") && a.outbox[2].contains("\"storage\":[[") && !a.outbox[2].contains("databases") && a.sites.mark == -1
+}
+
+test "a file that couldn't be opened is never written over, until the data is cleared" {
+    let a = App { connected: true, now_ms: 20_000 }
+    a.sites.cookies = Kept { text: "[1]", fresh: true, shut: true }
+    a.keep_sites()
+    assert a.jobs.is_empty()
+    a.clear_sites()
+    a.keep_sites()
+    assert a.jobs.len() == 4 && a.jobs[1] is .Keep { locked: true, .. }
 }
 
 test "an answer from before the data was cleared brings nothing back" {

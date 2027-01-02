@@ -131,7 +131,8 @@ pub fn App.page_input(mut a: App, given: ui.InputEvent) {
             a.move_y = e.y
             a.move_mods = modifier_bits(e.mods)
         }
-        .Wheel { dy, .. } if e.mods.cmd => a.zoom(if dy > 0.0 { 1 } else { -1 })
+        // Like Chrome: the wheel turned away from the user (dy < 0, the page would go up) makes the page larger.
+        .Wheel { dy, .. } if e.mods.cmd => a.zoom(if dy < 0.0 { 1 } else { -1 })
         .Wheel { dx, dy, .. } => a.wheel(e.x, e.y, dx, dy, modifier_bits(e.mods))
         .Text { text } => a.type_text(text)
         .Key { key, .. } => if !a.leaves_card(key) { a.key_down(key, e.mods) }

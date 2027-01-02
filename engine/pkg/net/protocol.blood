@@ -351,8 +351,9 @@ pub struct Config {
     pub max_time_ms: u64 = 300_000
     /// Name lookup, connection, proxy and TLS together.
     pub connect_timeout_ms: u64 = 10_000
-    /// The most a body may hold, counted after decompression.
-    pub max_body: u64 = 67_108_864
+    /// The most a body may hold, counted after decompression. Ours: 1 GiB, not 64 MiB, which broke real pages; a page's
+    /// own memory limit still applies. Downloads to a file have none.
+    pub max_body: u64 = 1_073_741_824
     pub max_redirects: u32 = 20
     pub max_per_host: u32 = 6
     /// Accept bad certificates. Off unless the user asks.

@@ -197,3 +197,12 @@ test "a click while the page slides hits what is seen, also what stays in place"
     assert a.engine_y(3.0, 25.0) == 25.0
     assert a.engine_y(8.0, 45.0) == 15.0 && a.engine_y(3.0, 45.0) == 15.0
 }
+
+test "Ctrl with the wheel turned away makes the page larger, towards the user smaller, as in Chrome" {
+    let a = long_page()
+    a.page_input(event(.Wheel { dx: 0.0, dy: -40.0, precise: false }, ui.Mods { cmd: true }))
+    assert a.p.zoom > 1.0
+    a.page_input(event(.Wheel { dx: 0.0, dy: 40.0, precise: false }, ui.Mods { cmd: true }))
+    a.page_input(event(.Wheel { dx: 0.0, dy: 40.0, precise: false }, ui.Mods { cmd: true }))
+    assert a.p.zoom < 1.0
+}

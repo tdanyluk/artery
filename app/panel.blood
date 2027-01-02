@@ -54,8 +54,9 @@ fn draw_encryption(a: App, mut v: ui.View<Msg>) {
         choice(mut v, "aws", "AWS-LC", a.settings.aws, .Encrypt { aws: true })
         choice(mut v, "own", "Built-in", !a.settings.aws, .Encrypt { aws: false })
     }
-    let when = " A change applies the next time Artery starts."
-    setting(mut v, "tlsnote", "") { mut v => v.label_styled("The built-in code has not been audited.$when", dim) }
+    // Two lines: on Linux the letters are wider, and one line was cut off.
+    setting(mut v, "tlsnote", "") { mut v => v.label_styled("The built-in code has not been audited.", dim) }
+    setting(mut v, "tlswhen", "") { mut v => v.label_styled("A change applies the next time Artery starts.", dim) }
 }
 
 fn draw_identity(a: App, mut v: ui.View<Msg>) {

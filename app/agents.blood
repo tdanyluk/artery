@@ -8,8 +8,9 @@ const C_AGENT: u32 = 0x5A3510
 const AGENT_BADGE_W: f32 = 118.0
 /// How long the engine may take to tell what sites keep before another one takes its place.
 const SWAP_MS: u64 = 1_500
-const WARN_USUAL: [str; 3] = [
-    "An agent can then do anything you can do here, and read the cookies that keep you signed in."
+const WARN_USUAL: [str; 4] = [
+    "An agent can then do anything you can do here,"
+    "and read the cookies that keep you signed in."
     "Text on a web page can trick the agent into misusing that."
     "Any program that gets the address with the password can do the same."
 ]

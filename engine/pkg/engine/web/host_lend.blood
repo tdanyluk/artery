@@ -67,4 +67,5 @@ priv fn lend_host(mut a: Host, mut b: Host) {
     std.mem.swap(mut a.closing, mut b.closing)
     std.mem.swap(mut a.cssom, mut b.cssom)
     std.mem.swap(mut a.clock, mut b.clock)
+    std.mem.swap(mut a.adverts, mut b.adverts)
 }
