@@ -130,11 +130,11 @@ The programs are then in `~/artery` in Ubuntu. The window tests run against them
 | Step | Time |
 |---|---|
 | The window | 36 s from nothing |
-| The engine | as on Linux: 20 to 60 minutes, about 24 GB, under the same memory guard |
+| The engine | 12 minutes from nothing on 2027-01-02 (about 24 GB with swap), under the same memory guard as on Linux |
 
 The headers and libraries of Windows come from one of two places (`linux/win/sdk.sh`):
 
 - **Microsoft's SDK and C runtime**, the same as Visual Studio's. Once: `cargo install xwin --locked`, then `linux/win/xwin.sh`. xwin shows Microsoft's licence and asks whether you accept it, so only you can run this step. Then the program is what `build.cmd` makes; it needs `vcruntime140.dll`, as that one does.
-- **MinGW's** from llvm-mingw, the same download `get-tools.ps1` takes (`linux/win/tools.sh`). No licence to accept, so this is what it takes without the step above, or with `ARTERY_MINGW=1`. The same program over another C runtime (UCRT without `vcruntime140.dll`); `linux/win/shims.c` gives it the two names that only Microsoft's runtime has. Good for trying things, but use Microsoft's for a release.
+- **MinGW's** from llvm-mingw, the same download `get-tools.ps1` takes (`linux/win/tools.sh`). No licence to accept, so this is what it takes without the step above, or with `ARTERY_MINGW=1`. The same program over MinGW's start-up code and the UCRT; `linux/win/shims.c` gives it what only Microsoft's static runtime has (the stack guard, a few C++ pieces for AWS-LC), and AWS-LC's C++ exception handlers come from `vcruntime140.dll` and `vcruntime140_1.dll`. Good for trying things, but use Microsoft's for a release.
 
 `test/wine.sh` starts `dist/windows/Artery.exe` in Wine on a screen nobody sees (Xvfb), in a Wine folder of its own (`.work/win/wine`), opens a page of its own, takes a picture (`test/shots/wine.png`) and ends everything it started, the engine too (`wineserver -k`). Wine draws with Mesa only, so the NVIDIA card stays asleep. Wine's own D3D12 (vkd3d in Debian 13's Wine 10) can't read the window's DXIL shaders, so the window then says `could not open a window`. With vkd3d-proton's DLLs it can: `ARTERY_VKD3D=path/to/vkd3d-proton-2.x bash test/wine.sh`.

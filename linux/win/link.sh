@@ -17,13 +17,17 @@ msvc() {
   lld-link -nologo -out:$out.new -subsystem:$ui -entry:mainCRTStartup -opt:ref -opt:icf -libpath:$x/crt/lib/x86_64 \
     -libpath:$x/sdk/lib/um/x86_64 -libpath:$x/sdk/lib/ucrt/x86_64 $objs/*.o $own msvcrt.lib vcruntime.lib ucrt.lib oldnames.lib $libs
 }
-# MinGW's way: its start-up code and UCRT, and Clang's builtins from llvm-mingw.
+# MinGW's way: its start-up code and UCRT, Clang's builtins from llvm-mingw, and linux/win/shims.c. AWS-LC's wishes
+# for MSVC's libraries are left out (-nodefaultlib); its C++ exception handlers come from vcruntime140 and 140_1.
 mingw() {
-  local m=$root/.tools/win/mingw libs=
-  for l in $sys; do libs="$libs -l$l"; done
-  clang --target=x86_64-w64-windows-gnu -c $root/linux/win/shims.c -o $objs/../shims-$1.o
+  local m=$root/.tools/win/mingw w=$root/.work/win libs=
+  for l in $sys vcruntime140; do libs="$libs -l$l"; done
+  clang --target=x86_64-w64-windows-gnu $ARTERY_WIN_CFLAGS -O2 -c $root/linux/win/shims.c -o $w/shims.o
+  printf 'LIBRARY vcruntime140_1.dll\nEXPORTS\n__CxxFrameHandler4\n' > $w/vcruntime140_1.def
+  llvm-dlltool -m i386:x86-64 -d $w/vcruntime140_1.def -l $w/libvcruntime140_1.a
   clang --target=x86_64-w64-windows-gnu -fuse-ld=lld --sysroot=$m -resource-dir=$(echo $m/lib/clang/*) -rtlib=compiler-rt \
-    -unwindlib=none -Wl,--subsystem,$ui -Wl,--gc-sections -o $out.new $objs/*.o $objs/../shims-$1.o $own $libs
+    -unwindlib=none -Wl,--subsystem,$ui -Wl,--gc-sections -Wl,-Xlink=-nodefaultlib -o $out.new $objs/*.o $w/shims.o $own \
+    $libs $w/libvcruntime140_1.a
 }
 # Beside the old one first, so that a stopped link leaves no half program.
 $ARTERY_WIN_SDK; mv -f $out.new $out

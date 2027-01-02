@@ -13,7 +13,6 @@ HEADERS = ["-fPIC"] + [x for d in ("", "/x86_64-linux-gnu", "/freetype2", "/harf
 if HERE:
     HEADERS = ["-fPIC", "-isystem", f"{ROOT}/.work/linux/wgpu/include"] + shlex.split(subprocess.run(
         ["pkg-config", "--cflags", "freetype2", "harfbuzz", "dbus-1", "fontconfig"], capture_output=True, text=True).stdout)
-if WIN: HEADERS = []
 
 
 def native_flags(flags):
