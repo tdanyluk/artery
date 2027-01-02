@@ -35,7 +35,7 @@ priv fn watch_script(mut h: Host) {
 /// The time one task gets, for a page that a client uses. Long, and the same for each: what a task builds stays half
 /// done when it's ended, and only loading the page again helps. Leaving the page ends it at once. 0 for no limit.
 priv fn task_limit(h: Host) -> u64 {
-    if !h.tools.on { return 0 }
+    if !h.tools.on || h.o.task_ms == 0 { return 0 }
     deadline_in(h.o.task_ms)
 }
 

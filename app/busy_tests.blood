@@ -1,0 +1,40 @@
+namespace artery
+
+fn alive(mut a: App) { a.receive("{\"id\":$ID_ALIVE,\"result\":{\"result\":{\"type\":\"number\",\"value\":1}}}") }
+
+test "a page that doesn't answer for a while is asked about; waiting gives it more time, stopping ends it" {
+    let a = ready()
+    a.p.url = "https://slow.example/"
+    a.p.target = "T1"
+    a.now_ms = 10_000
+    a.tend_busy()
+    assert a.outbox.len() == 1 && a.outbox[0].contains("\"id\":$ID_ALIVE")
+    a.now_ms = 24_000
+    a.tend_busy()
+    assert a.p.ask.is_none()
+    a.now_ms = 26_000
+    a.tend_busy()
+    assert a.p.ask is .Some(x) && x.kind == "busy"
+    a.answer_ask(true)
+    assert a.p.ask.is_none() && a.p.trouble.is_none()
+    a.now_ms = 42_000
+    a.tend_busy()
+    a.answer_ask(false)
+    assert a.p.gone && a.p.trouble.is_some() && a.outbox[a.outbox.len() - 1].contains("closeTarget")
+}
+
+test "an answer ends the question, and a page's own dialog never counts as busy" {
+    let a = ready()
+    a.now_ms = 10_000
+    a.tend_busy()
+    a.now_ms = 30_000
+    a.tend_busy()
+    alive(mut a)
+    assert a.p.ask.is_none() && !a.p.pulse.due
+    a.p.ask = .Some(Ask { kind: "alert", site: "a", message: "hi" })
+    a.now_ms = 40_000
+    a.tend_busy()
+    a.now_ms = 80_000
+    a.tend_busy()
+    assert a.p.ask is .Some(x) && x.kind == "alert"
+}

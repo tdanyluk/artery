@@ -171,6 +171,8 @@ priv struct CdpPageConfig {
     allow_origins: Vec<str> = []
     /// Trusted local operator setting, parsed only by `serve --cdp`; never from DevTools.
     memory_limit: u64 = js.PAGE_LIMIT
+    /// Ours: how long one task of a page may run, 0 for no limit (a window that asks "wait or stop?" itself).
+    task_ms: u64 = 20_000
 }
 
 priv struct Front {

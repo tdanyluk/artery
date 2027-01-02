@@ -18,27 +18,23 @@ Cleaned up on 2027-01-02: what was done is gone from this file (git keeps it). D
 
 - [ ] **Scrolling:** white lines, a low resolution and lines that overlap while scrolling (asked again 2027-01-02). Earlier work: `app/ahead.blood`, `test/jitter.ps1`, the drawing thread. First a test page of our own: a header that hides, text that shifts while loading, busy scripts, endless comments.
 - [ ] **YouTube** stops after about 30 s ("Something went wrong") or asks to confirm it's no bot. The video server wants a proof that its robot check makes; not to be worked around. **Needs the user's decision** (not tried: signed in). Also: stuck while loading, scrolling past an edge.
-- [ ] Big pages with scripts are about 15 % slower than on 2026-12-30 (mostly with eight at once). CNN: 5.2 s of one core against Chrome's 1.6, styles computed again while scripts run; its menu stays hidden in some rounds ("Script execution timed out").
-- [ ] "network worker could not initialize page" with eight big pages at once (1 to 4 of 50); may go with the network process.
-- [ ] A slow script is ended after 20 s (`task_ms`). Rather ask "This page is busy: wait or stop?", like Chrome.
-- [ ] A tab that slept loses Back and its sessionStorage.
-- [ ] A `<video>` waiting behind its poster is 150 px high; overlapping videos in the wrong order (`played_in`, `video_places.blood`).
+- [ ] Overlapping videos are drawn in the wrong order (`played_in`, `video_places.blood`).
 - [ ] Window: pauses of about 450 ms when a picture is uploaded after a rest; 176 MB of graphics memory instead of 98; nothing comes back after the graphics device is lost; 796 MB with ten tabs when a video played.
 - [ ] speedtest.net: the upload shows 0.00, the engine doesn't answer for 11 s meanwhile.
 
 ## Next engine build
 
-- [ ] Waiting in the code since 2027-01-02: `adverts` lent to a frame's heap, a body may hold 1 GiB (was 64 MiB). `net` changed, so it builds from nothing. Then `linux/engine-release.txt` names the new release.
+- [ ] Waiting in the code since 2027-01-02: `adverts` lent to a frame's heap, a body may hold 1 GiB (was 64 MiB), `--task-ms=0` (the window asks "wait or stop?"), a video behind its poster has the poster's shape. Until the release, `build.sh` builds the engine (about 5 minutes); then `linux/engine-release.txt` names it.
 - [ ] Run the engine's `pkg/app` tests in small parts (`test-engine.cmd pkg/app -k word`); not run since 0.1.3.
 - [ ] Known slow: leaving a page held up by endless calls or heavy text work (`hang.mjs`, `LONG_NATIVE` has no effect); a picture of a large loading page takes about a second; names in functions that never run cost memory.
 
 ## Redesigns
 
-- [ ] **Batch 5: one network process** for cookies, connections, cache and downloads (`docs/network-and-sandbox.md`). Step 2 is on the branch `network-process`: bring it over, tested. Then the comparison test, the move to the newest Blood Browser, merges about once a week, and video and sound through the network process.
+- [ ] **Batch 5: one network process** for cookies, connections, cache and downloads (`docs/network-and-sandbox.md`). Step 2 is on the branch `network-process`: bring it over, tested. Then the comparison test, the move to the newest Blood Browser, merges about once a week, and video and sound through the network process. It should also end "network worker could not initialize page" (1 to 4 of 50 with eight big pages at once).
 - [ ] **Comparison test:** the original engine (`ce9af66`) against ours on the same pages, `test/compare.mjs`, a list of intended differences, a few lines in `BUILD.md`.
 - [ ] **Batch 6: sandbox** for page processes; after it a process for every move to another site, and frames from other sites in processes of their own. Until then the README and installer warn not to sign in to anything important.
 - [ ] **Batch 7:** decode video on the graphics card.
-- [ ] Redraw and lay out only what changed (the walk over the whole page and layout are left).
+- [ ] Redraw and lay out only what changed (the walk over the whole page and layout are left). That is also where big pages with scripts lost 15 % since 2026-12-30: CNN takes 5.2 s of one core against Chrome's 1.6, computing styles again while its scripts run.
 - [ ] Video data through shared memory; `<video>` and `<audio>` by the engine itself.
 - [ ] The disk cache in the network process; IndexedDB beyond 8 MB (every page process keeps a copy now).
 - [ ] Automatic updates (a plan for the user first); screen readers, typing Chinese and Japanese.

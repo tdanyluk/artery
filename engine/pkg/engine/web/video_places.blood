@@ -23,12 +23,14 @@ pub fn Host.video_place(mut h: Host, clip: base.Rect) -> base.Rect {
     all
 }
 
-/// The natural sizes of the videos a client plays, by node.
+/// The natural sizes of the videos a client plays, by node, and of those it knows before they play: as in Chrome, the
+/// picture's size once it is known, and not the poster's.
 priv fn video_sizes(h: Host, mut out: Map<u32, layout.Replaced>) {
-    if h.doc.atoms.find(paint.PLAYED).is_none() { return }
+    if h.doc.atoms.find(paint.PLAYED).is_none() && h.doc.atoms.find(paint.SIZED).is_none() { return }
     for i in 0..h.doc.nodes.len().to_u32() {
-        if !paint.plays(h.doc, base.NodeId { ix: i }) { continue }
-        let (_, w, height) = paint.played(h.doc, base.NodeId { ix: i })
+        let n = base.NodeId { ix: i }
+        if h.doc.nodes[i].name != base.atom.VIDEO { continue }
+        let (w, height) = if paint.plays(h.doc, n) { let (_, x, y) = paint.played(h.doc, n); (x, y) } else { paint.video_sized(h.doc, n) }
         if w > 0.0 && height > 0.0 { out.insert(i, layout.Replaced { w, h: height, ratio: w / height }) }
     }
 }

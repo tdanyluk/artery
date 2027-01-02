@@ -4,6 +4,19 @@
 namespace paint
 
 pub const PLAYED: str = "blood-played"
+/// The size of a video's picture as soon as the client knows it, `"1280 720"`: before it is played, behind its poster.
+pub const SIZED: str = "blood-size"
+
+/// The size a client gave a video it hasn't started; zeros for none.
+pub fn video_sized(d: dom.Document, n: base.NodeId) -> (f32, f32) {
+    let .Some(mark) = d.atoms.find(SIZED) else { return (0.0, 0.0) }
+    let text = if d.attr(n, mark) is .Some(t) { base.own(t) } else { "" }
+    let space = text.find(" ") ?? return (0.0, 0.0)
+    let w = std.num.parse_u32(text[..space]) ?? 0
+    let h = std.num.parse_u32(text[space + 1..]) ?? 0
+    if w > 65536 || h > 65536 { return (0.0, 0.0) }
+    (w.to_f32(), h.to_f32())
+}
 
 /// Whether a client plays this one.
 pub fn plays(d: dom.Document, n: base.NodeId) -> bool {

@@ -47,3 +47,16 @@ test "a played video has the shape of its picture" {
     let _ = p.evaluate("a.setAttribute('blood-played','1 1280 720');b.setAttribute('blood-played','2 64 36')")?
     assert p.evaluate("a.offsetHeight+' '+b.offsetWidth+' '+b.offsetHeight")? == "\"225 64 36\""
 }
+
+test "a video waiting behind its poster has the poster's shape, and a played one its picture's" {
+    let p = Page.open(net.Handle.offline()?, PageOptions { visuals: true, scripts: true })
+    defer p.close()
+    let url = "https://pictures.test/poster"
+    p.host.image_ix.insert(url.clone(), 0)
+    p.host.images.push(ImageSlot { url: url.clone(), state: .Done, w: 64.0, h: 36.0, ratio: 64.0 / 36.0, svg: false, users: [] })
+    let _ = p.set_content("<!doctype html><style>body{margin:0;width:400px}video{display:block}</style><video id=a style='width:100%' poster='$url'></video><video id=b style='width:100%' blood-played='1 1280 720' poster='$url'></video>", "https://pictures.test/")
+    p.host.decide_images()
+    assert p.evaluate("a.offsetHeight+' '+b.offsetHeight")? == "\"225 225\""
+    let _ = p.evaluate("a.setAttribute('blood-size','400 300');0")?
+    assert p.evaluate("a.offsetHeight")? == "300"
+}

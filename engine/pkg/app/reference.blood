@@ -30,6 +30,7 @@ Browser control server, separate from the rendering API.
   --tls=aws-lc|builtin  Who encrypts connections; overrides BLOOD_BROWSER_TLS
   --block-request=HOST,METHOD,TYPE  Block matching requests (* for any field, repeatable)
   --page-memory-mb=N  CDP page memory budget in MiB (768 to 1536, default 768)
+  --task-ms=N  How long one task of a CDP page may run, 0 for no limit (default 20000)
   --process-per-page  Start a fresh process for every independent page; disable reuse
   --allow-origin URL  Limit browser requests to this exact origin (repeatable)
   --allow-private-networks  Allow private destinations with a token

@@ -1,0 +1,44 @@
+/// A page whose script runs on and on is asked about, as in Chrome: "wait or stop?". The engine never ends a script by
+/// itself for the window (`--task-ms=0`), so what the script was building doesn't stay half done.
+namespace artery
+
+pub const ID_ALIVE: u64 = 22
+/// How often the page on screen is asked whether it still answers, and after how long without an answer it is busy.
+const PULSE_MS: u64 = 5_000
+const BUSY_MS: u64 = 15_000
+
+/// `asked_ms`: when the page was asked, or when the user chose to wait. `due`: no answer yet.
+pub struct Pulse { asked_ms: u64 = 0, due: bool = false }
+
+/// Ask the page on screen now and then; after a long silence ask the user.
+pub fn App.tend_busy(mut a: App) {
+    if a.p.session.is_empty() || a.p.gone || a.p.trouble.is_some() { return }
+    // A page that waits for the answer to its own question isn't busy.
+    if a.p.ask is .Some(x) { if x.kind != "busy" { a.p.pulse.asked_ms = a.now_ms; return } }
+    if !a.p.pulse.due {
+        if a.now_ms < a.p.pulse.asked_ms + PULSE_MS { return }
+        a.p.pulse = Pulse { asked_ms: a.now_ms, due: true }
+        a.command(ID_ALIVE, a.p.session.clone(), "Runtime.evaluate", "{\"expression\":\"1\"}")
+        return
+    }
+    if a.now_ms < a.p.pulse.asked_ms + BUSY_MS || a.p.ask.is_some() { return }
+    let site = site_name(a.p.url)
+    a.p.ask = .Some(Ask { kind: "busy", site: if site.is_empty() { "This page" } else { site }, message: "It has been busy for a while. You can wait for it, or stop it." })
+    a.touch()
+}
+
+/// The page answered: it isn't busy, or not any more.
+pub fn App.alive_came(mut a: App) {
+    a.p.pulse.due = false
+    if a.p.ask is .Some(x) { if x.kind == "busy" { a.p.ask = .None } }
+}
+
+/// The user chose: wait a while longer, or end the page. Its tab stays, with a button that loads it again.
+pub fn App.answer_busy(mut a: App, wait: bool) {
+    if wait { a.p.pulse.asked_ms = a.now_ms; return }
+    a.p.loading = false
+    a.p.status = "The page was stopped"
+    a.p.gone = true
+    a.p.trouble = .Some(Trouble { title: "This page was stopped", why: "It was busy for too long. The other tabs are fine.", button: "Load it again" })
+    if !a.p.target.is_empty() { a.close_page(std.mem.replace(mut a.p.target, "")) }
+}

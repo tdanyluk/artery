@@ -52,7 +52,7 @@ priv fn request_block(value: str) -> net.RequestBlock fails { ApiError } {
 
 /// Only these launch switches also consume a value in the next argument.
 priv fn launch_takes_value(name: str) -> bool {
-    name is "--port" | "--remote-debugging-port" | "--host" | "--token" | "--max-clients" | "--window-size" | "--user-agent" | "--proxy-server" | "--page-memory-mb" | "--allow-origin" | "--tls"
+    name is "--port" | "--remote-debugging-port" | "--host" | "--token" | "--max-clients" | "--window-size" | "--user-agent" | "--proxy-server" | "--page-memory-mb" | "--task-ms" | "--allow-origin" | "--tls"
 }
 
 /// Chrome's flags that mean something here. The many others it takes are accepted and ignored: launchers
@@ -106,6 +106,10 @@ priv fn cdp_config(args: [str], secret: str) -> CdpConfig fails { ApiError } {
                 let bytes = number_in(name, value, js.MAX_PAGE_LIMIT / 1_048_576)? * 1_048_576
                 if bytes < js.PAGE_LIMIT { fail bad("--page-memory-mb must be at least 768") }
                 c.page.memory_limit = bytes
+            }
+            "--task-ms" => {
+                if !serve || !cdp_mode || webdriver_mode { fail bad("--task-ms is only available with serve --cdp") }
+                c.page.task_ms = number_in(name, value, 3_600_000)?
             }
             "--allow-origin" => {
                 let site = exact_origin(value)?

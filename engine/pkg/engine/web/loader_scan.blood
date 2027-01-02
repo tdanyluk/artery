@@ -105,7 +105,7 @@ pub fn Host.attr_changed(mut h: Host, n: base.NodeId, name: base.Atom) {
     let attached = connected(h.doc,n)
     let tag = h.doc.nodes[n.ix].name
     if tag == base.atom.META && attached { h.view.phone_dirty = true }
-    if tag == base.atom.VIDEO && h.doc.atoms.find(paint.PLAYED) == .Some(name) { h.view.layout_dirty = true }
+    if tag == base.atom.VIDEO && (h.doc.atoms.find(paint.PLAYED) == .Some(name) || h.doc.atoms.find(paint.SIZED) == .Some(name)) { h.view.layout_dirty = true }
     if name == base.atom.DISABLED && tag == base.atom.LINK && !h.doc.has_attr(n, name) { let _ = h.view.enabled_links.insert(n.ix) }
     // Attached or not, and also without a visual output: a script can wait for `load` before it inserts.
     if tag == base.atom.IMG && h.doc.nodes[n.ix].ns is .Html {

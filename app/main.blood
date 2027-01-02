@@ -165,6 +165,7 @@ fn refresh(mut a: App, mut sh: ui.Window, mut w: ui.Scene<Msg>, mut work: Option
 /// What else is due now and then.
 fn tend_rest(mut a: App, files: FileThread) needs { Files, Pictures, Caption, Processes, std.sys.Host } {
     a.tend_shape()
+    a.tend_busy()
     a.tend_bar()
     a.tidy()
     a.tend_rest_memory()

@@ -106,6 +106,7 @@ fn App.answer(mut a: App, id: u64, r: std.json.Value) {
         ID_PAGES => a.pages_came(r)
         ID_NAP => a.nap_came(r)
         ID_CURSOR => a.shape_came(r)
+        ID_ALIVE => a.alive_came()
         ID_SCROLL => a.scroll_came(r)
         ID_STRIP => { let asked = std.mem.replace(mut a.p.scroll.asked, Asked {}); a.drawn(asked, r) }
         ID_APART => a.apart_came(r)
@@ -306,6 +307,8 @@ pub fn engine_beside(flavor: std.path.PathFlavor, me: str, name: str) -> str {
 
 /// The most the engine lets a page use. With its usual 768 MB a page with many big downloads loses its scripts.
 const PAGE_MEMORY: str = "--page-memory-mb=1536"
+/// No limit for a page's script: the window asks the user instead (busy.blood).
+const TASKS: str = "--task-ms=0"
 
 /// The only settings the engine inherits. Everything else in the environment stays private.
 const ENGINE_ENV: [str; 14] = [
@@ -318,7 +321,7 @@ const ENGINE_ENV: [str; 14] = [
 /// for the next start, nowhere when empty. `agents`: others who have the token see the same pages.
 pub fn start_engine(exe: str, folder: str, token: str, aws: bool, cache: str, agents: bool) -> std.sys.IoChild needs { std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
     let cmd = std.sys.command(exe)
-    for x in ["serve", "--cdp", "--port", "0", "--user-data-dir=$folder", "--allow-private-networks", PAGE_MEMORY] { cmd.args.push(x.clone()) }
+    for x in ["serve", "--cdp", "--port", "0", "--user-data-dir=$folder", "--allow-private-networks", PAGE_MEMORY, TASKS] { cmd.args.push(x.clone()) }
     if agents { cmd.args.push("--shared"); cmd.args.push("--no-first-page") }
     let env: Vec<str> = []
     for name in ENGINE_ENV {

@@ -43,6 +43,8 @@ pub struct Tab {
     hidden_ms: u64 = 0
     /// Where it was when it went to sleep, and the `hidden_ms` for which it was asked to: nap.blood.
     nap: Option<Nap> = .None
+    /// Whether the page still answers: busy.blood.
+    pulse: Pulse = Pulse {}
     /// The addresses of the page's history, as the engine said last, and those before a sleep, oldest first.
     trail: Vec<str> = []
     earlier: Vec<str> = []

@@ -33,6 +33,7 @@ pub fn App.asked(mut a: App, p: std.json.Value) {
 /// Answer what the current tab's page asked, if it did.
 pub fn App.answer_ask(mut a: App, yes: bool) {
     let ask = std.mem.replace(mut a.p.ask, .None) ?? return
+    if ask.kind == "busy" { a.answer_busy(yes); return }
     a.answer_page(yes, if ask.kind == "prompt" { a.p.answer.value } else { "" })
     // The one who stays on the page isn't waiting for another.
     if ask.kind == "beforeunload" && !yes { a.p.loading = false; a.p.status = "Done" }
@@ -60,7 +61,7 @@ pub fn draw_ask(a: App, ask: Ask, mut v: ui.View<Msg>) {
     })
     let dim = v.style(ui.Style { color: .Some(rgb(C_DIM)) })
     let field = field_style(mut v, true)
-    let title = if ask.kind == "beforeunload" { "Leave this page?" } else { "${ask.site} says" }
+    let title = if ask.kind == "beforeunload" { "Leave this page?" } else if ask.kind == "busy" { "${ask.site} isn't responding" } else { "${ask.site} says" }
     v.col("ask", ui.Box { style: shade, w: .Fill, h: .Fill, align: .Center }) { mut v =>
         v.key(.Enter, ui.Mods {}, .Answer { yes: true })
         v.key(.Escape, ui.Mods {}, .Answer { yes: false })
@@ -76,8 +77,9 @@ pub fn draw_ask(a: App, ask: Ask, mut v: ui.View<Msg>) {
             }
             v.row("buttons", ui.Box { w: .Fill, gap: 8.0, justify: .End, align: .Center }) { mut v =>
                 if a.p.asks >= MANY_ASKS { plain_button(mut v, "hush", "No more questions", .Hush) }
-                if ask.kind != "alert" { plain_button(mut v, "no", if ask.kind == "beforeunload" { "Stay" } else { "Cancel" }, .Answer { yes: false }) }
-                plain_button(mut v, "yes", if ask.kind == "beforeunload" { "Leave" } else { "OK" }, .Answer { yes: true })
+                let (no, yes) = if ask.kind == "beforeunload" { ("Stay", "Leave") } else if ask.kind == "busy" { ("Stop it", "Wait") } else { ("Cancel", "OK") }
+                if ask.kind != "alert" { plain_button(mut v, "no", no, .Answer { yes: false }) }
+                plain_button(mut v, "yes", yes, .Answer { yes: true })
             }
         }
     }
