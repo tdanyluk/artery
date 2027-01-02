@@ -31,12 +31,28 @@ engine() {
   part engine b21 engine app.main
   sources > $built
 }
+# The engine of a release built from the same sources: out of its AppImage, in seconds. linux/engine-release.txt says which.
+release_engine() {
+  local f=linux/engine-release.txt tag sum img file dir at
+  tag=$(awk '$1 == "tag" {print $2}' $f); sum=$(awk '$1 == "sources" {print $2}' $f); img=$(awk '$1 == "appimage" {print $2}' $f)
+  [ "$(sources | sha256sum | cut -d' ' -f1)" = "$sum" ] && command -v unsquashfs > /dev/null || return 1
+  file=.tools/dl/Artery-$tag.AppImage
+  [ -f $file ] || curl -fsSL --retry 3 -o $file.part https://github.com/tdanyluk/artery/releases/download/$tag/Artery-x86_64.AppImage && mv $file.part $file || return 1
+  echo "$img  $file" | sha256sum -c --quiet || { rm -f $file; return 1; }
+  # The squashfs begins where the runtime program ends: after its section headers.
+  at=$(python3 -I -c 'import struct,sys; h=open(sys.argv[1],"rb").read(64); print(struct.unpack_from("<Q",h,40)[0]+struct.unpack_from("<HH",h,58)[0]*struct.unpack_from("<HH",h,58)[1])' $file)
+  dir=$(mktemp -d); unsquashfs -q -n -o $at -d $dir/x $file app/engine/blood-browser > /dev/null || { rm -rf $dir; return 1; }
+  mkdir -p $ARTERY_OUT/engine; install -m755 $dir/x/app/engine/blood-browser $ARTERY_OUT/engine/; rm -rf $dir
+  cp -u adverts/list.txt $ARTERY_OUT/engine/adverts.txt
+  sources > $built; echo "  taken from the release $tag, whose engine has the same sources"
+}
 sources() { (cd engine; find pkg -type f \( -name '*.blood' -o -name '*.[chS]' -o -name '*.toml' \) ! -name '*_test.blood' ! -name '*_tests.blood' ! -path '*/vendor/*' -print0 | sort -z | xargs -0 sha256sum); }
 
 echo '[1/3] Tools'; bash linux/get-tools.sh; BLOOD_CC=$(bash linux/clang.sh); export BLOOD_CC
 echo '[2/3] Engine'
 if [ "$1" = window ]; then echo '  left out'
 elif [ -x $ARTERY_OUT/engine/blood-browser ] && [ -f $built ] && sources | cmp -s - $built; then echo '  nothing has changed'
+elif [ -z "$ARTERY_BUILD_ENGINE" ] && release_engine; then :
 else engine; fi
 echo '[3/3] Window'
 if [ "$1" = engine ]; then echo '  left out'; exit 0; fi

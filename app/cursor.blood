@@ -1,0 +1,55 @@
+/// The mouse pointer's shape over the page, as in Chrome: a hand over links, a text beam over text and text boxes, and
+/// what the page's CSS `cursor` asks for, where the system has that shape. The page is asked after the pointer moved,
+/// one question at a time, so a busy page only makes the shape come later.
+namespace artery
+
+pub const ID_CURSOR: u64 = 21
+
+/// What is under the pointer at X, Y: the page's `cursor`, or for `auto` what Chrome would show there.
+const UNDER: str = "((x,y)=>{const e=document.elementFromPoint(x,y);if(!e)return'';const c=getComputedStyle(e).cursor;if(c&&c!='auto')return c;if(e.closest('a[href],area[href]'))return'pointer';if(e.isContentEditable||e.closest('textarea')||e.localName=='input'&&!/^(button|submit|reset|checkbox|radio|range|color|file|image|hidden)$/.test(e.type))return'text';if(e.closest('button,select,input,label,summary'))return'default';for(const n of e.childNodes){if(n.nodeType!=3||!n.data.trim())continue;const r=document.createRange();r.selectNodeContents(n);for(const b of r.getClientRects())if(x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom)return'text'}return'default'})"
+
+/// `now`: the shape to show. `over`: the pointer is on the page. `moved`: since the last question. `asking`: one is out.
+pub struct Shape { now: ui.PointerCursor = .Default, over: bool = false, moved: bool = false, asking: bool = false }
+
+/// The system's shape for a value of CSS `cursor`. A list such as `url(hand.png), pointer` ends with its keyword.
+pub fn cursor_named(css: str) -> ui.PointerCursor {
+    let cut = css.rfind(",") ?? css.len()
+    let word = if cut < css.len() { css[cut + 1..].trim() } else { css.trim() }
+    match word {
+        "pointer" => .Pointer
+        "text" | "vertical-text" => .Text
+        "ew-resize" | "col-resize" | "e-resize" | "w-resize" => .ResizeEW
+        "ns-resize" | "row-resize" | "n-resize" | "s-resize" => .ResizeNS
+        _ => .Default
+    }
+}
+
+/// The engine was told that the pointer moved on the page.
+pub fn App.moved_pointer(mut a: App) {
+    a.shape.over = true
+    a.shape.moved = true
+}
+
+/// Ask what is under the pointer, once the answer to the last question came.
+pub fn App.tend_shape(mut a: App) {
+    if !a.shape.moved || a.shape.asking || a.p.session.is_empty() { return }
+    let at = a.p.pointer ?? return
+    a.shape.moved = false
+    a.shape.asking = true
+    let call = "$UNDER(${at.x},${at.y})"
+    a.command(ID_CURSOR, a.p.session.clone(), "Runtime.evaluate", "{\"expression\":${std.json.encode(call)},\"returnByValue\":true}")
+}
+
+/// The page said what is under the pointer. It may have left the page meanwhile, or gone on.
+pub fn App.shape_came(mut a: App, r: std.json.Value) {
+    a.shape.asking = false
+    if a.at != a.front { return }
+    if a.shape.over { if r.get_view("result") is .Some(x) { a.shape.now = cursor_named(field_str(x, "value")) } }
+}
+
+/// The pointer left the page, for the toolbar or out of the window.
+pub fn App.left_page(mut a: App) {
+    a.shape.over = false
+    a.shape.moved = false
+    a.shape.now = .Default
+}

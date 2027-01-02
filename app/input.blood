@@ -70,6 +70,7 @@ pub fn App.flush_move(mut a: App) {
     a.page_command("Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\",\"x\":$x,\"y\":$y,\"modifiers\":$mods,\"buttons\":$buttons}")
     let id = a.next_id
     a.wait_for(id)
+    a.moved_pointer()
 }
 
 /// A click or key goes out at once, after the wheel and pointer movement that came before it.
@@ -136,6 +137,7 @@ pub fn App.page_input(mut a: App, given: ui.InputEvent) {
         .Wheel { dx, dy, .. } => a.wheel(e.x, e.y, dx, dy, modifier_bits(e.mods))
         .Text { text } => a.type_text(text)
         .Key { key, .. } => if !a.leaves_card(key) { a.key_down(key, e.mods) }
+        .Leave => a.left_page()
         _ => {}
     }
 }

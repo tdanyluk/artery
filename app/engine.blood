@@ -78,6 +78,7 @@ fn App.reply(mut a: App, id: u64, v: std.json.Value) {
         if id == ID_APART { let asked = std.mem.replace(mut a.p.scroll.apart.asked, Asked {}); a.apart_failed(asked, "") }
         if id == ID_PRINT { a.p.status = "The page couldn't be made into a PDF" }
         if id == ID_NAVIGATE { let why = field_str(err, "message"); a.not_opened(why) }
+        if id == ID_CURSOR { a.shape.asking = false }
         return
     }
     if v.get_view("result") is .Some(r) { a.answer(id, r) }
@@ -103,6 +104,7 @@ fn App.answer(mut a: App, id: u64, r: std.json.Value) {
         ID_USE => a.use_came(r)
         ID_PAGES => a.pages_came(r)
         ID_NAP => a.nap_came(r)
+        ID_CURSOR => a.shape_came(r)
         ID_SCROLL => a.scroll_came(r)
         ID_STRIP => { let asked = std.mem.replace(mut a.p.scroll.asked, Asked {}); a.drawn(asked, r) }
         ID_APART => a.apart_came(r)

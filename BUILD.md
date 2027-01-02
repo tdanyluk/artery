@@ -17,7 +17,7 @@ On Windows `build.bat` does everything, and `run.bat` starts the result. It need
 2. The engine is built when there is none yet, or when its sources changed since the last good build.
 3. `build.cmd` builds the window into `dist`, with everybody's licences in `dist\licenses`.
 
-On a normal Linux PC, such as Ubuntu, `./build.sh` and `./run.sh` do the same, without Windows or WSL. The program is then `dist/linux/Artery`. What the system itself has to bring is named with the command that installs it. Before the engine it checks that about 24 GB of RAM and swap are free, and it keeps the compiler from taking the last 2 GB of RAM. `compiler/helper_linux.c` raises the compiler's type limit, as `helper.c` does on Windows.
+On a normal Linux PC, such as Ubuntu, `./build.sh` and `./run.sh` do the same, without Windows or WSL. When the engine's sources are those of the release named in `linux/engine-release.txt`, it takes that release's engine out of its AppImage (needs `unsquashfs`), in seconds instead of up to an hour; `ARTERY_BUILD_ENGINE=1` builds it anyway. Measured on 2027-01-02 on a 16-core PC: tools 2 min 17 s once, engine from the release 16 s, window 29 s from nothing and 6 s after a change, window tests 7 s. The program is then `dist/linux/Artery`. What the system itself has to bring is named with the command that installs it. Before the engine it checks that about 24 GB of RAM and swap are free, and it keeps the compiler from taking the last 2 GB of RAM. `compiler/helper_linux.c` raises the compiler's type limit, as `helper.c` does on Windows.
 
 FFmpeg's makers delete builds of a single day after a while. Without it the window still works, but plays no video and sound.
 

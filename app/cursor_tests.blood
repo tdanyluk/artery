@@ -1,0 +1,27 @@
+namespace artery
+
+test "CSS cursors become the system's shapes, and a list ends with its keyword" {
+    assert cursor_named("pointer") == .Pointer && cursor_named("text") == .Text && cursor_named("col-resize") == .ResizeEW
+    assert cursor_named("row-resize") == .ResizeNS && cursor_named("url(a.png) 2 2, pointer") == .Pointer
+    assert cursor_named("wait") == .Default && cursor_named("") == .Default
+}
+
+fn asked(a: App) -> u64 { a.outbox.filter({ x => x.contains("elementFromPoint") }).len() }
+
+test "the page is asked one question at a time, and the shape goes back to an arrow off the page" {
+    let a = ready()
+    a.page_input(event(.Move, ui.Mods {}))
+    a.flush_move()
+    a.tend_shape()
+    a.move_x = .Some(30.0)
+    a.flush_move()
+    a.tend_shape()
+    assert asked(a) == 1 && a.shape.moved
+    a.receive("{\"id\":$ID_CURSOR,\"result\":{\"result\":{\"type\":\"string\",\"value\":\"pointer\"}}}")
+    a.tend_shape()
+    assert a.shape.now == .Pointer && a.shape.asking && asked(a) == 2
+    a.left_page()
+    a.receive("{\"id\":$ID_CURSOR,\"result\":{\"result\":{\"type\":\"string\",\"value\":\"text\"}}}")
+    a.tend_shape()
+    assert a.shape.now == .Default && !a.shape.asking && asked(a) == 2
+}

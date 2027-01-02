@@ -1,0 +1,5 @@
+# The newest release whose engine build.sh may take instead of building it (20 to 60 minutes), when the engine's sources
+# are the same. sources: `sources | sha256sum` in build.sh, over that release's engine folder. appimage: the file's SHA-256.
+tag v0.1.4
+sources 2afa060943792bf33563c0752ff0c81ec40d70726b0d3896d18b5cdeb44250fc
+appimage d371b4c1f78cf6c563917eca7c9fc0a5acc8a683e650608f05f88cc885ed6b36

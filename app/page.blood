@@ -120,6 +120,8 @@ pub struct App {
     rest_ms: u64 = 0
     rested_ms: u64 = 0
     nap_room: Room = Room {}
+    /// The mouse pointer's shape over the page: cursor.blood.
+    shape: Shape = Shape {}
     /// The newest pointer position the engine hasn't been told about.
     move_x: Option<f32> = .None
     move_y: f32 = 0.0
