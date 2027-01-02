@@ -328,6 +328,8 @@ pub fn start_engine(exe: str, folder: str, token: str, aws: bool, cache: str, ag
         if std.sys.Env.var(name) is .Some(value) { env.push("$name=$value") }
     }
     env.push("BLOOD_BROWSER_TOKEN=$token")
+    // On Linux it ends with this window, also when this one is killed.
+    env.push("BLOOD_BROWSER_PARENT=${std.sys.Process.pid()}")
     // This window may save downloads and give a page the files that were chosen for it.
     env.push("BLOOD_BROWSER_CLIENT_FILES=1")
     // This PC and the home network are only for pages the user opened there, not for what other sites ask for.

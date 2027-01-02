@@ -821,3 +821,26 @@ test "XHR has no document for malformed XML, and one that came knows its address
         assert info.url == "https://example.test/data/list"
     }
 }
+
+test "an XHR upload reports its progress while it goes out, as speedtest.net measures it" {
+    let rt = js.Runtime.new()?
+    defer rt.close()
+    install_bindings(mut rt,false)
+    rt.host.doc.url = "https://example.test/"
+    let _ = rt.eval_script("""
+        let seen='';
+        const x=new XMLHttpRequest(); x.open('POST','/up');
+        x.upload.onprogress=e=>seen+=e.loaded+'/'+e.total+' ';
+        x.send('0123456789')
+        ""","upload")?
+    rt.run_jobs()?
+    let id = net.ReqId { raw:rt.host.io.next_id }
+    let events: Vec<net.Event> = [.Sent { id,bytes:4 }, .Sent { id,bytes:10 }]
+    for ev in move events {
+        rt.host.on_event(move ev)
+        let next = rt.host.bound.pop()?
+        network_event(mut rt,move next)
+        rt.run_jobs()?
+    }
+    assert rt.to_text(rt.eval_script("seen","check")?)? == "4/10 10/10 "
+}

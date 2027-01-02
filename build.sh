@@ -15,13 +15,13 @@ part() {
   bash linux/link.sh $1
 }
 
-# The engine needs about 24 GB. What doesn't fit into the RAM goes to the swap file, and 1 GB of RAM stays for everything else.
+# The engine needs about 13 GB on Linux (measured on 2027-01-02; 24 on Windows), so 16 are asked for. What doesn't fit into the RAM goes to the swap file, and 1 GB of RAM stays for everything else.
 engine() {
   local free total
   free=$(awk '/^MemAvailable|^SwapFree/ {s += $2} END {print int(s / 1024)}' /proc/meminfo); total=$(awk '/^MemTotal/ {print int($2 / 1024)}' /proc/meminfo)
-  if [ $free -lt 24000 ] && [ -z "$ARTERY_ANYWAY" ]; then
-    echo "  $free MB of RAM and swap are free, and the engine needs about 24000. Close something, or add a swap file:"
-    echo '  sudo fallocate -l 24G /swap-artery && sudo chmod 600 /swap-artery && sudo mkswap /swap-artery && sudo swapon /swap-artery'
+  if [ $free -lt 16000 ] && [ -z "$ARTERY_ANYWAY" ]; then
+    echo "  $free MB of RAM and swap are free, and the engine needs about 16000. Close something, or add a swap file:"
+    echo '  sudo fallocate -l 16G /swap-artery && sudo chmod 600 /swap-artery && sudo mkswap /swap-artery && sudo swapon /swap-artery'
     echo '  (ARTERY_ANYWAY=1 ./build.sh tries it all the same)'; exit 1
   fi
   guard=(nice -n 10)

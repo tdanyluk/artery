@@ -320,6 +320,12 @@ priv fn xhr_event(mut rt: js.Runtime, h: Handle, move ev: net.Event) {
                 progress(mut rt,xhr_target(h),"loadend",n,total)
             }
         }
+        .Sent { bytes,.. } => {
+            // Ours: the upload's progress while it goes out, so that a page can measure it, as speedtest.net does.
+            if sync || !rt.host.slots.xml_http_request.at[i].uploading { return }
+            let up = unwrap(rt,XMLHttpRequest_upload(rt,h))
+            progress(mut rt,up,"progress",bytes,.Some(rt.host.slots.xml_http_request.at[i].length))
+        }
         .Failed { kind,message,.. } => {
             rt.host.note("XMLHttpRequest failed: $message")
             xhr_error(mut rt,h,if kind is .Timeout { "timeout" } else { "error" })

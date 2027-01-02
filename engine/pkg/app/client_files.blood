@@ -14,6 +14,16 @@ priv fn let_client_files(mut cfg: CdpConfig) needs { std.sys.Env } {
     if std.sys.Env.var("BLOOD_BROWSER_CACHE_DIR") is .Some(dir) && std.path.OsPath.from_str(dir).is_absolute() { cfg.page.cache_dir = dir }
 }
 
+/// Ours. BLOOD_BROWSER_PARENT=<process id>: on Linux the engine ends when the program that started it does, also when that
+/// one was killed and couldn't end it. False when that one is gone already.
+priv fn end_with_parent() -> bool needs { std.sys.Env, Sys } {
+    if !(std.os.target() is .Linux) { return true }
+    let text = std.sys.Env.var("BLOOD_BROWSER_PARENT") ?? return true
+    let pid = std.num.parse_u64(text) ?? return true
+    let _ = Sys.prctl(PR_SET_PDEATHSIG, 9, 0, 0, 0)
+    Sys.parent_pid().to_i64() == pid.to_i64()
+}
+
 /// Only a client's own pages use the folder, not those of a context it made for something apart, as in Chrome.
 priv fn page_cache_dir(f: Front, c: u64) -> str {
     if c == 0 || f.peers.any({ p => p.fd >= 0 && p.home == f.contexts[c].id }) { f.cfg.page.cache_dir.clone() } else { "" }

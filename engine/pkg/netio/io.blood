@@ -36,6 +36,9 @@ priv struct Job {
     hops: u32 = 0
     retries: u32 = 0
     uploaded: u64 = 0
+    /// Ours: how much of the body `Sent` told of, and when.
+    told_up: u64 = 0
+    told_up_ns: u64 = 0
     upload_open: bool = false
     rel: SiteRel = .Same
     /// The chain left the page's origin and came through another, so `Origin` is "null".

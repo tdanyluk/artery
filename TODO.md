@@ -20,12 +20,13 @@ Cleaned up on 2027-01-02: what was done is gone from this file (git keeps it). D
 - [ ] **YouTube** stops after about 30 s ("Something went wrong") or asks to confirm it's no bot. The video server wants a proof that its robot check makes; not to be worked around. **Needs the user's decision** (not tried: signed in). Also: stuck while loading, scrolling past an edge.
 - [ ] Overlapping videos are drawn in the wrong order (`played_in`, `video_places.blood`).
 - [ ] Window: pauses of about 450 ms when a picture is uploaded after a rest; 176 MB of graphics memory instead of 98; nothing comes back after the graphics device is lost; 796 MB with ten tabs when a video played.
-- [ ] speedtest.net: the upload shows 0.00, the engine doesn't answer for 11 s meanwhile.
-- [ ] Linux: when the window is ended by a signal (`timeout`, `kill`), its engine keeps running.
+- [ ] speedtest.net: try the upload on the real site. Its progress now comes while it goes out over HTTP/1 (only at the end over HTTP/2). The engine didn't answer for 11 s while the page prepared the upload.
+
+- [ ] Build the Windows binary on Linux (a cross build) and test it in Wine (asked 2027-01-02).
 
 ## Next engine build
 
-- [ ] Waiting in the code since 2027-01-02: `adverts` lent to a frame's heap, a body may hold 1 GiB (was 64 MiB), `--task-ms=0` (the window asks "wait or stop?"), a video behind its poster has the poster's shape. Until the release, `build.sh` builds the engine (about 5 minutes); then `linux/engine-release.txt` names it.
+- [ ] Waiting in the code since 2027-01-02: `adverts` lent to a frame's heap, a body may hold 1 GiB (was 64 MiB), `--task-ms=0` (the window asks "wait or stop?"), a video behind its poster has the poster's shape, upload progress (`net.Event.Sent`), the engine ends with the window on Linux (`BLOOD_BROWSER_PARENT`). Until the release, `build.sh` builds the engine (about 5 minutes); then `linux/engine-release.txt` names it.
 - [ ] Run the engine's `pkg/app` tests in small parts (`test-engine.cmd pkg/app -k word`); not run since 0.1.3.
 - [ ] Known slow: leaving a page held up by endless calls or heavy text work (`hang.mjs`, `LONG_NATIVE` has no effect); a picture of a large loading page takes about a second; names in functions that never run cost memory.
 

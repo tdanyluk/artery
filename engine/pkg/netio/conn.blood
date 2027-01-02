@@ -593,6 +593,21 @@ pub fn Io.conn_put(mut io: Io, c: u64, data: [u8]) needs { awstls.Native } {
     io.conn_put_outer(c, sealed)
 }
 
+/// Ours: how far the body of an HTTP/1 request went out, as the share of what is queued that was written.
+priv fn Io.tell_sent(mut io: Io, c: u64, more: bool) {
+    let j = io.conns[c].job
+    if j == 0xffff_ffff || !io.conns[c].h2.is_empty() { return }
+    let ji = j.to_u64()
+    let body = io.jobs[ji].req.body.len()
+    if body == 0 || io.jobs[ji].preflight || io.jobs[ji].told_up >= body { return }
+    let queued = io.conns[c].tx.len()
+    let sent = if !more || queued == 0 { body } else { (body.to_f64() * io.conns[c].tx_at.to_f64() / queued.to_f64()).to_u64() }
+    if sent < body && io.now < io.jobs[ji].told_up_ns + 50_000_000 { return }
+    io.jobs[ji].told_up = sent
+    io.jobs[ji].told_up_ns = io.now
+    io.emit(.Sent { id: io.jobs[ji].id, bytes: sent })
+}
+
 /// Send what is queued as far as the socket takes it. `Err` is a dead socket.
 pub fn Io.conn_send(mut io: Io, c: u64) -> bool needs { std.sys.Net, std.sys.Poll } {
     if io.conns[c].fd.is_empty_linear() { return true }
@@ -603,6 +618,7 @@ pub fn Io.conn_send(mut io: Io, c: u64) -> bool needs { std.sys.Net, std.sys.Pol
         }
     }
     let more = io.conns[c].tx_at < io.conns[c].tx.len()
+    io.tell_sent(c, more)
     if !more { io.conns[c].tx.clear(); io.conns[c].tx_at = 0 }
     if more != io.conns[c].writing {
         io.conns[c].writing = more

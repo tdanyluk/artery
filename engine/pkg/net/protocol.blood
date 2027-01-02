@@ -255,6 +255,8 @@ pub struct UploadFile {
 pub enum Event {
     Uploads { id: ReqId, files: Vec<UploadFile> }
     UploadReady(ReqId)
+    /// Ours: how much of a request's body went out so far, at most once in 50 ms, for the page's upload progress.
+    Sent { id: ReqId, bytes: u64 }
     /// Consumed by the active traffic tap; never by script bindings.
     Preflight(Request)
     Head { id: ReqId, head: Head }
