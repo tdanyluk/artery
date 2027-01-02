@@ -21,6 +21,7 @@ Cleaned up on 2027-01-02: what was done is gone from this file (git keeps it). D
 - [ ] Overlapping videos are drawn in the wrong order (`played_in`, `video_places.blood`).
 - [ ] Window: pauses of about 450 ms when a picture is uploaded after a rest; 176 MB of graphics memory instead of 98; nothing comes back after the graphics device is lost; 796 MB with ten tabs when a video played.
 - [ ] speedtest.net: the upload shows 0.00, the engine doesn't answer for 11 s meanwhile.
+- [ ] Linux: when the window is ended by a signal (`timeout`, `kill`), its engine keeps running.
 
 ## Next engine build
 
