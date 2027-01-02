@@ -43,6 +43,7 @@ For building, we also added a compiler patch (a little more speed and a higher t
 |---|---|---|
 | Windows | `build.bat` | `run.bat` |
 | Linux | `./build.sh` | `./run.sh` |
+| Windows (compiled on Linux) | `./build-windows.sh` | `./run-wine.sh` or `./run-windows-vm.sh` |
 
 **A PC with 16 GB of RAM is enough.** A full engine build uses up to 24 GB of memory, and the rest goes to the swap file. Our memory guard pauses the build when RAM runs low, so that the PC stays usable.
 
